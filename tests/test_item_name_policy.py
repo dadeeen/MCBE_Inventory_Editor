@@ -69,13 +69,13 @@ def test_specific_variant_name_is_not_a_replaceable_editorial_gap_filler(officia
         assert quality[locale]["retained"][0]["source"] == "curated"
 
 
-def test_new_reviewed_names_do_not_grant_addability_or_gameplay_values():
+def test_winter_item_labels_and_measured_limits_do_not_grant_unconditional_addability():
     bundled = json.loads(BUNDLED_ITEM_DB_JSON.read_text(encoding="utf-8"))
     for name in ("frostbite_spawn_egg", "ice_ball", "ice_crystal", "icicle"):
         identifier = "minecraft:" + name
         assert identifier in bundled["items"]
         assert identifier not in bundled["addable_items"]
-        assert identifier not in bundled["stack_limits"]
+        assert bundled["stack_limits"][identifier] == (16 if name == "ice_ball" else 64)
         assert identifier not in bundled["durability"]
 
 

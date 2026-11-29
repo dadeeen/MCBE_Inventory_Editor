@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from mcbe_editor import winter_items
 from mcbe_editor.item_catalog_file import DEFAULT_MAX_STACK as DEFAULT_MAX_STACK
 from mcbe_editor.item_catalog_file import InvalidItemDatabaseError, load_enchantment_compatibility, read_catalog_file
 from mcbe_editor.item_name_policy import SUPERSEDED_ITEM_LABELS as SUPERSEDED_ITEM_LABELS
@@ -264,8 +265,8 @@ def selectable_item_catalog(
     translations have not reached the public language catalogs yet.  Runtime
     consumers need one complete view without changing item_db v3 or persisting
     guessed translations. Technical ``BLOCK_ONLY_ITEM_IDS`` are included so an
-    existing item remains recognizable, but selection and new-item creation
-    continue to be governed exclusively by ``ADDABLE_ITEM_IDS``.
+    existing item remains recognizable. The player service passes the IDs
+    available for creation in the selected world as ``addable_item_ids``.
     """
 
     source_items = catalog_values()["ITEMS"] if items is None else items
@@ -299,13 +300,11 @@ def is_block_item_id(item_name: str) -> bool:
 
 
 def is_addable_item_id(item_name: str) -> bool:
-    """True nur für nichttechnische IDs aus Mojangs positiver Item-Registry.
-
-    Das ist absichtlich enger als ``is_known_item_id``: bekannte Legacy-,
-    Block- und Add-on-IDs werden weiterhin gelesen und erhalten, aber nicht als
-    neue Vanilla-Items angeboten oder frei erzeugt.
-    """
-    return str(item_name or "").strip().lower() in catalog_values()["ADDABLE_ITEM_IDS"]
+    """Prüft die positive Item-Registry und bei Winter-Items die Freigabe der Zielwelt."""
+    normalized = str(item_name or "").strip().lower()
+    if normalized in winter_items.WINTER_ITEMS:
+        return winter_items.creation_allowed()
+    return normalized in catalog_values()["ADDABLE_ITEM_IDS"]
 
 
 def get_max_damage(item_name: str, durability: dict[str, int] | None = None) -> int:

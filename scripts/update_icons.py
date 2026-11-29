@@ -41,6 +41,7 @@ def _load_runtime_dependencies():
     from mcbe_editor.update_http_errors import report_http_errors
     from mcbe_editor.update_output_i18n import output_t
     from mcbe_editor.update_progress import report_progress
+    from mcbe_editor.winter_items import WINTER_ITEMS
 
     return (
         publish_icon_cache,
@@ -63,6 +64,7 @@ def _load_runtime_dependencies():
         report_http_errors,
         icon_cache_state,
         ZIP_READ_ERRORS,
+        WINTER_ITEMS,
     )
 
 
@@ -87,6 +89,7 @@ def _load_runtime_dependencies():
     report_http_errors,
     icon_cache_state,
     ZIP_READ_ERRORS,
+    WINTER_ITEMS,
 ) = _load_runtime_dependencies()
 DEFAULT_DATA_ROOT = REPO_ROOT / "data"
 DATA_ROOT = Path(os.environ.get("MCBE_DATA_ROOT", DEFAULT_DATA_ROOT)).expanduser()
@@ -1138,7 +1141,9 @@ def load_icon_targets(path: Path) -> tuple[list[str], list[str], int, set[str]]:
         raise RuntimeError(tr("Item-DB JSON ist ungültig oder nicht lesbar: {path}", path=path)) from exc
     # Other namespaces belong to explicitly selected packs. Their item IDs
     # never become filenames in the Vanilla cache.
-    targets = {key.removeprefix("minecraft:") for key in catalog["ADDABLE_ITEM_IDS"] if item_registry_policy.is_vanilla_registry_id(key)}
+    # The shared cache also serves worlds that enable the winter experiment.
+    item_ids = catalog["ADDABLE_ITEM_IDS"] | (WINTER_ITEMS & catalog["ITEMS"].keys())
+    targets = {key.removeprefix("minecraft:") for key in item_ids if item_registry_policy.is_vanilla_registry_id(key)}
     if not targets:
         raise RuntimeError(tr("Item-DB JSON ist ungültig oder nicht lesbar: {path}", path=path))
     blocks = {key.removeprefix("minecraft:") for key in catalog["BLOCK_ITEM_IDS"] if item_registry_policy.is_vanilla_registry_id(key)}

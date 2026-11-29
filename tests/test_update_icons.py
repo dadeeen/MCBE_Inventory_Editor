@@ -2348,8 +2348,11 @@ def test_icon_targets_match_the_effective_runtime_registry(tmp_path, release):
         data.update(addable_items=["minecraft:apple", "minecraft:future_widget"], behavior_item_source={"resource_pack_release": release})
     item_db.write_text(json.dumps(data), encoding="utf-8")
     catalog = item_data.prepare_item_catalog(item_db)
-    targets, _, _, blocks = load_icon_targets(item_db)
-    assert targets == sorted(item.removeprefix("minecraft:") for item in catalog["ADDABLE_ITEM_IDS"])
+    targets, excluded, _, blocks = load_icon_targets(item_db)
+    winter_items = {"ice_ball", "ice_crystal", "icicle", "frostbite_spawn_egg"}
+    registry = {item.removeprefix("minecraft:") for item in catalog["ADDABLE_ITEM_IDS"]}
+    assert targets == sorted(registry | winter_items)
+    assert winter_items.isdisjoint(excluded)
     assert blocks == {item.removeprefix("minecraft:") for item in catalog["BLOCK_ITEM_IDS"]}
     assert ("stick" in targets) == (release != "v999.0.0")
     assert ("future_widget" in targets) == (release == "v999.0.0")

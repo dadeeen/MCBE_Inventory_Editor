@@ -16,11 +16,10 @@ from .backup_consistency import source_snapshot
 from .bedrock_nbt import LOAD_KWARGS, SAVE_KWARGS
 from .db import close_db_preserving_active_exception
 from .i18n import t
-from .path_safety import is_linklike
 from .service_errors import WriteOutcomeUnknownError, log_error_detail
 from .villager_career import CAREER_FIELDS
 from .villagers import HealthChangePlan, _scan, prepare_villager_changes
-from .world import ensure_valid_world_path, world_fingerprint
+from .world import ensure_valid_world_path, read_world_experiment, read_world_metadata_file, world_fingerprint
 from .write_transaction import WritePlan, WriteState
 
 
@@ -35,38 +34,16 @@ class VillagerSnapshotUnavailableError(VillagerSnapshotStaleError):
 def _career_world_reason(world_path: str) -> str | None:
     """Only the career editor assumes vanilla behavior and trading rules."""
 
-    def read_file(name: str, limit: int) -> bytes:
-        path = Path(world_path) / name
-        if is_linklike(path):
-            raise ValueError("Linked world rules")
-        with path.open("rb") as source:
-            raw = source.read(limit + 1)
-        if len(raw) > limit:
-            raise ValueError("World rules exceed supported size")
-        return raw
-
     try:
         try:
-            packs = json.loads(read_file("world_behavior_packs.json", 1024 * 1024).decode("utf-8-sig"))
+            packs = json.loads(read_world_metadata_file(Path(world_path) / "world_behavior_packs.json", 1024 * 1024).decode("utf-8-sig"))
         except FileNotFoundError:
             packs = []
         if not isinstance(packs, list):
             raise ValueError("Unknown behavior pack list")
         if packs:
             return t("Beruf und Handelsstufe bleiben bei aktiven Behavior-Packs geschützt, da diese das Dorfbewohnerverhalten ändern können.")
-        raw = read_file("level.dat", 8 * 1024 * 1024)
-        if len(raw) < 8 or int.from_bytes(raw[4:8], "little") != len(raw) - 8:
-            raise ValueError("Unknown level.dat header")
-        root = nbt.load(raw[8:], **LOAD_KWARGS).tag
-        if not isinstance(root, nbt.CompoundTag):
-            raise ValueError("Unknown level.dat root")
-        experiments = root.get("experiments", nbt.CompoundTag())
-        if not isinstance(experiments, nbt.CompoundTag):
-            raise ValueError("Unknown experiments")
-        rebalance = experiments.get("villager_trades_rebalance", nbt.ByteTag(0))
-        if not isinstance(rebalance, nbt.ByteTag) or rebalance.py_data not in (0, 1):
-            raise ValueError("Unknown trade rebalance setting")
-        if rebalance.py_data:
+        if read_world_experiment(world_path, "villager_trades_rebalance"):
             return t("Der experimentelle Dorfbewohner-Handelsausgleich wird für Berufs- und Stufenänderungen noch nicht unterstützt.")
     except (OSError, ValueError, TypeError, RecursionError):
         return t("Die Weltregeln für Dorfbewohner konnten nicht eindeutig gelesen werden. Beruf und Handelsstufe bleiben geschützt.")

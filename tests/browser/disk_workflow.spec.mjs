@@ -10,6 +10,41 @@ function inspectDisk() {
   return JSON.parse(execFileSync(diskPython, ["-m", "tests.browser.disk_fixture", diskRoot], { encoding: "utf8" }));
 }
 
+test("winter items follow the selected world's experiment in the picker and autocomplete", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    localStorage.setItem("mcbe-inventory-editor:storageSchema", "v3-dark-session-history");
+    localStorage.setItem("mcbe-inventory-editor:workspace", JSON.stringify({ first_run_setup_dismissed: true }));
+  });
+  await page.goto(diskUrl);
+  await page.locator("#username").fill("browser-test");
+  await page.locator("#password").fill("synthetic-browser-test-only");
+  await page.getByRole("button", { name: "Anmelden", exact: true }).click();
+
+  for (const [world, enabled] of [["Winter Experiment World", true], ["Synthetic Browser World", false]]) {
+    await page.locator(".world-card").filter({ hasText: world }).click();
+    await page.locator("#btnLoad").click();
+    await page.locator('.inventory-slot[data-slot="1"]').click();
+    await page.locator("#btnBrowserDetail").click();
+    for (const name of ["ice_ball", "ice_crystal", "icicle", "frostbite_spawn_egg"]) {
+      await page.locator("#browserSearchInput").fill("minecraft:" + name);
+      const card = page.locator("#browserGrid .browser-item-id").filter({ hasText: "minecraft:" + name });
+      if (enabled) await expect(card).toBeVisible();
+      else await expect(card).toHaveCount(0);
+    }
+    await page.locator("#btnBrowserClose").click();
+    await page.locator("#detailItemSearch").fill("minecraft:ice_ball");
+    const suggestion = page.locator("#detailItemAutocomplete .autocomplete-item .item-id");
+    if (enabled) await expect(suggestion).toHaveText("minecraft:ice_ball");
+    else await expect(suggestion).toHaveCount(0);
+    await page.locator("#detailItemSearch").fill("");
+    if (enabled) await page.locator('.app-section-nav button[data-workflow-view="world"]').click();
+  }
+  const left = page.waitForResponse(response => response.url().endsWith("/api/world/presence/leave"));
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+  expect((await left).status()).toBe(200);
+});
+
 async function post(page, target, body, csrf = true) {
   return page.evaluate(async ({ target, body, csrf }) => {
     const headers = { "Content-Type": "application/json" };
@@ -125,7 +160,7 @@ test("real browser authenticates, saves with backup, rejects stale/CSRF writes a
   expect(fresh.body.inventory[0].count).toBe(9);
   expect(fresh.body.player_revision).not.toBe(loaded.player_revision);
   const stale = await post(page, "/api/player/save", {
-    ...request, base_revision: loaded.player_revision, stats: { xp_level: 31 },
+    ...request, session_id: resumed.request().postDataJSON().session_id, base_revision: loaded.player_revision, stats: { xp_level: 31 },
     server_guard_token: fresh.body.server_guard_token, server_guard_epoch: fresh.body.server_guard_epoch,
     confirm_unknown_server_status: true,
   });

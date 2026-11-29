@@ -8,7 +8,7 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Concatenate
 
-from mcbe_editor import item_data, nbt, read_operation
+from mcbe_editor import item_data, nbt, read_operation, winter_items
 from mcbe_editor.item_availability import item_availability_client_payload
 from mcbe_editor.item_data import selectable_item_catalog
 
@@ -477,9 +477,10 @@ class BedrockEditorService:
                     count_hidden_unknown_slots(player_tag),
                     root_equipment_slots,
                 )
+                addable_items = winter_items.addable_items(world_path, catalog["ADDABLE_ITEM_IDS"])
                 selectable_items_db = selectable_item_catalog(
                     self.items_db,
-                    addable_item_ids=catalog["ADDABLE_ITEM_IDS"],
+                    addable_item_ids=addable_items,
                     block_only_item_ids=catalog["BLOCK_ONLY_ITEM_IDS"],
                     compat_item_aliases=catalog["COMPAT_ITEM_ALIASES"],
                 )
@@ -505,7 +506,7 @@ class BedrockEditorService:
                     "capabilities": self._capabilities_for_players(world_path, players),
                     "items_db": selectable_items_db,
                     "compat_item_aliases": catalog["COMPAT_ITEM_ALIASES"],
-                    "addable_items": sorted(catalog["ADDABLE_ITEM_IDS"]),
+                    "addable_items": sorted(addable_items),
                     "block_only_items": sorted(catalog["BLOCK_ONLY_ITEM_IDS"]),
                     "block_items": sorted(catalog["BLOCK_ITEM_IDS"]),
                     "item_availability": item_availability_client_payload(),
@@ -566,7 +567,7 @@ class BedrockEditorService:
         extra_batch_reopen_validator: ExtraBatchValidator | None = None,
         write_precondition: WriteCheck | None = None,
     ) -> SaveResult:
-        with self._locked_world(world_path):
+        with self._locked_world(world_path), winter_items.for_save(world_path) as winter_rule:
             ensure_valid_world_path(world_path)
             backup_file = None
             db = None
@@ -585,6 +586,7 @@ class BedrockEditorService:
                 if player_named_tag is None:
                     player_named_tag = load_player_nbt(player_bytes)
                 player_tag = player_named_tag.tag
+                original_storage = winter_items.inventory_lists(player_tag)
                 original_inventory_data, _ = nbt_to_json(player_tag)
                 inventory_list = filter_read_only_root_equipment_payload(inventory_list)
                 ender_chest_list = filter_read_only_root_equipment_payload(ender_chest_list)
@@ -702,6 +704,9 @@ class BedrockEditorService:
                 serialized_bytes = save_player_nbt(player_named_tag)
                 saved_item_state = self._saved_item_state(assert_serialized_player_roundtrip(serialized_bytes).tag, encoded_player_key, world_path)
                 player_changed = serialized_bytes != player_bytes
+                if player_changed and (inventory_list is not None or ender_chest_list is not None):
+                    winter_items.check_stack_increases(original_storage, player_tag, winter_rule)
+                    write_precondition = winter_rule.write_precondition(write_precondition)
                 if not player_changed and extra_batch_builder is None:
                     return save_no_op(saved_item_state, self._player_revision(player_bytes))
 

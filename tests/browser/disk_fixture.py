@@ -1,6 +1,6 @@
 """Disposable, non-playable browser fixture and independent disk inspection.
 
-Only generated NBT is used. There are no chunks, level.dat or account records.
+Only generated NBT is used. There are no chunks or account records.
 This helper is run outside the web server so assertions read actual disk bytes.
 """
 
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import struct
 import sys
 import zipfile
 from pathlib import Path
@@ -18,9 +19,14 @@ from mcbe_editor.leveldb_readonly import ReadonlyLevelDbAdapter
 from mcbe_editor.leveldb_writer import LevelDbWriter
 
 
-def create_world(world: Path) -> None:
+def create_world(world: Path, *, winter_experiment: bool = False) -> None:
     (world / "db").mkdir(parents=True, exist_ok=False)
-    (world / "levelname.txt").write_text("Synthetic Browser World", encoding="utf-8")
+    name = "Winter Experiment World" if winter_experiment else "Synthetic Browser World"
+    (world / "levelname.txt").write_text(name, encoding="utf-8")
+    if winter_experiment:
+        rules = nbt.CompoundTag({"experiments": nbt.CompoundTag({"y_2026_drop_4": nbt.ByteTag(1)})})
+        raw = save_player_nbt(nbt.NamedTag(rules))
+        (world / "level.dat").write_bytes(struct.pack("<II", 10, len(raw)) + raw)
     item = nbt.CompoundTag({"Name": nbt.StringTag("minecraft:stone"), "Count": nbt.ByteTag(1), "Damage": nbt.ShortTag(0), "Slot": nbt.ByteTag(0)})
     player = save_player_nbt(
         nbt.NamedTag(

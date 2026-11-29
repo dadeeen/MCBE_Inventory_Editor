@@ -20,6 +20,8 @@ The updater reports unresolved limits. Future engine-defined items require an ad
 
 ## Preservation and UI
 
+New winter items require `experiments.y_2026_drop_4 = 1` in the world's `level.dat`. On BDS 1.26.66.1, `ice_ball` stacks to 16 and `ice_crystal`, `icicle` and `frostbite_spawn_egg` stack to 64. The editor preserves existing stacks even if the flag is off or unreadable. With the flag off, BDS can clear an ice ball from a chest minecart on load.
+
 The Item DB preview validates identifiers, DE/EN names, catalog references and limit ranges; invalid structure blocks applying the update. Name comparisons and update behavior are described in [Item names and source comparisons](item-localization.md) and the [updater contract](development.md#bundled-item-database-and-enchantment-max-levels).
 
 The backend accepts a recorded original amount even when it exceeds the recorded limit or the safe bound. The original must resolve through normal server-side provenance checks; a client-supplied original count is not evidence. New or changed unverified Vanilla stacks can have amount 1 only.

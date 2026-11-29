@@ -164,6 +164,7 @@ def _prepare_worlds(spec: ServerSpec) -> None:
         from tests.browser.disk_fixture import create_world
 
         create_world(destination / "SyntheticBrowserWorld")
+        create_world(destination / "WinterExperimentWorld", winter_experiment=True)
     else:
         shutil.copytree(ROOT / "tests" / "fixtures" / "worlds", destination)
 

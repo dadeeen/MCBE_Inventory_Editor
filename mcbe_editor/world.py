@@ -8,6 +8,8 @@ import tempfile
 import threading
 from pathlib import Path
 
+from . import nbt
+from .bedrock_nbt import LOAD_KWARGS
 from .config import load_config
 from .i18n import t
 from .path_safety import is_linklike, is_linklike_stat
@@ -776,28 +778,46 @@ def world_fingerprint(world_path: str) -> str:
     return hashlib.blake2b("\n".join(entries).encode("utf-8", "surrogatepass"), digest_size=12).hexdigest()
 
 
+def read_world_metadata_file(path: Path, limit: int) -> bytes:
+    info = path.lstat()
+    if is_linklike_stat(info) or not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+        raise ValueError("Unsupported world metadata file")
+    # Do not follow a replaced link or block on a FIFO swapped in after lstat.
+    safe_flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with open(path, "rb", opener=lambda name, flags: os.open(name, flags | safe_flags)) as source:
+        opened = os.fstat(source.fileno())
+        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
+            raise ValueError("World metadata file changed")
+        raw = source.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("World metadata exceeds supported size")
+    return raw
+
+
+def read_world_experiment(world_path: str, key: str) -> bool:
+    raw = read_world_metadata_file(Path(world_path) / "level.dat", 8 * 1024 * 1024)
+    if len(raw) < 8 or not int.from_bytes(raw[:4], "little") or int.from_bytes(raw[4:8], "little") != len(raw) - 8:
+        raise ValueError("Unknown level.dat header")
+    root = nbt.load(raw[8:], root_fields=frozenset({"experiments"}), **LOAD_KWARGS).tag
+    if not isinstance(root, nbt.CompoundTag):
+        raise ValueError("Unknown level.dat root")
+    experiments = root.get("experiments", nbt.CompoundTag())
+    if not isinstance(experiments, nbt.CompoundTag):
+        raise ValueError("Unknown experiments")
+    flag = experiments.get(key, nbt.ByteTag(0))
+    if not isinstance(flag, nbt.ByteTag) or flag.py_data not in (0, 1):
+        raise ValueError("Unknown experiment setting")
+    return bool(flag.py_data)
+
+
 def get_world_name(world_path: str) -> str:
-    fallback = os.path.basename(os.path.normpath(world_path))
-    levelname_path = Path(world_path) / "levelname.txt"
     try:
-        info = levelname_path.lstat()
-        if is_linklike_stat(info) or not stat.S_ISREG(info.st_mode) or info.st_size > MAX_WORLD_NAME_BYTES:
-            return fallback
-        # Do not follow a replaced link or block on a FIFO swapped in after
-        # lstat. fstat also rejects changed files and Windows reparse targets.
-        safe_flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        with open(levelname_path, "rb", opener=lambda path, flags: os.open(path, flags | safe_flags)) as source:
-            opened = os.fstat(source.fileno())
-            if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
-                return fallback
-            raw = source.read(MAX_WORLD_NAME_BYTES + 1)
-        if len(raw) <= MAX_WORLD_NAME_BYTES:
-            name = raw.decode("utf-8", errors="ignore").strip()
-            if name:
-                return name
-    except OSError:
+        name = read_world_metadata_file(Path(world_path) / "levelname.txt", MAX_WORLD_NAME_BYTES).decode("utf-8", errors="ignore").strip()
+        if name:
+            return name
+    except (OSError, ValueError):
         pass
-    return fallback
+    return os.path.basename(os.path.normpath(world_path))
 
 
 def detect_capabilities(world_path: str) -> dict:
