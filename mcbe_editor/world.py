@@ -794,13 +794,17 @@ def read_world_metadata_file(path: Path, limit: int) -> bytes:
     return raw
 
 
-def read_world_experiment(world_path: str, key: str) -> bool:
+def read_level_dat_fields(world_path: str, fields: frozenset[str]) -> nbt.CompoundTag:
     raw = read_world_metadata_file(Path(world_path) / "level.dat", 8 * 1024 * 1024)
     if len(raw) < 8 or not int.from_bytes(raw[:4], "little") or int.from_bytes(raw[4:8], "little") != len(raw) - 8:
         raise ValueError("Unknown level.dat header")
-    root = nbt.load(raw[8:], root_fields=frozenset({"experiments"}), **LOAD_KWARGS).tag
+    root = nbt.load(raw[8:], root_fields=fields, **LOAD_KWARGS).tag
     if not isinstance(root, nbt.CompoundTag):
         raise ValueError("Unknown level.dat root")
+    return root
+
+
+def world_experiment_enabled(root: nbt.CompoundTag, key: str) -> bool:
     experiments = root.get("experiments", nbt.CompoundTag())
     if not isinstance(experiments, nbt.CompoundTag):
         raise ValueError("Unknown experiments")
@@ -808,6 +812,10 @@ def read_world_experiment(world_path: str, key: str) -> bool:
     if not isinstance(flag, nbt.ByteTag) or flag.py_data not in (0, 1):
         raise ValueError("Unknown experiment setting")
     return bool(flag.py_data)
+
+
+def read_world_experiment(world_path: str, key: str) -> bool:
+    return world_experiment_enabled(read_level_dat_fields(world_path, frozenset({"experiments"})), key)
 
 
 def get_world_name(world_path: str) -> str:

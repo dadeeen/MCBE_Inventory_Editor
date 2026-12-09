@@ -257,16 +257,19 @@ GERMAN_LABEL_MIGRATIONS = {
     "minecraft:stone_brick_double_slab": ("Stone Brick Double Slab", "Stone Brick Double Slab"),
     "minecraft:underwater_tnt": ("Underwater Tnt", "Underwater Tnt"),
     "minecraft:underwater_torch": ("Underwater Torch", "Underwater Torch"),
-    "minecraft:frostbite_spawn_egg": ("Frostbite Spawn Egg", "Frostbite Spawn Egg"),
-    "minecraft:ice_ball": ("Ice Ball", "Ice Ball"),
+    "minecraft:frostbite_spawn_egg": ("Frostbite-Spawn-Ei", "Frostbite Spawn Egg"),
+    "minecraft:ice_ball": ("Eisball", "Ice Ball"),
     "minecraft:ice_crystal": ("Ice Crystal", "Ice Crystal"),
     "minecraft:icicle": ("Icicle", "Icicle"),
 }
 SUPERSEDED_ITEM_LABELS.update(GERMAN_LABEL_MIGRATIONS)
 
-# These two labels are quoted from exact Mojang language keys. All other
-# German translations in this group are explicitly editorial, not Mojang text.
+# Exact Mojang keys for the reviewed German labels with a Vanilla source.
 REVIEWED_MOJANG_GERMAN_KEYS = {
+    "minecraft:frostbite_spawn_egg": "item.spawn_egg.entity.frostbite.name",
+    "minecraft:ice_ball": "item.ice_ball.name",
+    "minecraft:ice_crystal": "tile.ice_crystal.name",
+    "minecraft:icicle": "tile.icicle.name",
     "minecraft:normal_stone_double_slab": "tile.double_stone_slab4.stone.name",
     "minecraft:prismarine_double_slab": "tile.double_stone_slab2.prismarine.rough.name",
 }

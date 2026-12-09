@@ -150,6 +150,7 @@ CURATED_ENGINE_STACK_LIMITS = {
     "minecraft:copper_pickaxe": 1,
     "minecraft:copper_shovel": 1,
     "minecraft:copper_sword": 1,
+    "minecraft:ice_ball": 16,
     "minecraft:iron_hoe": 1,
     "minecraft:leather_boots": 1,
     "minecraft:leather_chestplate": 1,

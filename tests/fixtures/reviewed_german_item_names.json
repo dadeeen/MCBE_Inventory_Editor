@@ -1,6 +1,6 @@
 {
-  "source_release": "v1.26.60.5",
-  "source_sha256": "bdc08469a284052b513784e49191a0590cc4c1aea019c40ea4159a4f51c021e5",
+  "source_release": "v1.26.70.3",
+  "source_sha256": "66a5119ac770ca0c3117f1bb2e16066b27fbde3293bb34abdc98ede9d5c3bc3b",
   "labels": [
     {"id": "minecraft:brick_double_slab", "before": ["Brick Double Slab", "Brick Double Slab"], "after": ["Ziegel-Doppelstufe", "Brick Double Slab"], "origin": "editorial_translation"},
     {"id": "minecraft:chemical_heat", "before": ["Chemical Heat", "Chemical Heat"], "after": ["Hitzeblock", "Heat Block"], "origin": "editorial_translation", "reference_url": "https://education.minecraft.net/content/dam/education-edition/software-downloads/Chemistry-Lab-Journal.pdf"},
@@ -85,9 +85,9 @@
     {"id": "minecraft:stone_brick_double_slab", "before": ["Stone Brick Double Slab", "Stone Brick Double Slab"], "after": ["Steinziegel-Doppelstufe", "Stone Brick Double Slab"], "origin": "editorial_translation"},
     {"id": "minecraft:underwater_tnt", "before": ["Underwater Tnt", "Underwater Tnt"], "after": ["Unterwasser-TNT", "Underwater TNT"], "origin": "editorial_translation"},
     {"id": "minecraft:underwater_torch", "before": ["Underwater Torch", "Underwater Torch"], "after": ["Unterwasserfackel", "Underwater Torch"], "origin": "editorial_translation"},
-    {"id": "minecraft:frostbite_spawn_egg", "before": ["Frostbite Spawn Egg", "Frostbite Spawn Egg"], "after": ["Frostbite-Spawn-Ei", "Frostbite Spawn Egg"], "origin": "editorial_translation"},
-    {"id": "minecraft:ice_ball", "before": ["Ice Ball", "Ice Ball"], "after": ["Eisball", "Ice Ball"], "origin": "editorial_translation"},
-    {"id": "minecraft:ice_crystal", "before": ["Ice Crystal", "Ice Crystal"], "after": ["Eiskristall", "Ice Crystal"], "origin": "editorial_translation"},
-    {"id": "minecraft:icicle", "before": ["Icicle", "Icicle"], "after": ["Eiszapfen", "Icicle"], "origin": "editorial_translation"}
+    {"id": "minecraft:frostbite_spawn_egg", "before": ["Frostbite-Spawn-Ei", "Frostbite Spawn Egg"], "after": ["Erfrorener-Spawn-Ei", "Frostbite Spawn Egg"], "origin": "official_source_label", "source_key": "item.spawn_egg.entity.frostbite.name"},
+    {"id": "minecraft:ice_ball", "before": ["Eisball", "Ice Ball"], "after": ["Eiskugel", "Ice Ball"], "origin": "official_source_label", "source_key": "item.ice_ball.name"},
+    {"id": "minecraft:ice_crystal", "before": ["Ice Crystal", "Ice Crystal"], "after": ["Eiskristall", "Ice Crystal"], "origin": "official_source_label", "source_key": "tile.ice_crystal.name"},
+    {"id": "minecraft:icicle", "before": ["Icicle", "Icicle"], "after": ["Eiszapfen", "Icicle"], "origin": "official_source_label", "source_key": "tile.icicle.name"}
   ]
 }

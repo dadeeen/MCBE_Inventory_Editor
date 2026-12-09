@@ -312,9 +312,17 @@ def verify_unknown_creations(cases: list[dict]) -> int:
     return checked
 
 
+def _disposable_world(run_dir: Path) -> Path:
+    world = run_dir / "server" / "worlds" / WORLD_NAME
+    if any(not path.resolve(strict=True).is_relative_to(run_dir) or path.is_symlink() or path.is_junction() for path in (world, world / "db")):
+        raise ProbeError("World escaped the disposable run directory")
+    return world
+
+
 def run(run_dir: Path, action: str) -> dict:
     from mcbe_editor.backup import create_backup
     from mcbe_editor.db import LevelDbAdapter
+    from mcbe_editor.world_item_rules import for_save
     from mcbe_editor.write_transaction import WritePlan, WriteState
 
     run_dir = run_dir.resolve(strict=True)
@@ -329,7 +337,8 @@ def run(run_dir: Path, action: str) -> dict:
             or sha256(matrix_path) != report.get("extended", {}).get("matrix_sha256")
         ):
             raise ProbeError("A complete, unchanged engine matrix is required")
-        return check_editor_rules(json.loads(matrix_path.read_text(encoding="utf-8")), report["catalog"]["observations"])
+        with for_save(str(_disposable_world(run_dir))):
+            return check_editor_rules(json.loads(matrix_path.read_text(encoding="utf-8")), report["catalog"]["observations"])
     if report.get("format") != "mcbe-engine-check-v1" or report.get("phases", {}).get("seed") != "pass":
         raise ProbeError("A completed engine seed phase is required")
     case_path = run_dir / "cases.json"
@@ -340,9 +349,7 @@ def run(run_dir: Path, action: str) -> dict:
     cases = json.loads(case_path.read_text(encoding="utf-8"))
     if not cases or any(not case["carrier"].startswith(CARRIER_PREFIX) for case in cases):
         raise ProbeError("Invalid generated test cases")
-    world = run_dir / "server" / "worlds" / WORLD_NAME
-    if any(not path.resolve(strict=True).is_relative_to(run_dir) or path.is_symlink() or path.is_junction() for path in (world, world / "db")):
-        raise ProbeError("World escaped the disposable run directory")
+    world = _disposable_world(run_dir)
     before = read_records(world)
     if report.get("suite") == "special":
         from .special import revision_cases
@@ -369,9 +376,10 @@ def run(run_dir: Path, action: str) -> dict:
 
         service_result = edit_through_service(world, before, cases)
         return {**verify_saved_items(read_records(world), cases), "player_service": service_result}
-    writes = build_item_writes(before, cases)
-    rejected_counts = verify_rejected_counts(cases)
-    rejected_unknown = verify_unknown_creations(cases)
+    with for_save(str(world)):
+        writes = build_item_writes(before, cases)
+        rejected_counts = verify_rejected_counts(cases)
+        rejected_unknown = verify_unknown_creations(cases)
     rejected_special = 0
     if report.get("suite") == "special":
         from .special import verify_special_rejections

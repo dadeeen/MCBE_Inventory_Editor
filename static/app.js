@@ -48,6 +48,7 @@ let selectedEnderSlot = -1; // Currently selected ender chest slot (-1 = none)
 let itemsDb = {};        // From backend: ID -> [de_name, en_name]
 let compatItemAliases = {}; // Runtime/legacy IDs known to Minecraft, mapped to browser-visible canonical IDs
 let addableItems = new Set(); // Positive Mojang-Item-Registry: nur diese IDs dürfen neu erzeugt werden
+let deepFreeze = false;
 let blockOnlyItems = new Set(); // IDs, die Mojang nur als Block registriert; nicht als Item vorschlagbar
 let blockItems = new Set(); // Registry-abgeleitete Blockitems; zusätzliche Browser-Kategorie „Blöcke“
 let itemIconIndex = {};   // Local user-owned Minecraft/resource-pack icons, indexed by item ID
@@ -247,6 +248,7 @@ const itemCatalog = window.MCBEItemCatalog.createItemCatalog({
     getItemsDb: () => itemsDb,
     getCompatItemAliases: () => compatItemAliases,
     getAddableItems: () => addableItems,
+    getDeepFreeze: () => deepFreeze,
     getItemIconIndex: () => itemIconIndex,
     getStackLimits: () => stackLimits,
     getMaxDamageMap: () => maxDamage,
@@ -951,6 +953,8 @@ const assignAppStatePatch = appStateBridge.createPatchAssigner({
     itemsDb: value => { itemsDb = value; },
     compatItemAliases: value => { compatItemAliases = value || {}; },
     addableItems: value => { addableItems = value instanceof Set ? value : new Set(value || []); },
+    deepFreeze: value => { deepFreeze = value; },
+    offhandItems: value => { window.MCBEEquipmentRules.setOffhandItems(value); },
     blockOnlyItems: value => { blockOnlyItems = value instanceof Set ? value : new Set(value || []); },
     blockItems: value => { blockItems = value instanceof Set ? value : new Set(value || []); },
     itemAvailability: value => { itemAvailabilityCatalog.replace(value || {}); },

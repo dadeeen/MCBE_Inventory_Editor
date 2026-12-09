@@ -1,6 +1,6 @@
 # Item names and source comparisons
 
-The catalog uses German and English item names from the [Mojang Bedrock samples v1.26.50.4](https://github.com/Mojang/bedrock-samples/releases/tag/v1.26.50.4), with deliberate distinctions for legacy IDs and default data values. Light levels, undyed containers, potion strength/duration and horn sounds retain identifying additions. Potion labels use item terminology rather than the sometimes different effect names. A direct `.name` comparison is a diagnostic, not an instruction to replace every different label.
+The catalog uses German and English item names from the [Mojang Bedrock samples v1.26.70.3](https://github.com/Mojang/bedrock-samples/releases/tag/v1.26.70.3), with deliberate distinctions for legacy IDs and default data values. Light levels, undyed containers, potion strength/duration and horn sounds retain identifying additions. Potion labels use item terminology rather than the sometimes different effect names. A direct `.name` comparison is a diagnostic, not an instruction to replace every different label.
 
 ## Incorrect inherited labels
 
@@ -51,7 +51,7 @@ An affected section has no editable runtime identities until its conflict is res
 
 Effect descriptions use the reviewed German and English texts in the bundled catalog. Enchantment maximum levels use the reviewed Vanilla values; custom enchantment descriptions remain intact. Tests require the bundled enchantment IDs and levels to agree with `enchantment_max_levels.json`, and exercise updater output through the runtime loader. An omitted optional enchantment description and an empty description are equivalent.
 
-Freezing uses the editorial German translation “Gefrieren” and the English name “Freezing”, with explicit experimental labels. BDS 1.26.60.6 engine-created references establish effect ID 38 and potion data values 47 (`freezing`) and 48 (`long_freezing`). The bundled base catalog uses Bedrock samples v1.26.50.4; the reviewed effect survives updates from that older registry. The v1.26.60.5 registry includes the effect without corresponding German or English language-file labels, so the updater retains the reviewed names and records their fallback origin. These labels do not claim an official German translation. The potion variants use the existing base-icon fallback when no matching Vanilla texture key is available.
+Bedrock 26.70 calls effect 38 “Frost” in German and “Freezing” in English. Its potion data values are 47 (`freezing`) and 48 (`long_freezing`). The selector retains the experimental qualifier for older worlds.
 
 ## Missing source labels
 
@@ -88,15 +88,10 @@ equal names alone do not establish that either was copied.
 ### Name sources
 
 The German and English reference fixtures record inherited names, replacements and
-their sources. Bedrock samples v1.26.60.5 supplies *Stein-Doppelstufe* and
-*Prismarin-Doppelstufe*. The remaining German replacements in that fixture are
-editorial. English labels such as *Heat Block* and *Super Fertilizer* come from
+their sources. The German fixture distinguishes Mojang translations such as
+*Stein-Doppelstufe* and *Eiskugel* from editorial names. English labels such as *Heat Block* and *Super Fertilizer* come from
 Mojang's documentation. Legacy slab and torch names retain their type or colors
 when a source gives only a group name. [German fixtures](../tests/fixtures/reviewed_german_item_names.json) · [English fixtures](../tests/fixtures/reviewed_english_item_names.json) · [Chemistry Lab Journal](https://education.minecraft.net/content/dam/education-edition/software-downloads/Chemistry-Lab-Journal.pdf) · [Bedrock torch names](https://www.minecraft.net/en-us/article/minecraft-1-21-30-bedrock-changelog)
-
-Community terminology informs editorial names such as *Knicklicht*. The German
-Frostbite spawn egg keeps the creature's source name because the German Wiki labels
-its translation provisional. [Minecraft Wiki terminology](https://de.minecraft.wiki/w/Minecraft_Wiki:Inhalt) · [Erfrorener](https://de.minecraft.wiki/w/Erfrorener)
 
 Of the 78 item IDs in the source fixture for v1.26.60.5, 49 have exact source labels,
 22 have disc compositions, three are potion categories and four lack item labels.

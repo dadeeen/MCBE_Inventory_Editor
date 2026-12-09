@@ -46,14 +46,14 @@ to load their chunks and actors even without a connected player. References:
 
 ### Item and player reference
 
-The automated reference build is **BDS 1.26.60.6** for Linux amd64. Its official
+The editor 0.8.4 reference build used **BDS 1.26.60.6** for Linux amd64. Its official
 archive SHA-256 is `cbbd5414fa6a310353ed1fc76a0ba691c3fd1ea852fd04bb76764ee4c1afdb98`;
 the executable SHA-256 is `ea16b541a448e07c337848d2c5f37321b706554b5216dd942f3f11e7a8ed2bad`.
 The editor 0.8.4 catalog SHA-256 is
 `c3d11c43d2e035c629a846872fffc98015d9f04c3062b100c2c3d618379fc192`.
 The measured registry contains exactly the catalog's 1,623 addable IDs, with all
-recorded stack limits and 84 durability components agreeing. The stable sample
-source remains **v1.26.50.4**; engine-reviewed potion/effect facts have their own
+recorded stack limits and 84 durability components agreeing. The sample
+source for that catalog is **v1.26.50.4**; engine-reviewed potion/effect facts have their own
 provenance and do not change that release identity.
 
 The extended profile passes **13,312** item cases through two engine save/reload

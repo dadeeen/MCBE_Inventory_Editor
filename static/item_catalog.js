@@ -292,8 +292,8 @@
         46: { de: "Verseuchung", en: "Infestation" },
         // BDS 1.26.60.6 stores these registered, experimental potion types as
         // values 47 and 48. Their names do not establish gameplay availability.
-        47: { de: "Gefrieren (experimentell)", en: "Freezing (Experimental)" },
-        48: { de: "Gefrieren (experimentell)", en: "Freezing (Experimental)", modifierDe: "verlängert", modifierEn: "Long" },
+        47: { de: "Frost", en: "Freezing", deepFreeze: true },
+        48: { de: "Frost", en: "Freezing", deepFreeze: true, modifierDe: "verlängert", modifierEn: "Long" },
     };
     const POTION_WATER_NAMES = {
         "minecraft:potion": ["Wasserflasche", "Water Bottle"],
@@ -381,6 +381,12 @@
             if (variant.water) return name === "minecraft:tipped_arrow"
                 ? ["Pfeil des Spritzens", "Arrow of Splashing"] : POTION_WATER_NAMES[name];
             const prefixes = POTION_ITEM_LABEL_PREFIXES[name];
+            if (variant.deepFreeze) {
+                const released = deps.getDeepFreeze?.() === true;
+                const de = variantModifierText(`${prefixes[0]} des Frosts`, released ? "" : "experimentell");
+                const en = variantModifierText(`${prefixes[1]} of ${variant.en}`, released ? "" : "Experimental");
+                return [variantModifierText(de, variant.modifierDe), variantModifierText(en, variant.modifierEn)];
+            }
             const deVariant = variantModifierText(variant.de, variant.modifierDe);
             // Mundane, Thick and Awkward describe the potion, not an effect.
             const enName = variant.adjective

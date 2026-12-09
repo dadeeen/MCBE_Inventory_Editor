@@ -19,12 +19,16 @@ from mcbe_editor.leveldb_readonly import ReadonlyLevelDbAdapter
 from mcbe_editor.leveldb_writer import LevelDbWriter
 
 
-def create_world(world: Path, *, winter_experiment: bool = False) -> None:
+def create_world(world: Path, *, winter_experiment: bool = False, deep_freeze: bool = False) -> None:
     (world / "db").mkdir(parents=True, exist_ok=False)
-    name = "Winter Experiment World" if winter_experiment else "Synthetic Browser World"
+    name = "Deep Freeze World" if deep_freeze else "Winter Experiment World" if winter_experiment else "Synthetic Browser World"
     (world / "levelname.txt").write_text(name, encoding="utf-8")
-    if winter_experiment:
-        rules = nbt.CompoundTag({"experiments": nbt.CompoundTag({"y_2026_drop_4": nbt.ByteTag(1)})})
+    if winter_experiment or deep_freeze:
+        flag = "offhand_parity" if deep_freeze else "y_2026_drop_4"
+        version = (1, 26, 70, 3, 0) if deep_freeze else (1, 26, 66, 1, 0)
+        rules = nbt.CompoundTag(
+            {"experiments": nbt.CompoundTag({flag: nbt.ByteTag(1)}), "lastOpenedWithVersion": nbt.ListTag([nbt.IntTag(n) for n in version])}
+        )
         raw = save_player_nbt(nbt.NamedTag(rules))
         (world / "level.dat").write_bytes(struct.pack("<II", 10, len(raw)) + raw)
     item = nbt.CompoundTag({"Name": nbt.StringTag("minecraft:stone"), "Count": nbt.ByteTag(1), "Damage": nbt.ShortTag(0), "Slot": nbt.ByteTag(0)})

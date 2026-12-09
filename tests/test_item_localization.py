@@ -152,12 +152,12 @@ def test_source_reference_preview_apply_existing_names_and_repeat(updater, custo
     )["token"]
     code, applied = updater.run("--expected-review-token", token)
     assert code == 0 and applied["quality"] == preview["quality"]
-    for locale, coverage in applied["quality"]["sections"]["items"]["locales"].items():
+    for coverage in applied["quality"]["sections"]["items"]["locales"].values():
         assert coverage["total"] == 78 and coverage["official"] == 49
         assert Counter(row.get("reason", "unresolved") for row in coverage["fallbacks"]) == {
             "composed": 22,
             "category": 3,
-            "editorial" if locale == "de" else "unresolved": 4,
+            "unresolved": 4,
         }
         assert next(row for row in coverage["fallbacks"] if row["id"] == "minecraft:music_disc_11")["source"] == ("existing" if custom else "curated")
     after = updater.read_db()

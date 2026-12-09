@@ -25,7 +25,7 @@ def test_reviewed_german_names_distinguish_editorial_from_mojang(entry):
 @pytest.mark.parametrize("custom_locale", [None, 0, 1])
 def test_editorial_names_accept_later_official_locales_but_never_replace_a_custom_half(custom_locale):
     identifier = "minecraft:ice_ball"
-    initial = {identifier: ("Eisball", "Ice Ball")}
+    initial = {identifier: ("Eiskugel", "Ice Ball")}
     if custom_locale is not None:
         pair = list(initial[identifier])
         pair[custom_locale] = "My personal name"
@@ -69,12 +69,12 @@ def test_specific_variant_name_is_not_a_replaceable_editorial_gap_filler(officia
         assert quality[locale]["retained"][0]["source"] == "curated"
 
 
-def test_winter_item_labels_and_measured_limits_do_not_grant_unconditional_addability():
+def test_bundled_winter_items_have_measured_limits():
     bundled = json.loads(BUNDLED_ITEM_DB_JSON.read_text(encoding="utf-8"))
     for name in ("frostbite_spawn_egg", "ice_ball", "ice_crystal", "icicle"):
         identifier = "minecraft:" + name
         assert identifier in bundled["items"]
-        assert identifier not in bundled["addable_items"]
+        assert identifier in bundled["addable_items"]
         assert bundled["stack_limits"][identifier] == (16 if name == "ice_ball" else 64)
         assert identifier not in bundled["durability"]
 

@@ -172,6 +172,7 @@
     "minecraft:brick_slab",
     "minecraft:brick_stairs",
     "minecraft:brick_wall",
+    "minecraft:brittle_ice",
     "minecraft:brown_bundle",
     "minecraft:brown_candle",
     "minecraft:brown_carpet",
@@ -206,6 +207,10 @@
     "minecraft:cactus_flower",
     "minecraft:cake",
     "minecraft:calcite",
+    "minecraft:calcite_pillar",
+    "minecraft:calcite_slab",
+    "minecraft:calcite_stairs",
+    "minecraft:calcite_wall",
     "minecraft:calibrated_sculk_sensor",
     "minecraft:camel_husk_spawn_egg",
     "minecraft:camel_spawn_egg",
@@ -252,11 +257,13 @@
     "minecraft:chiseled_copper",
     "minecraft:chiseled_deepslate",
     "minecraft:chiseled_nether_bricks",
+    "minecraft:chiseled_packed_ice",
     "minecraft:chiseled_polished_blackstone",
     "minecraft:chiseled_quartz_block",
     "minecraft:chiseled_red_sandstone",
     "minecraft:chiseled_resin_bricks",
     "minecraft:chiseled_sandstone",
+    "minecraft:chiseled_soulshale",
     "minecraft:chiseled_stone_bricks",
     "minecraft:chiseled_sulfur",
     "minecraft:chiseled_tuff",
@@ -560,6 +567,7 @@
     "minecraft:friend_pottery_sherd",
     "minecraft:frog_spawn",
     "minecraft:frog_spawn_egg",
+    "minecraft:frostbite_spawn_egg",
     "minecraft:frosted_ice",
     "minecraft:furnace",
     "minecraft:ghast_spawn_egg",
@@ -671,6 +679,9 @@
     "minecraft:howl_pottery_sherd",
     "minecraft:husk_spawn_egg",
     "minecraft:ice",
+    "minecraft:ice_ball",
+    "minecraft:ice_crystal",
+    "minecraft:icicle",
     "minecraft:infested_chiseled_stone_bricks",
     "minecraft:infested_cobblestone",
     "minecraft:infested_cracked_stone_bricks",
@@ -899,6 +910,7 @@
     "minecraft:music_disc_creator",
     "minecraft:music_disc_creator_music_box",
     "minecraft:music_disc_far",
+    "minecraft:music_disc_flurry",
     "minecraft:music_disc_lava_chicken",
     "minecraft:music_disc_mall",
     "minecraft:music_disc_mellohi",
@@ -1004,6 +1016,10 @@
     "minecraft:oxidized_cut_copper_stairs",
     "minecraft:oxidized_lightning_rod",
     "minecraft:packed_ice",
+    "minecraft:packed_ice_brick_slab",
+    "minecraft:packed_ice_brick_stairs",
+    "minecraft:packed_ice_brick_wall",
+    "minecraft:packed_ice_bricks",
     "minecraft:packed_mud",
     "minecraft:painting",
     "minecraft:pale_hanging_moss",
@@ -1085,6 +1101,14 @@
     "minecraft:polished_blackstone_slab",
     "minecraft:polished_blackstone_stairs",
     "minecraft:polished_blackstone_wall",
+    "minecraft:polished_calcite",
+    "minecraft:polished_calcite_brick_slab",
+    "minecraft:polished_calcite_brick_stairs",
+    "minecraft:polished_calcite_brick_wall",
+    "minecraft:polished_calcite_bricks",
+    "minecraft:polished_calcite_slab",
+    "minecraft:polished_calcite_stairs",
+    "minecraft:polished_calcite_wall",
     "minecraft:polished_cinnabar",
     "minecraft:polished_cinnabar_slab",
     "minecraft:polished_cinnabar_stairs",
@@ -1306,6 +1330,10 @@
     "minecraft:snort_pottery_sherd",
     "minecraft:snout_armor_trim_smithing_template",
     "minecraft:snow",
+    "minecraft:snow_brick_slab",
+    "minecraft:snow_brick_stairs",
+    "minecraft:snow_brick_wall",
+    "minecraft:snow_bricks",
     "minecraft:snow_golem_spawn_egg",
     "minecraft:snow_layer",
     "minecraft:snowball",
@@ -1634,7 +1662,7 @@
       "minecraft:stone_spear",
       "minecraft:wooden_spear"
     ],
-    "resource_pack_release": "v1.26.50.4",
+    "resource_pack_release": "v1.26.70.3",
     "stack_limit_items": [
       "minecraft:beetroot_soup",
       "minecraft:black_bundle",
@@ -1648,6 +1676,7 @@
       "minecraft:gray_bundle",
       "minecraft:green_bundle",
       "minecraft:honey_bottle",
+      "minecraft:ice_ball",
       "minecraft:iron_spear",
       "minecraft:light_blue_bundle",
       "minecraft:light_gray_bundle",
@@ -1785,6 +1814,7 @@
     "minecraft:brick_slab",
     "minecraft:brick_stairs",
     "minecraft:brick_wall",
+    "minecraft:brittle_ice",
     "minecraft:brown_candle",
     "minecraft:brown_carpet",
     "minecraft:brown_concrete",
@@ -1810,6 +1840,10 @@
     "minecraft:cactus_flower",
     "minecraft:cake",
     "minecraft:calcite",
+    "minecraft:calcite_pillar",
+    "minecraft:calcite_slab",
+    "minecraft:calcite_stairs",
+    "minecraft:calcite_wall",
     "minecraft:calibrated_sculk_sensor",
     "minecraft:campfire",
     "minecraft:candle",
@@ -1839,11 +1873,13 @@
     "minecraft:chiseled_copper",
     "minecraft:chiseled_deepslate",
     "minecraft:chiseled_nether_bricks",
+    "minecraft:chiseled_packed_ice",
     "minecraft:chiseled_polished_blackstone",
     "minecraft:chiseled_quartz_block",
     "minecraft:chiseled_red_sandstone",
     "minecraft:chiseled_resin_bricks",
     "minecraft:chiseled_sandstone",
+    "minecraft:chiseled_soulshale",
     "minecraft:chiseled_stone_bricks",
     "minecraft:chiseled_sulfur",
     "minecraft:chiseled_tuff",
@@ -2322,6 +2358,10 @@
     "minecraft:oxidized_cut_copper_stairs",
     "minecraft:oxidized_lightning_rod",
     "minecraft:packed_ice",
+    "minecraft:packed_ice_brick_slab",
+    "minecraft:packed_ice_brick_stairs",
+    "minecraft:packed_ice_brick_wall",
+    "minecraft:packed_ice_bricks",
     "minecraft:packed_mud",
     "minecraft:pale_hanging_moss",
     "minecraft:pale_moss_block",
@@ -2380,6 +2420,14 @@
     "minecraft:polished_blackstone_slab",
     "minecraft:polished_blackstone_stairs",
     "minecraft:polished_blackstone_wall",
+    "minecraft:polished_calcite",
+    "minecraft:polished_calcite_brick_slab",
+    "minecraft:polished_calcite_brick_stairs",
+    "minecraft:polished_calcite_brick_wall",
+    "minecraft:polished_calcite_bricks",
+    "minecraft:polished_calcite_slab",
+    "minecraft:polished_calcite_stairs",
+    "minecraft:polished_calcite_wall",
     "minecraft:polished_cinnabar",
     "minecraft:polished_cinnabar_slab",
     "minecraft:polished_cinnabar_stairs",
@@ -2535,6 +2583,10 @@
     "minecraft:smooth_stone_slab",
     "minecraft:sniffer_egg",
     "minecraft:snow",
+    "minecraft:snow_brick_slab",
+    "minecraft:snow_brick_stairs",
+    "minecraft:snow_brick_wall",
+    "minecraft:snow_bricks",
     "minecraft:snow_layer",
     "minecraft:soul_campfire",
     "minecraft:soul_lantern",
@@ -2798,6 +2850,7 @@
     "minecraft:brown_wool_double_slab",
     "minecraft:bubble_column",
     "minecraft:bubble_coral_wall_fan",
+    "minecraft:calcite_double_slab",
     "minecraft:camera",
     "minecraft:candle_cake",
     "minecraft:carrots",
@@ -3056,6 +3109,7 @@
     "minecraft:orange_concrete_double_slab",
     "minecraft:orange_wool_double_slab",
     "minecraft:oxidized_double_cut_copper_slab",
+    "minecraft:packed_ice_brick_double_slab",
     "minecraft:pale_oak_double_slab",
     "minecraft:pale_oak_standing_sign",
     "minecraft:pale_oak_wall_sign",
@@ -3068,6 +3122,8 @@
     "minecraft:polished_andesite_double_slab",
     "minecraft:polished_blackstone_brick_double_slab",
     "minecraft:polished_blackstone_double_slab",
+    "minecraft:polished_calcite_brick_double_slab",
+    "minecraft:polished_calcite_double_slab",
     "minecraft:polished_cinnabar_double_slab",
     "minecraft:polished_deepslate_double_slab",
     "minecraft:polished_diorite_double_slab",
@@ -3103,6 +3159,7 @@
     "minecraft:smooth_red_sandstone_double_slab",
     "minecraft:smooth_sandstone_double_slab",
     "minecraft:smooth_stone_double_slab",
+    "minecraft:snow_brick_double_slab",
     "minecraft:soul_fire",
     "minecraft:spruce_double_slab",
     "minecraft:spruce_standing_sign",
@@ -3475,10 +3532,10 @@
       "Keeps the target's oxygen supply at its current level."
     ],
     "38": [
-      "Gefrieren",
+      "Frost",
       "Freezing",
-      "Experimenteller Effekt aus Minecraft 26.60: Friert das Ziel schrittweise ein, verringert die Sprunghöhe und verursacht schließlich Schaden. Redaktionelle Bezeichnung; die Verfügbarkeit hängt von den Welt-Experimenten ab.",
-      "Experimental effect from Minecraft 26.60: Gradually freezes the target, reduces jump height and eventually deals damage. Editorial name; availability depends on the world's experiments."
+      "Friert das Ziel schrittweise ein, verringert die Sprunghöhe und verursacht schließlich Schaden. Ab Bedrock 26.70 regulär verfügbar, zuvor im Winter-Experiment.",
+      "Gradually freezes the target, reduces jump height and eventually deals damage. Available in Bedrock 26.70 and in earlier worlds with the winter experiment."
     ],
     "4": [
       "Abbaulähmung",
@@ -3772,6 +3829,7 @@
     ]
   },
   "item_components": {
+    "allow_off_hand": {},
     "enchantable": {
       "minecraft:copper_spear": {
         "slot": "melee_spear",
@@ -4605,6 +4663,10 @@
       "Ziegelmauer",
       "Brick Wall"
     ],
+    "minecraft:brittle_ice": [
+      "Sprödes Eis",
+      "Brittle Ice"
+    ],
     "minecraft:brown_bundle": [
       "Braunes Bündel",
       "Brown Bundle"
@@ -4804,6 +4866,26 @@
     "minecraft:calcite": [
       "Kalzit",
       "Calcite"
+    ],
+    "minecraft:calcite_double_slab": [
+      "Kalzit-Doppelstufe",
+      "Calcite Double Slab"
+    ],
+    "minecraft:calcite_pillar": [
+      "Kalzitsäule",
+      "Calcite Pillar"
+    ],
+    "minecraft:calcite_slab": [
+      "Kalzitstufe",
+      "Calcite Slab"
+    ],
+    "minecraft:calcite_stairs": [
+      "Kalzit-Treppe",
+      "Calcite Stairs"
+    ],
+    "minecraft:calcite_wall": [
+      "Kalzitmauer",
+      "Calcite Wall"
     ],
     "minecraft:calibrated_sculk_sensor": [
       "Kalibrierter Sculk-Sensor",
@@ -5053,6 +5135,10 @@
       "Gemeißelte Netherziegel",
       "Chiseled Nether Bricks"
     ],
+    "minecraft:chiseled_packed_ice": [
+      "Gemeißeltes Packeis",
+      "Chiseled Packed Ice"
+    ],
     "minecraft:chiseled_polished_blackstone": [
       "Gemeißelter polierter Schwarzstein",
       "Chiseled Polished Blackstone"
@@ -5072,6 +5158,10 @@
     "minecraft:chiseled_sandstone": [
       "Gemeißelter Sandstein",
       "Chiseled Sandstone"
+    ],
+    "minecraft:chiseled_soulshale": [
+      "Gemeißelter Seelenschiefer",
+      "Chiseled Soulshale"
     ],
     "minecraft:chiseled_stone_bricks": [
       "Gemeißelte Steinziegel",
@@ -7086,7 +7176,7 @@
       "Frog Spawn Egg"
     ],
     "minecraft:frostbite_spawn_egg": [
-      "Frostbite-Spawn-Ei",
+      "Erfrorener-Spawn-Ei",
       "Frostbite Spawn Egg"
     ],
     "minecraft:frosted_ice": [
@@ -7738,7 +7828,7 @@
       "Ice"
     ],
     "minecraft:ice_ball": [
-      "Eisball",
+      "Eiskugel",
       "Ice Ball"
     ],
     "minecraft:ice_bomb": [
@@ -8861,6 +8951,10 @@
       "C418 - Weit",
       "Music Disc Far"
     ],
+    "minecraft:music_disc_flurry": [
+      "Schallplatte – Hyper-Tränke: Hagel",
+      "Music Disc – Hyper Potions - Flurry"
+    ],
     "minecraft:music_disc_lava_chicken": [
       "Hyper-Tränke: Lava-Huhn",
       "Music Disc Lava Chicken"
@@ -9333,6 +9427,26 @@
       "Packeis",
       "Packed Ice"
     ],
+    "minecraft:packed_ice_brick_double_slab": [
+      "Packeisziegel-Doppelstufe",
+      "Packed Ice Brick Double Slab"
+    ],
+    "minecraft:packed_ice_brick_slab": [
+      "Packeisziegelstufe",
+      "Packed Ice Brick Slab"
+    ],
+    "minecraft:packed_ice_brick_stairs": [
+      "Packeisziegeltreppe",
+      "Packed Ice Brick Stairs"
+    ],
+    "minecraft:packed_ice_brick_wall": [
+      "Packeisziegelmauer",
+      "Packed Ice Brick Wall"
+    ],
+    "minecraft:packed_ice_bricks": [
+      "Packeisziegel",
+      "Packed Ice Bricks"
+    ],
     "minecraft:packed_mud": [
       "Fester Schlamm",
       "Packed Mud"
@@ -9716,6 +9830,46 @@
     "minecraft:polished_blackstone_wall": [
       "Polierte Schwarzsteinmauer",
       "Polished Blackstone Wall"
+    ],
+    "minecraft:polished_calcite": [
+      "Polierter Kalzit",
+      "Polished Calcite"
+    ],
+    "minecraft:polished_calcite_brick_double_slab": [
+      "Polierte Kalzitziegel-Doppelstufe",
+      "Polished Calcite Brick Double Slab"
+    ],
+    "minecraft:polished_calcite_brick_slab": [
+      "Polierte Kalzitziegelstufe",
+      "Polished Calcite Brick Slab"
+    ],
+    "minecraft:polished_calcite_brick_stairs": [
+      "Polierte Kalzitziegeltreppe",
+      "Polished Calcite Brick Stairs"
+    ],
+    "minecraft:polished_calcite_brick_wall": [
+      "Polierte Kalzitziegelmauer",
+      "Polished Calcite Brick Wall"
+    ],
+    "minecraft:polished_calcite_bricks": [
+      "Polierter Kalzitziegel",
+      "Polished Calcite Bricks"
+    ],
+    "minecraft:polished_calcite_double_slab": [
+      "Polierte Kalzit-Doppelstufe",
+      "Polished Calcite Double Slab"
+    ],
+    "minecraft:polished_calcite_slab": [
+      "Polierte Kalzitstufe",
+      "Polished Calcite Slab"
+    ],
+    "minecraft:polished_calcite_stairs": [
+      "Polierte Kalzit-Treppe",
+      "Polished Calcite Stairs"
+    ],
+    "minecraft:polished_calcite_wall": [
+      "Polierte Kalzitmauer",
+      "Polished Calcite Wall"
     ],
     "minecraft:polished_cinnabar": [
       "Polierter Zinnober",
@@ -10518,8 +10672,8 @@
       "Reinforced Deepslate"
     ],
     "minecraft:repeater": [
-      "Redstone-Verstärker",
-      "Redstone Repeater"
+      "Repeater",
+      "Repeater"
     ],
     "minecraft:repeating_command_block": [
       "Wiederhol-Befehlsblock",
@@ -10944,6 +11098,26 @@
     "minecraft:snow": [
       "Schneeblock",
       "Snow Block"
+    ],
+    "minecraft:snow_brick_double_slab": [
+      "Schneeziegel-Doppelstufe",
+      "Snow Brick Double Slab"
+    ],
+    "minecraft:snow_brick_slab": [
+      "Schneeziegelstufe",
+      "Snow Brick Slab"
+    ],
+    "minecraft:snow_brick_stairs": [
+      "Schneeziegeltreppe",
+      "Snow Brick Stairs"
+    ],
+    "minecraft:snow_brick_wall": [
+      "Schneeziegelmauer",
+      "Snow Brick Wall"
+    ],
+    "minecraft:snow_bricks": [
+      "Schneeziegel",
+      "Snow Bricks"
     ],
     "minecraft:snow_golem_spawn_egg": [
       "Schneegolem-Spawn-Ei",
@@ -12653,6 +12827,7 @@
     "minecraft:brick_slab": 64,
     "minecraft:brick_stairs": 64,
     "minecraft:brick_wall": 64,
+    "minecraft:brittle_ice": 64,
     "minecraft:brown_bundle": 1,
     "minecraft:brown_candle": 64,
     "minecraft:brown_carpet": 64,
@@ -12690,6 +12865,10 @@
     "minecraft:cactus_flower": 64,
     "minecraft:cake": 64,
     "minecraft:calcite": 64,
+    "minecraft:calcite_pillar": 64,
+    "minecraft:calcite_slab": 64,
+    "minecraft:calcite_stairs": 64,
+    "minecraft:calcite_wall": 64,
     "minecraft:calibrated_sculk_sensor": 64,
     "minecraft:camel_husk_spawn_egg": 64,
     "minecraft:camel_spawn_egg": 64,
@@ -12736,11 +12915,13 @@
     "minecraft:chiseled_copper": 64,
     "minecraft:chiseled_deepslate": 64,
     "minecraft:chiseled_nether_bricks": 64,
+    "minecraft:chiseled_packed_ice": 64,
     "minecraft:chiseled_polished_blackstone": 64,
     "minecraft:chiseled_quartz_block": 64,
     "minecraft:chiseled_red_sandstone": 64,
     "minecraft:chiseled_resin_bricks": 64,
     "minecraft:chiseled_sandstone": 64,
+    "minecraft:chiseled_soulshale": 64,
     "minecraft:chiseled_stone_bricks": 64,
     "minecraft:chiseled_sulfur": 64,
     "minecraft:chiseled_tuff": 64,
@@ -13387,6 +13568,7 @@
     "minecraft:music_disc_creator": 1,
     "minecraft:music_disc_creator_music_box": 1,
     "minecraft:music_disc_far": 1,
+    "minecraft:music_disc_flurry": 1,
     "minecraft:music_disc_lava_chicken": 1,
     "minecraft:music_disc_mall": 1,
     "minecraft:music_disc_mellohi": 1,
@@ -13492,6 +13674,10 @@
     "minecraft:oxidized_cut_copper_stairs": 64,
     "minecraft:oxidized_lightning_rod": 64,
     "minecraft:packed_ice": 64,
+    "minecraft:packed_ice_brick_slab": 64,
+    "minecraft:packed_ice_brick_stairs": 64,
+    "minecraft:packed_ice_brick_wall": 64,
+    "minecraft:packed_ice_bricks": 64,
     "minecraft:packed_mud": 64,
     "minecraft:painting": 64,
     "minecraft:pale_hanging_moss": 64,
@@ -13573,6 +13759,14 @@
     "minecraft:polished_blackstone_slab": 64,
     "minecraft:polished_blackstone_stairs": 64,
     "minecraft:polished_blackstone_wall": 64,
+    "minecraft:polished_calcite": 64,
+    "minecraft:polished_calcite_brick_slab": 64,
+    "minecraft:polished_calcite_brick_stairs": 64,
+    "minecraft:polished_calcite_brick_wall": 64,
+    "minecraft:polished_calcite_bricks": 64,
+    "minecraft:polished_calcite_slab": 64,
+    "minecraft:polished_calcite_stairs": 64,
+    "minecraft:polished_calcite_wall": 64,
     "minecraft:polished_cinnabar": 64,
     "minecraft:polished_cinnabar_slab": 64,
     "minecraft:polished_cinnabar_stairs": 64,
@@ -13794,6 +13988,10 @@
     "minecraft:snort_pottery_sherd": 64,
     "minecraft:snout_armor_trim_smithing_template": 64,
     "minecraft:snow": 64,
+    "minecraft:snow_brick_slab": 64,
+    "minecraft:snow_brick_stairs": 64,
+    "minecraft:snow_brick_wall": 64,
+    "minecraft:snow_bricks": 64,
     "minecraft:snow_golem_spawn_egg": 64,
     "minecraft:snow_layer": 64,
     "minecraft:snowball": 16,

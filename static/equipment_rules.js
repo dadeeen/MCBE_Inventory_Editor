@@ -27,6 +27,7 @@
         "totem_of_undying",
     ]);
     const OFFHAND_SLOT = -106;
+    let parityItems = null;
     const ARMOR_SLOTS = new Set([100, 101, 102, 103]);
     const EQUIPMENT_SLOT_LABELS = {
         103: "Helm",
@@ -89,6 +90,7 @@
         // fall back to known Bedrock items; absence is not proof of rejection.
         if (slot === OFFHAND_SLOT) {
             const normalized = String(name || "").trim().toLowerCase();
+            if (parityItems?.has(normalized)) return true;
             const offhand = itemComponents?.allow_off_hand?.[normalized];
             if (typeof offhand?.value === "boolean") return offhand.value;
             return officialWearableSlot(name).slot === OFFHAND_SLOT || OFFHAND_ITEM_NAMES.has(localItemName(name));
@@ -105,7 +107,7 @@
     function notWearableMessage(slotId, name) {
         const slot = Number(slotId);
         const base = t("'{name}' ist kein im {slot}-Slot tragbares Item.", { name: String(name || "?"), slot: equipmentSlotLabel(slot) });
-        if (slot === OFFHAND_SLOT) {
+        if (slot === OFFHAND_SLOT && !parityItems) {
             return `${base} ${t("Erlaubt sind Schild, Pfeile, Feuerwerksraketen, Totem, gefüllte Karten und Nautilusschale.")}`;
         }
         return base;
@@ -123,5 +125,6 @@
         localItemName,
         notWearableMessage,
         setItemComponents,
+        setOffhandItems(items) { parityItems = items; },
     };
 }());

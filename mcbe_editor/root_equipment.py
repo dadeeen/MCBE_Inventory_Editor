@@ -18,7 +18,8 @@ from .inventory import (
     get_tag_value,
     validate_inventory_item,
 )
-from .item_data import item_component, item_wearable_slot
+from .item_data import is_addable_item_id, item_component, item_wearable_slot
+from .world_item_rules import WorldItemCreation
 
 # In modernen Bedrock-Spielständen ist die Root-Armor-Liste eine dichte Liste
 # ohne Slot-Keys; die Position ergibt sich aus dem Listenindex.  Anhand echter
@@ -591,6 +592,7 @@ def apply_root_equipment_writes(
     original_inventory_slots=(),
     allow_clears=False,
     used_external_source_checks=None,
+    world_rules: WorldItemCreation | None = None,
 ) -> None:
     """Write UI equipment edits back into the root Armor/Offhand lists.
 
@@ -651,7 +653,10 @@ def apply_root_equipment_writes(
             # An untouched command/add-on item in an unusual equipment slot
             # must not block edits elsewhere. Only its exact existing bytes
             # may remain there; new, moved or changed incompatible items fail.
-            if original is None or item_compound.save_to() != original.save_to():
+            unchanged = original is not None and item_compound.save_to() == original.save_to()
+            if not unchanged and slot == OFFHAND_SLOT and world_rules and world_rules.features.offhand_parity and is_addable_item_id(name):
+                world_rules.offhand_required = True
+            elif not unchanged:
                 raise ValueError(
                     f"Speichern abgelehnt: '{name}' ist kein im {equipment_slot_label(slot)}-Slot tragbares Item. "
                     "Bedrock akzeptiert dort nur passende Ausrüstung "

@@ -32,15 +32,15 @@ def test_bundled_item_availability_has_reviewed_complete_classification() -> Non
         "education": 3,
         "generated_state": 1,
         "legacy": 1,
-        "creative": 106,
+        "creative": 107,
     }
     assert ITEM_AVAILABILITY["source_release"] == BUNDLED_ITEM_DB_SOURCE_RELEASE
-    assert sum(map(len, classifications.values())) == 137
+    assert sum(map(len, classifications.values())) == 138
 
     regular_spawn_eggs = {item_id for item_id in classifications["creative"] if item_id.endswith("_spawn_egg")}
     command_spawn_eggs = set(classifications["command_only"])
     all_addable_spawn_eggs = {item_id for item_id in ADDABLE_ITEM_IDS if item_id.endswith("_spawn_egg")}
-    assert len(regular_spawn_eggs) == 86
+    assert len(regular_spawn_eggs) == 87
     assert regular_spawn_eggs | command_spawn_eggs == all_addable_spawn_eggs
 
     assert set(ITEM_AVAILABILITY["variants"]) == {

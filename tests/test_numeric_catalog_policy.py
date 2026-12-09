@@ -84,9 +84,8 @@ def test_disagreeing_language_names_do_not_guess_an_id():
 def test_engine_reviewed_effect_survives_older_samples_and_persistent_catalog(tmp_path, monkeypatch):
     raw = json.loads(update_db.BUNDLED_ITEM_DB_JSON.read_text(encoding="utf-8"))
     freezing = tuple(raw["effects"].pop("38"))
-    assert freezing[:2] == ("Gefrieren", "Freezing")
-    assert "Experimenteller Effekt" in freezing[2] and "Redaktionelle Bezeichnung" in freezing[2]
-    assert "Experimental effect" in freezing[3] and "Editorial name" in freezing[3]
+    assert freezing[:2] == ("Frost", "Freezing")
+    assert "26.70" in freezing[2] and "26.70" in freezing[3]
     path = tmp_path / "item_db.json"
     path.write_text(json.dumps(raw), encoding="utf-8")
     original = path.read_bytes()
@@ -106,4 +105,5 @@ def test_engine_reviewed_effect_survives_older_samples_and_persistent_catalog(tm
     assert _load_item_database_file(path)["EFFECTS"][38] == freezing
     assert json.loads(path.read_text(encoding="utf-8"))["behavior_item_source"] == raw["behavior_item_source"]
     assert update_db.merge_effects(merged, older_registry, {}, {}, numeric_ids) == merged
-    assert raw["behavior_item_source"]["resource_pack_release"] == "v1.26.50.4"
+    assert reconcile_numeric_catalog({38: ("Gefrieren", "Freezing", "", "")}, {38: freezing}, kind="effects")[38] == freezing
+    assert reconcile_numeric_catalog({38: ("Eigener Frost", "Freezing", "", "")}, {38: freezing}, kind="effects")[38][0] == "Eigener Frost"

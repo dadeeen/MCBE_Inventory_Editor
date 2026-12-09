@@ -22,5 +22,18 @@
     "resource_pack_fetched_at": "2026-09-16T16:35:38+00:00",
     "resource_pack_release": "v1.26.50.4",
     "resource_pack_url": "https://github.com/Mojang/bedrock-samples/releases/download/v1.26.50.4/bedrock-samples-v1.26.50.4-min.zip"
+  },
+  {
+    "generated_at": "2026-12-09T21:08:04+00:00",
+    "microsoft_item_listing_content_hash": "eadf4ca0f2360034439ae425c0efdcf52c004aad3707b761cdf194b3e417fd9a",
+    "microsoft_item_listing_count": 1794,
+    "microsoft_item_listing_fetched_at": "2026-12-09T21:08:03+00:00",
+    "microsoft_item_listing_items_hash": "92877b38acfbac945528273f668e980a82038a3a4b57855d3338b5f5adab08c4",
+    "microsoft_item_listing_url": "https://learn.microsoft.com/en-us/minecraft/creator/reference/content/vanillalistingsreference/items?view=minecraft-bedrock-stable",
+    "resource_pack_asset": "bedrock-samples-v1.26.70.3-min.zip",
+    "resource_pack_asset_size": 14961795,
+    "resource_pack_fetched_at": "2026-12-09T21:08:02+00:00",
+    "resource_pack_release": "v1.26.70.3",
+    "resource_pack_url": "https://github.com/Mojang/bedrock-samples/releases/download/v1.26.70.3/bedrock-samples-v1.26.70.3-min.zip"
   }
 ]

@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from mcbe_editor import winter_items
+from mcbe_editor import world_item_rules
 from mcbe_editor.item_catalog_file import DEFAULT_MAX_STACK as DEFAULT_MAX_STACK
 from mcbe_editor.item_catalog_file import InvalidItemDatabaseError, load_enchantment_compatibility, read_catalog_file
 from mcbe_editor.item_name_policy import SUPERSEDED_ITEM_LABELS as SUPERSEDED_ITEM_LABELS
@@ -302,9 +302,9 @@ def is_block_item_id(item_name: str) -> bool:
 def is_addable_item_id(item_name: str) -> bool:
     """Prüft die positive Item-Registry und bei Winter-Items die Freigabe der Zielwelt."""
     normalized = str(item_name or "").strip().lower()
-    if normalized in winter_items.WINTER_ITEMS:
-        return winter_items.creation_allowed()
-    return normalized in catalog_values()["ADDABLE_ITEM_IDS"]
+    return normalized in catalog_values()["ADDABLE_ITEM_IDS"] and (
+        normalized not in world_item_rules.DEEP_FREEZE_ITEMS or world_item_rules.creation_allowed(normalized)
+    )
 
 
 def get_max_damage(item_name: str, durability: dict[str, int] | None = None) -> int:

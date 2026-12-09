@@ -10,7 +10,7 @@ function inspectDisk() {
   return JSON.parse(execFileSync(diskPython, ["-m", "tests.browser.disk_fixture", diskRoot], { encoding: "utf8" }));
 }
 
-test("winter items follow the selected world's experiment in the picker and autocomplete", async ({ page }) => {
+test("the picker follows the selected Bedrock version and world experiments", async ({ page }) => {
   test.setTimeout(60_000);
   await page.addInitScript(() => {
     localStorage.setItem("mcbe-inventory-editor:storageSchema", "v3-dark-session-history");
@@ -21,15 +21,15 @@ test("winter items follow the selected world's experiment in the picker and auto
   await page.locator("#password").fill("synthetic-browser-test-only");
   await page.getByRole("button", { name: "Anmelden", exact: true }).click();
 
-  for (const [world, enabled] of [["Winter Experiment World", true], ["Synthetic Browser World", false]]) {
+  for (const [world, enabled, released] of [["Deep Freeze World", true, true], ["Winter Experiment World", true, false], ["Synthetic Browser World", false, false]]) {
     await page.locator(".world-card").filter({ hasText: world }).click();
     await page.locator("#btnLoad").click();
     await page.locator('.inventory-slot[data-slot="1"]').click();
     await page.locator("#btnBrowserDetail").click();
-    for (const name of ["ice_ball", "ice_crystal", "icicle", "frostbite_spawn_egg"]) {
+    for (const name of ["ice_ball", "ice_crystal", "icicle", "frostbite_spawn_egg", "music_disc_flurry"]) {
       await page.locator("#browserSearchInput").fill("minecraft:" + name);
       const card = page.locator("#browserGrid .browser-item-id").filter({ hasText: "minecraft:" + name });
-      if (enabled) await expect(card).toBeVisible();
+      if (name === "music_disc_flurry" ? released : enabled) await expect(card).toBeVisible();
       else await expect(card).toHaveCount(0);
     }
     await page.locator("#btnBrowserClose").click();
@@ -38,6 +38,13 @@ test("winter items follow the selected world's experiment in the picker and auto
     if (enabled) await expect(suggestion).toHaveText("minecraft:ice_ball");
     else await expect(suggestion).toHaveCount(0);
     await page.locator("#detailItemSearch").fill("");
+    await page.locator('.inventory-slot[data-slot="-106"]').click();
+    await page.locator("#btnBrowserDetail").click();
+    await page.locator("#browserSearchInput").fill("minecraft:stone");
+    const stone = page.locator("#browserGrid .browser-item-id").filter({ hasText: /^minecraft:stone$/ });
+    if (released) await expect(stone).toBeVisible();
+    else await expect(stone).toHaveCount(0);
+    await page.locator("#btnBrowserClose").click();
     if (enabled) await page.locator('.app-section-nav button[data-workflow-view="world"]').click();
   }
   const left = page.waitForResponse(response => response.url().endsWith("/api/world/presence/leave"));

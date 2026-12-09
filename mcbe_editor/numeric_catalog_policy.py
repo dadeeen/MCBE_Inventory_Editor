@@ -82,7 +82,10 @@ def reconcile_numeric_catalog(current: dict, reviewed: dict, *, kind: str, ident
         if old is None:
             result[numeric_id] = tuple(values)
         elif kind == "effects":
-            result[numeric_id] = (*old[:2], *values[2:])
+            names = old[:2]
+            if numeric_id == 38 and names == ("Gefrieren", "Freezing") and tuple(values[:2]) == ("Frost", "Freezing"):
+                names = values[:2]
+            result[numeric_id] = (*names, *values[2:])
         else:
             result[numeric_id] = (*old[:2], values[2], *old[3:])
     return result

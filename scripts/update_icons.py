@@ -41,7 +41,7 @@ def _load_runtime_dependencies():
     from mcbe_editor.update_http_errors import report_http_errors
     from mcbe_editor.update_output_i18n import output_t
     from mcbe_editor.update_progress import report_progress
-    from mcbe_editor.winter_items import WINTER_ITEMS
+    from mcbe_editor.world_item_rules import WINTER_ITEMS
 
     return (
         publish_icon_cache,

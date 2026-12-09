@@ -16,7 +16,7 @@ from mcbe_editor.item_data import (
     is_known_item_id,
 )
 
-from . import special_items, winter_items
+from . import special_items, world_item_rules
 from .bedrock_nbt import literal_string_tag, load_player_nbt, save_player_nbt
 from .i18n import t
 
@@ -3124,9 +3124,9 @@ def reject_non_addable_new_item(name: str, base_item_tag, duplicate_label: str, 
     """
     if base_item_tag is not None:
         return
-    if name in winter_items.WINTER_ITEMS:
-        winter_items.require_creation(name)
-    elif not is_addable_item_id(name):
+    if name in world_item_rules.DEEP_FREEZE_ITEMS:
+        world_item_rules.require_creation(name)
+    if not is_addable_item_id(name):
         raise ValueError(
             f"{duplicate_label}-Slot {slot}: '{name}' ist kein von Mojang registriertes Inventaritem "
             "und kann nicht neu erzeugt werden. Vorhandene Sonder- oder Add-on-Items werden weiterhin erhalten."
@@ -3271,7 +3271,7 @@ def _build_item_compound(base_item_tag, validated_item, duplicate_label, is_ende
         # otherwise validation/rollback code can observe an already-modified
         # "original" in memory.
         item_compound = _deep_clone_tag(base_item_tag)
-        winter_items.remember_stack_sources(base_item_tag, item_compound)
+        world_item_rules.remember_stack_sources(base_item_tag, item_compound)
         if unchanged:
             # Nothing the visible form owns has changed. Only a real slot move
             # may touch this compound; rewriting Count/Damage here would add a

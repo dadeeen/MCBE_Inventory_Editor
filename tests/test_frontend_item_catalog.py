@@ -347,6 +347,9 @@ def test_frontend_potion_selector_offers_only_reviewed_delivery_types_and_values
             getItemIconIndex: () => ({}), getStackLimits: () => ({}), getMaxDamageMap: () => ({}),
             itemIdRe: /^minecraft:[a-z0-9_.-]+$/, defaultMaxDamage: 32767, maxBedrockStackCount: 127,
         });
+        const released = context.window.MCBEItemCatalog.createItemCatalog({
+            getDeepFreeze: () => true, getItemsDb: () => ({}), getCompatItemAliases: () => ({}),
+        });
         const expected = Array.from({length: 49}, (_, index) => index);
         const cases = [
             ['minecraft:potion', ['Wasserflasche', 'Water Bottle'], ['Trank: Verseuchung', 'Potion of Infestation']],
@@ -362,9 +365,11 @@ def test_frontend_potion_selector_offers_only_reviewed_delivery_types_and_values
             const prefix = name === 'minecraft:potion' ? ['Trank', 'Potion']
                 : name === 'minecraft:splash_potion' ? ['Wurftrank', 'Splash Potion'] : ['Verweiltrank', 'Lingering Potion'];
             assert.deepStrictEqual(Array.from(variants[47].names),
-                [`${prefix[0]}: Gefrieren (experimentell)`, `${prefix[1]} of Freezing (Experimental)`]);
+                [`${prefix[0]} des Frosts (experimentell)`, `${prefix[1]} of Freezing (Experimental)`]);
             assert.deepStrictEqual(Array.from(variants[48].names),
-                [`${prefix[0]}: Gefrieren (experimentell) (verlängert)`, `${prefix[1]} of Freezing (Experimental) (Long)`]);
+                [`${prefix[0]} des Frosts (experimentell) (verlängert)`, `${prefix[1]} of Freezing (Experimental) (Long)`]);
+            assert.deepStrictEqual(Array.from(released.dataValueVariantsForId(name)[47].names),
+                [`${prefix[0]} des Frosts`, `${prefix[1]} of Freezing`]);
             assert.deepStrictEqual(Array.from(catalog.addableItemVariantsForId(name), entry => entry.damage), expected);
             assert.ok(variants.every(entry => entry.id === name
                 && entry.names.length === 2 && entry.names.every(label => typeof label === 'string' && label.length > 0)));

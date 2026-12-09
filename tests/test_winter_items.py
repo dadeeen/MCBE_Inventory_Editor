@@ -3,7 +3,7 @@ import struct
 
 import pytest
 
-from mcbe_editor import item_data, nbt
+from mcbe_editor import item_data, nbt, world_item_rules
 from mcbe_editor.bedrock_nbt import load_player_nbt, save_player_nbt
 from mcbe_editor.players import encode_player_key
 from scripts import update_db
@@ -14,11 +14,16 @@ LIMITS = {"minecraft:ice_ball": 16, "minecraft:ice_crystal": 64, "minecraft:icic
 KEY = encode_player_key(TARGET)
 
 
-def metadata(flag):
+def metadata(flag=None, *, version=(), offhand=False):
     experiments = nbt.CompoundTag({"experiments_ever_used": nbt.ByteTag(1)})
     if flag is not None:
         experiments["y_2026_drop_4"] = flag
-    raw = save_player_nbt(nbt.NamedTag(nbt.CompoundTag({"experiments": experiments})))
+    if offhand:
+        experiments["offhand_parity"] = nbt.ByteTag(1)
+    root = nbt.CompoundTag({"experiments": experiments})
+    if version:
+        root["lastOpenedWithVersion"] = nbt.ListTag([nbt.IntTag(part) for part in version])
+    raw = save_player_nbt(nbt.NamedTag(root))
     return struct.pack("<II", 10, len(raw)) + raw
 
 
@@ -53,7 +58,7 @@ def seed_inventory(fixture, items):
 def test_world_controls_picker_creation_and_verified_limits_after_updates(workflow, tmp_path, updated):
     if updated:
         raw = json.loads(item_data.BUNDLED_ITEM_DB_JSON.read_bytes())
-        raw["addable_items"].extend(LIMITS)
+        raw["addable_items"] = sorted(set(raw["addable_items"]) - (world_item_rules.DEEP_FREEZE_ITEMS - LIMITS.keys()))
         raw["behavior_item_source"]["resource_pack_release"] = "v1.26.60.5"
         for name in LIMITS:
             del raw["stack_limits"][name]  # A database updated before this correction.
@@ -218,3 +223,80 @@ def test_flag_disabled_at_write_boundary_rejects_stale_creation(workflow):
     with pytest.raises(ValueError, match="Winter|winter"):
         save(workflow, [{"slot": 0, "name": "minecraft:icicle", "count": 64}], write_precondition=disable)
     assert _read(workflow.world) == before
+
+
+@pytest.mark.parametrize(
+    ("version", "flag", "expected"),
+    [
+        ((1, 26, 66, 1, 0), 0, set()),
+        ((1, 26, 66, 1, 0), 1, LIMITS.keys()),
+        ((1, 26, 70, 26, 0), 0, set()),
+        ((1, 26, 70, 3), 0, set()),
+        ((1, 26, 70, 3, 0), 0, world_item_rules.DEEP_FREEZE_ITEMS),
+        ((1, 26, 71, 1, 0), 0, world_item_rules.DEEP_FREEZE_ITEMS),
+    ],
+)
+def test_target_world_controls_deep_freeze_items(workflow, version, flag, expected):
+    (workflow.world / "level.dat").write_bytes(metadata(nbt.ByteTag(flag), version=version))
+    loaded = load(workflow)
+    assert set(loaded["addable_items"]) & world_item_rules.DEEP_FREEZE_ITEMS == expected
+    assert loaded["offhand_parity"] is False
+    limits = loaded["stack_limits"]
+    assert len(world_item_rules.DEEP_FREEZE_ITEMS) == 28
+    for name in world_item_rules.DEEP_FREEZE_ITEMS:
+        assert limits[name] == {"minecraft:ice_ball": 16, "minecraft:music_disc_flurry": 1}.get(name, 64)
+    if expected:
+        items = [{"slot": i, "name": name, "count": limits[name]} for i, name in enumerate(sorted(expected))]
+        assert save(workflow, items)["success"]
+        assert {item["name"]: item["count"] for item in load(workflow)["inventory"].values()} == {name: limits[name] for name in expected}
+    if not loaded["deep_freeze"]:
+        with pytest.raises(ValueError, match="26.70"):
+            save(workflow, [{"slot": 0, "name": "minecraft:calcite_pillar", "count": 1}])
+
+
+def test_downgrade_preserves_new_stacks_and_rechecks_mixed_creation(workflow):
+    level = workflow.world / "level.dat"
+    stable = metadata(version=(1, 26, 70, 3, 0))
+    older = metadata(nbt.ByteTag(1), version=(1, 26, 66, 1, 0))
+    level.write_bytes(stable)
+    originals = [typed_stack(0, "minecraft:snow_bricks", 64, 83)]
+    seed_inventory(workflow, originals)
+    before = _read(workflow.world)
+    items = list(load(workflow)["inventory"].values())
+    with pytest.raises(ValueError, match="26.70"):
+        save(
+            workflow,
+            [*items, {**items[0], "slot": 1}, {"slot": 2, "name": "minecraft:ice_ball", "count": 16}],
+            write_precondition=lambda: level.write_bytes(older),
+        )
+    assert _read(workflow.world) == before
+    assert save(workflow, [*items, {"slot": 3, "name": "minecraft:ice_ball", "count": 1}])["success"]
+    assert load_player_nbt(_read(workflow.world)[TARGET]).tag["Inventory"][0].save_to() == originals[0].save_to()
+
+
+def test_offhand_parity_is_world_scoped_and_rechecked_before_writing(workflow):
+    from tests.test_root_equipment import empty_root_entry
+
+    level = workflow.world / "level.dat"
+    default = metadata(version=(1, 26, 70, 3, 0))
+    enabled = metadata(version=(1, 26, 70, 3, 0), offhand=True)
+    player = load_player_nbt(_read(workflow.world)[TARGET])
+    player.tag["Offhand"] = nbt.ListTag([empty_root_entry()])
+    _write(workflow.world, {TARGET: save_player_nbt(player)})
+    before = _read(workflow.world)
+    item = [{"slot": -106, "name": "minecraft:calcite_pillar", "count": 2}]
+    level.write_bytes(default)
+    with pytest.raises(ValueError, match="Schildhand"):
+        save(workflow, item)
+    level.write_bytes(enabled)
+    assert load(workflow)["offhand_parity"]
+    with pytest.raises(ValueError, match="Nebenhand-Experiment"):
+        save(workflow, item, write_precondition=lambda: level.write_bytes(default))
+    assert _read(workflow.world) == before
+    level.write_bytes(enabled)
+    assert save(workflow, item)["success"]
+    assert load(workflow)["inventory"][-106]["count"] == 2
+    level.write_bytes(default)
+    saved = load(workflow)
+    assert not saved["offhand_parity"]
+    assert save(workflow, [*saved["inventory"].values(), {"slot": 0, "name": "minecraft:stone", "count": 1}])["success"]

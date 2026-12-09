@@ -470,6 +470,7 @@
                 annotateItemOrigins(nextEnder, playerKey, "ender_chest");
                 const nextProtectedNbt = data.protected_nbt || {};
                 const nextHiddenUnknownSlots = data.hidden_unknown_slots || { inventory: 0, ender_chest: 0 };
+                const addableItems = new Set(data.addable_items || []);
 
                 setState({
                     currentPlayerKey: playerKey,
@@ -491,7 +492,9 @@
                     abilitiesTouched: false,
                     itemsDb: data.items_db,
                     compatItemAliases: data.compat_item_aliases || {},
-                    addableItems: new Set(data.addable_items || []),
+                    addableItems,
+                    deepFreeze: data.deep_freeze === true,
+                    offhandItems: data.offhand_parity === true ? addableItems : null,
                     blockOnlyItems: new Set(data.block_only_items || []),
                     blockItems: new Set(data.block_items || []),
                     itemAvailability: data.item_availability || {},

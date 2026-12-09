@@ -4,11 +4,11 @@ The editor distinguishes a recorded Vanilla limit from a conservative creation b
 
 ## Sources and engine measurements
 
-- Mojang's [Bedrock samples v1.26.50.4](https://github.com/Mojang/bedrock-samples/releases/tag/v1.26.50.4) supply the positive item registry, translations, and data-driven components. The min archive SHA-256 is `2bb667786f4d5bedf97a61cec4ce9613c1e2986224c9deda5fbb108c2d96b07c`.
+- Mojang's [Bedrock samples v1.26.70.3](https://github.com/Mojang/bedrock-samples/releases/tag/v1.26.70.3) supply the positive item registry, translations and data-driven components.
 - The v1.26.30.5 registry was compared by exact namespaced ID with [PrismarineJS's extracted Bedrock 1.26.30 item data](https://github.com/PrismarineJS/minecraft-data/blob/master/data/bedrock/1.26.30/items.json), SHA-256 `495695bcd745708ce742f76b581c13f1f21f6e4140a5c19ebcc933766e28dfea`. All explicit limits agreed; the comparison supplied 142 ordinary-item exceptions to 64. This is a reviewed bundled snapshot, not a live network dependency or a Java-to-Bedrock mapping.
 - BDS **1.26.50.5** measurements used for v0.5.23 replace three extracted limits: `armor_stand` (16), `cake` (1), and `lodestone_compass` (1) each allow **64**. They also supply 125 previously missing limits: 105 IDs added in 26.50 plus `light_block_0` through `light_block_15`, `allow`, `deny`, `border_block`, and `frosted_ice`. Cushions, the straw bed and the two poplar signs allow 16; the two poplar boats allow 1; the other 104 entries allow 64. These are inventory measurements, not evidence of Education gameplay or UI availability. Legacy `wool` allows 64 for its color variants; `air` is an empty-slot sentinel.
 - The extended engine suite measures durability in engine durability units, not as a count of successful gameplay uses. Its measurements replace three extracted values: `fishing_rod` **384** (extracted 64), `carrot_on_a_stick` **26** (25), and `chainmail_helmet` **165** (195). The suite tests damage at 0, 1, half, maximum minus one and the exact maximum through engine reloads; it does not simulate every way an item can lose durability.
-- On **BDS 1.26.60.6**, all 1,623 stack limits and all 84 durability components of the editor 0.8.4 catalog match the engine. [Engine checks](engine-checks.md#verified-builds) documents the exact catalog hash, coverage, build provenance and limits.
+- All 1,651 catalog stack limits match BDS 1.26.70.3. See [Engine checks](engine-checks.md) for the measurement and reload procedure.
 
 Every ID in the measured registry has a recorded limit. Later registry additions require their own evidence; registry membership alone never proves a stack size.
 
@@ -20,7 +20,7 @@ The updater reports unresolved limits. Future engine-defined items require an ad
 
 ## Preservation and UI
 
-New winter items require `experiments.y_2026_drop_4 = 1` in the world's `level.dat`. On BDS 1.26.66.1, `ice_ball` stacks to 16 and `ice_crystal`, `icicle` and `frostbite_spawn_egg` stack to 64. The editor preserves existing stacks even if the flag is off or unreadable. With the flag off, BDS can clear an ice ball from a chest minecart on load.
+Worlds saved with the 26.70 release can add all 28 Deep Freeze items. The Flurry music disc stacks to 1, ice balls to 16 and the other 26 items to 64. Older worlds with `experiments.y_2026_drop_4` enabled can add ice balls, ice crystals, icicles and Frostbite spawn eggs. The editor preserves existing stacks when the world version or experiment setting is unavailable.
 
 The Item DB preview validates identifiers, DE/EN names, catalog references and limit ranges; invalid structure blocks applying the update. Name comparisons and update behavior are described in [Item names and source comparisons](item-localization.md) and the [updater contract](development.md#bundled-item-database-and-enchantment-max-levels).
 

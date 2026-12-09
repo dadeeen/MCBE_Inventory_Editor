@@ -144,7 +144,7 @@ def test_missing_labels_apply_preview_and_persist_quality(updater, labels, exist
     code, report = updater.run()
     assert code == 0 and report["applied"] is True
     result = updater.read_db()
-    assert result["effects"]["38"][:2] == (["Eigener Frost", "My frost"] if existing_custom else ["Gefrieren", "Freezing"])
+    assert result["effects"]["38"][:2] == (["Eigener Frost", "My frost"] if existing_custom else ["Frost", "Freezing"])
     assert result["items"]["minecraft:stone"] == (["Mein Stein", "My stone"] if existing_custom else ["Stein", "Stone"])
     if existing_custom:
         assert result["enchantments"]["17"] == ["Eigene Haltbarkeit", "My durability", 3, "Custom details"]
