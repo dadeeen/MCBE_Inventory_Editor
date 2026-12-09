@@ -1,7 +1,8 @@
-## What's changed in v0.10.2
+## What's changed in v0.11.0
 
-- Adding Ice Balls, Ice Crystals, Icicles or Frostbite Spawn Eggs requires the world's winter experiment. The editor preserves existing stacks.
-- Correct the German mangrove hanging sign item label, including unchanged labels in existing catalogs.
+- Worlds saved with Bedrock 26.70 (BDS 1.26.70.3) can add all 28 Deep Freeze items at their in-game stack limits.
+- In worlds last saved before 26.70, the winter experiment unlocks four Deep Freeze items (Ice Balls, Ice Crystals, Icicles and Frostbite Spawn Eggs). The editor preserves existing stacks even with the experiment off.
+- When the world's off-hand experiment is enabled, any item in the editor's item list can be placed in the off-hand slot.
 
 ## Updating
 
@@ -11,4 +12,4 @@ The unsigned Windows app (`_windows_x64.zip`) requires WebView2. For the browser
 
 Back up your world and stop Minecraft or the Bedrock server before editing.
 
-[README](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.10.2/README.md) · [Deutsch](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.10.2/README.de.md) · [Security](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.10.2/SECURITY.md)
+[README](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.11.0/README.md) · [Deutsch](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.11.0/README.de.md) · [Security](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.11.0/SECURITY.md)
