@@ -1062,8 +1062,8 @@ body[data-workflow-view="world"] #selectedWorldBar .selected-world-actions {
     :root[data-layout="studio"] #layoutSaveAction { min-height: 42px; padding: 8px 12px; font-size: .85rem; }
     :root[data-layout="studio"] .layout-context-bar { padding: 0; background: transparent; border: 0; gap: 8px; }
     :root[data-layout="studio"] .layout-context-chip { max-width: none; flex: 1 1 0; padding: 7px 10px; }
-    :root[data-layout="studio"] .app-workflow-nav { position: static; justify-content: space-between; padding: 4px; gap: 2px; }
-    :root[data-layout="studio"] .app-workflow-nav button { font-size: .84rem; padding: 8px 10px; min-height: 40px; }
+    :root[data-layout="studio"] .app-workflow-nav { position: static; justify-content: space-between; padding: 4px; gap: 2px; scroll-padding-inline: 5px; }
+    :root[data-layout="studio"] .app-workflow-nav button { font-size: .84rem; padding: 8px 6px; min-height: 40px; }
     :root[data-layout="studio"] body:not(.app-world-loaded)[data-workflow-view="world"] .layout-context-bar { display: none; }
     :root[data-layout="studio"] body:not(.app-world-loaded) .app-workflow-nav { justify-content: flex-start; }
     :root[data-layout="studio"] body[data-workflow-view="inventory"] .workspace {

@@ -532,6 +532,9 @@ test.describe("item variant editors", () => {
     await expect(page.locator("#detailPreviewName")).not.toContainText("Axolotl");
     await page.locator("#detailItemSearch").fill("minecraft:axolotl_bucket");
     await expect(page.locator("#detailPreviewName")).toHaveText("Cyan Axolotl");
+    // selectOption alone never moves focus out of the item search.
+    await page.locator("#detailAxolotlColor").focus();
+    await expect(page.locator("#detailItemAutocomplete")).toBeHidden();
     await page.locator("#detailAxolotlColor").selectOption("4");
     await page.locator("#detailAxolotlAge").selectOption("baby");
     await page.locator("#slotQuickTitle").click();

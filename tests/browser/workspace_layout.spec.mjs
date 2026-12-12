@@ -110,7 +110,8 @@ test(`studio keeps the inspector in view while scrolling and locks the page for 
   const inspector = page.locator(".workspace > .right-panel");
   const initialTop = (await inspector.boundingBox()).y;
   await page.evaluate(top => window.scrollTo(0, top + 60), initialTop);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(initialTop + 20);
+  // The available scroll distance varies with the platform's font metrics.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(initialTop - stickyTop);
   await expect.poll(async () => Math.abs((await inspector.boundingBox()).y - stickyTop)).toBeLessThan(2);
   await expect(page.locator("#detailItemSearch")).toBeInViewport();
 
