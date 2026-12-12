@@ -8,15 +8,13 @@
 
 Ein lokaler Webeditor für Minecraft Bedrock: Inventar, Endertruhe, Effekte, Fähigkeiten, Spielerwerte, Dorfbewohner und experimentelle Mounts.
 
-Die Oberfläche gibt es auf Deutsch und Englisch; die Sprache lässt sich in der Kopfzeile wechseln.
+Über das Zahnrad oben rechts wählst du die Sprache (Deutsch oder Englisch) und das Farbschema.
 
 Dies ist ein inoffizielles Community-Projekt. Es ist weder mit Mojang Studios oder Microsoft verbunden noch von ihnen unterstützt oder autorisiert.
 
 > **Vor jeder Bearbeitung:** Beende Minecraft oder den Bedrock-Server und erstelle eine vollständige, unabhängige Kopie der Welt. Behalte diese Kopie, bis die bearbeitete Welt in Minecraft geprüft wurde. App-Backups sind nur eine zusätzliche Schutzschicht.
 
 Der Editor ist für die lokale Nutzung und vertrauenswürdige Heimnetze gedacht. Stelle ihn nicht direkt ins öffentliche Internet.
-
-Studio mit Beispieldaten, englischer Oberfläche und integrierten Ersatzsymbolen. Über das Zahnrad wählst du die Sprache und die Darstellung aus. Zur Wahl stehen Dunkel (Standard), Hell und System. Speichere oder verwirf offene Änderungen vor einem Sprachwechsel.
 
 [![Weltauswahl und Sicherheitsstatus](docs/assets/editor-overview.png)](docs/assets/editor-overview.png)
 

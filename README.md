@@ -8,15 +8,13 @@
 
 A local web editor for Minecraft Bedrock: inventory, ender chest, effects, abilities, player values, villagers, and experimental mounts.
 
-The interface is available in English and German; use the language switcher in the header.
+Use the gear icon at the top right to choose your language (English or German) and color scheme.
 
 This is an unofficial community project. It is not affiliated with, endorsed by, or associated with Mojang Studios or Microsoft.
 
 > **Before every edit:** stop Minecraft or the Bedrock server and create a complete, independent copy of the world. Keep that copy until the edited world has been verified in Minecraft. App-created backups are an additional safeguard, not a replacement.
 
 The editor is intended for local use and trusted home networks. Do not expose it directly to the public internet.
-
-Studio with example data and built-in placeholder icons. The gear menu switches between Dark (default), Light, and System and lets you change the language. Save or discard pending changes before switching languages.
 
 [![World selection and safety status](docs/assets/editor-overview.png)](docs/assets/editor-overview.png)
 
