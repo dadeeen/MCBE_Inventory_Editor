@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { openSpecialFixture, NORMAL_BASE_URL, collectBrowserErrors, selectLayout } from "./fixtures/app.mjs";
+import { expandSlotDetails, openSpecialFixture, NORMAL_BASE_URL, collectBrowserErrors } from "./fixtures/app.mjs";
 
-for (const [locale, width, layout] of [["de", 1440, "classic"], ["en", 1024, "studio"], ["de", 390, "focus"]]) {
+for (const [locale, width, layout] of [["de", 1440, "studio"], ["en", 1024, "studio"], ["de", 390, "studio"]]) {
   test(`valid slot input applies directly with grouped undo (${locale}/${width}/${layout})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 950 });
     await page.context().addCookies([{ name: "mcbe_locale", value: locale, url: NORMAL_BASE_URL }]);
@@ -10,9 +10,8 @@ for (const [locale, width, layout] of [["de", 1440, "classic"], ["en", 1024, "st
     let writes = 0;
     page.on("request", request => { if (request.url().endsWith("/api/player/save")) writes++; });
     await openSpecialFixture(page, { 0: { slot: 0, name: "minecraft:diamond", count: 2, damage: 0, display_name: "Original" } });
-    await selectLayout(page, layout);
     await page.locator('.inventory-slot[data-slot="0"]').click();
-    if (!(await page.locator("#detailCustomName").isVisible())) await page.locator('.btn-toggle[data-panel="right"]').click();
+
     const name = page.locator("#detailCustomName");
     await name.fill("");
     await name.pressSequentially("Neuer Name");
@@ -36,6 +35,7 @@ for (const [locale, width, layout] of [["de", 1440, "classic"], ["en", 1024, "st
     await expect(page.locator("#saveReviewOverlay")).toBeHidden();
     await page.locator("#detailCount").fill("4");
     expect(await page.evaluate(() => inventory[0].count)).toBe(4);
+    await expandSlotDetails(page);
     await page.locator("#detailLore").fill("Zeile 1\nZeile 2");
     expect(await page.evaluate(() => inventory[0].lore)).toEqual(["Zeile 1", "Zeile 2"]);
     expect(await page.evaluate(() => window.MCBEDesktop.closeState().dirty)).toBe(true);
@@ -47,7 +47,7 @@ for (const [locale, width, layout] of [["de", 1440, "classic"], ["en", 1024, "st
     }
     expect(writes).toBe(0);
     await page.keyboard.press("Control+s");
-    await expect(page.locator("#saveReviewOverlay")).toBeVisible();
+    await expect(page.locator("#saveWorkflowPanel")).toBeVisible();
     expect(writes).toBe(0);
     expect(errors).toEqual([]);
   });
@@ -66,10 +66,10 @@ test("search prefixes and empty IDs retain the slot until a valid selection or e
   }).click();
   expect(await page.evaluate(() => JSON.stringify(inventory[0]))).toBe(before);
   await search.fill("minecraft:diamond");
-  await page.locator("#detailSlotNum").click();
+  await page.locator("#detailEditorTitle").click();
   expect(await page.evaluate(() => inventory[0])).toMatchObject({ name: "minecraft:diamond", count: 1, damage: 0, display_name: "", lore: [] });
   await search.fill("");
-  await page.locator("#detailSlotNum").click();
+  await page.locator("#detailEditorTitle").click();
   expect(await page.evaluate(() => inventory[0].name)).toBe("minecraft:diamond");
   await page.locator("#btnQuickClearSlot").click();
   expect(await page.evaluate(() => inventory[0])).toBeUndefined();

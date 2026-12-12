@@ -55,6 +55,13 @@ def test_frontend_analysis_logic_counts_only_repairable_damage_as_damaged() -> N
             assert.strictEqual(logic.getInventoryStatsForMap(enderChestInventory).damaged, 0);
             assert.strictEqual(logic.buildInventorySummary().damaged, 1);
             assert.strictEqual(logic.buildWorldAnalysis().inventory.damaged, 1);
+            for (const slot of [...Array(36).keys(), 100, 101, 102, 103, -106]) {
+                inventory[slot] ||= { name: "minecraft:stone", count: 1 };
+            }
+            const analysis = logic.buildWorldAnalysis();
+            assert.strictEqual(analysis.inventory.used, 36);
+            assert.strictEqual(analysis.inventory.equipment, 5);
+            assert.strictEqual(analysis.inventory.damaged, 1);
             """
         )
     )

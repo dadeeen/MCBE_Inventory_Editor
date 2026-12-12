@@ -1,12 +1,13 @@
 import { expect, test } from "@playwright/test";
 import {
+  expandAbilities,
+  expandSlotDetails,
   NORMAL_BASE_URL,
   collectBrowserErrors,
   openDragFixture,
   openChangeHistory,
   captureBrowserEvidence,
   selectSetting,
-  selectLayout,
 } from "./fixtures/app.mjs";
 
 test("dragging an item icon moves and swaps the whole stack in the desktop host", async ({ page }) => {
@@ -114,9 +115,9 @@ for (const width of [1440, 390, 320]) {
       await expect(page.locator('#btnHistoryUndo')).toBeDisabled();
       await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
       await activate(page.locator('[data-slot="0"]'));
-      if (width < 500) await activate(page.locator('.btn-toggle[data-panel="right"]'));
+
       await page.locator('#detailCount').fill('5');
-      await page.locator("#detailSlotNum").click();
+      await page.locator("#slotQuickTitle").click();
       await openChangeHistory(page);
       await expect(page.locator('#historySaveState')).toHaveAttribute('data-state', 'dirty');
       await expect(page.locator('#undoRedoPanel')).toContainText('aktualisiert');
@@ -129,26 +130,23 @@ for (const width of [1440, 390, 320]) {
       await activate(page.locator('#btnCopySessionLog'));
       expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('aktualisiert');
       await expect(page.locator('.toast-container .toast')).toHaveCount(0);
-      for (const layout of ['classic', 'studio', 'focus']) {
-        await selectLayout(page, layout);
-        await openChangeHistory(page);
-        for (const theme of ['dark', 'light']) {
-          await selectSetting(page, 'themeSelect', theme);
-          await page.locator('#dashSession').scrollIntoViewIfNeeded();
-          const bounds = await page.locator('#dashSession').evaluate(panel => ({
-            width: panel.clientWidth, scroll: panel.scrollWidth,
-            controls: [...panel.querySelectorAll('.history-actions button')].map(el => {
-              const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, height: r.height };
-            }), viewport: innerWidth,
-          }));
-          expect(bounds.scroll).toBeLessThanOrEqual(bounds.width + 1);
-          for (const button of bounds.controls) {
-            expect(button.left).toBeGreaterThanOrEqual(0);
-            expect(button.right).toBeLessThanOrEqual(bounds.viewport);
-            expect(button.height).toBeGreaterThanOrEqual(44);
-          }
-          await captureBrowserEvidence(page, `history-${width}-${layout}-${theme}`);
+      await openChangeHistory(page);
+      for (const theme of ['dark', 'light']) {
+        await selectSetting(page, 'themeSelect', theme);
+        await page.locator('#dashSession').scrollIntoViewIfNeeded();
+        const bounds = await page.locator('#dashSession').evaluate(panel => ({
+          width: panel.clientWidth, scroll: panel.scrollWidth,
+          controls: [...panel.querySelectorAll('.history-actions button')].map(el => {
+            const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, height: r.height };
+          }), viewport: innerWidth,
+        }));
+        expect(bounds.scroll).toBeLessThanOrEqual(bounds.width + 1);
+        for (const button of bounds.controls) {
+          expect(button.left).toBeGreaterThanOrEqual(0);
+          expect(button.right).toBeLessThanOrEqual(bounds.viewport);
+          expect(button.height).toBeGreaterThanOrEqual(44);
         }
+        await captureBrowserEvidence(page, `history-${width}-studio-${theme}`);
       }
       await activate(page.locator('#btnClearSessionLog'));
       await expect(page.locator('#sessionLogContainer .session-log-row')).toHaveCount(0);
@@ -159,14 +157,13 @@ for (const width of [1440, 390, 320]) {
       expect(await page.evaluate(() => inventory[0].count)).toBe(1);
       await expect(page.locator('#historySaveState')).toHaveAttribute('data-state', 'clean');
       if (width === 1440) {
-        await selectLayout(page, 'classic');
         await page.locator('#btnHistoryRedo').click();
         let saved;
         await page.route('**/api/player/save', route => {
           saved = route.request().postDataJSON();
           return route.fulfill({ json: { success: true, player_revision: 'history-saved', backup_file: 'synthetic-backup.zip' } });
         });
-        await page.locator('.app-workflow-nav [data-workflow-view="save"]').click();
+        await page.locator('#layoutSaveAction').click();
         await page.locator('#btnSaveWorkflowRun').click();
         await expect.poll(() => saved).toBeTruthy();
         await openChangeHistory(page);
@@ -189,8 +186,9 @@ test('change history groups live input and change events without losing separate
     effects_db: { 1: ['Tempo', 'Speed'] },
     protected_nbt: { has_inventory_tag: true, has_ender_chest_tag: true, has_abilities_tag: true, has_active_effects_tag: true },
   });
-  await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   await page.locator('[data-tab-dash="dashEffects"]').click();
+  await expandAbilities(page);
   const speed = page.locator('#abFlySpeed');
   await speed.fill('0.2');
   await speed.press('Tab');
@@ -236,7 +234,7 @@ test("main item edits preserve untouched raw names and lore in both containers",
   for (const container of ["inventory", "ender_chest"]) {
     await page.locator(container === "inventory" ? '[data-slot="0"]' : '[data-ender-slot="0"]').click();
     await page.locator("#detailCount").fill("2");
-    await page.locator("#detailSlotNum").click();
+    await page.locator("#slotQuickTitle").click();
     expect(await page.evaluate(name => (name === "inventory" ? inventory : enderChestInventory)[0], container)).toMatchObject({ ...original, count: 2 });
   }
 });
@@ -251,6 +249,7 @@ test("main item editor rejects oversized text without changing the item or losin
     ["detailLore", Array(51).fill("Zeile").join("\n"), "Beschreibung"],
     ["detailLore", "x".repeat(511) + "🦜", "Beschreibung"],
   ]) {
+    if (id === "detailLore") await expandSlotDetails(page);
     await page.locator(`#${id}`).fill(value);
     await expect(page.locator("#btnApplySingle")).toHaveCount(0);
     await expect(page.locator("#detailFormError")).toContainText(message);

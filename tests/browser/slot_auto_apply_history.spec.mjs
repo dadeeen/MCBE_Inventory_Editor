@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openSpecialFixture, collectBrowserErrors } from "./fixtures/app.mjs";
+import { expandSlotDetails, openSpecialFixture, collectBrowserErrors } from "./fixtures/app.mjs";
 
 test("reverting direct edits restores the exact saved slot without a write", async ({ page }) => {
   let writes = 0;
@@ -26,13 +26,19 @@ test("reverting direct edits restores the exact saved slot without a write", asy
     expect(await page.evaluate(() => JSON.stringify(takeSnapshot()))).toBe(original);
     expect(await page.evaluate(() => isDirty)).toBe(false);
     await page.locator("#detailCustomName").fill("Name");
+    await expandSlotDetails(page);
     await page.locator("#detailLore").fill("Lore");
     await page.locator("#detailCustomName").fill("");
     expect(await page.evaluate(() => isDirty)).toBe(true);
+    await expandSlotDetails(page);
     await page.locator("#detailLore").fill("");
     expect(await page.evaluate(() => JSON.stringify(takeSnapshot()))).toBe(original);
     await page.keyboard.press("Control+s");
     await expect(page.locator("#saveReviewOverlay")).toBeHidden();
+    await expect(page.locator("#saveWorkflowSummary")).toContainText("Keine ungespeicherten Änderungen");
+    await expect(page.locator("#btnSaveWorkflowRun")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#saveWorkflowPanel")).toBeHidden();
   }
   expect(writes).toBe(0);
 });
@@ -78,7 +84,7 @@ test("replacing an item and returning to its old ID retains replacement intent t
   await page.locator('.inventory-slot[data-slot="0"]').click();
   for (const id of ["minecraft:diamond_sword", "minecraft:diamond"]) {
     await page.locator("#detailItemSearch").fill(id);
-    await page.locator("#detailSlotNum").click();
+    await page.locator("#detailEditorTitle").click();
   }
   await page.locator("#detailCount").fill("2");
   await page.locator("#detailCount").fill("1");
@@ -114,10 +120,12 @@ test("save success, failed retry and undo use the latest authoritative item and 
   await page.locator('.inventory-slot[data-slot="0"]').click();
   await page.locator("#detailCount").fill("7");
   await page.keyboard.press("Control+s");
-  await expect(page.locator("#saveReviewOverlay")).toBeVisible();
-  await page.keyboard.press("Control+z");
+  await expect(page.locator("#saveWorkflowPanel")).toBeVisible();
+  await page.keyboard.press("Control+s");
+  await expect(page.locator("#saveReviewOverlay")).toBeHidden();
+  expect(requests).toHaveLength(0);
   expect(await page.evaluate(() => inventory[0].count)).toBe(7);
-  await page.locator("#btnSaveReviewConfirm").click();
+  await page.locator("#btnSaveWorkflowRun").click();
   await expect.poll(() => page.evaluate(() => getSaveAppController().isSaving())).toBe(false);
   expect(requests).toHaveLength(1);
   const saved = await page.evaluate(() => JSON.stringify(inventory[0]));
@@ -129,15 +137,16 @@ test("save success, failed retry and undo use the latest authoritative item and 
   await page.locator("#btnRedo").click();
   rejectNext = true;
   await page.keyboard.press("Control+s");
-  await page.locator("#btnSaveReviewConfirm").click();
+  await page.locator("#btnSaveWorkflowRun").click();
   await expect.poll(() => page.evaluate(() => getSaveAppController().isSaving())).toBe(false);
   expect(await page.evaluate(() => isDirty)).toBe(true);
+  await page.keyboard.press("Escape");
   await page.locator("#btnUndo").click();
   expect(await page.evaluate(() => JSON.stringify(inventory[0]))).toBe(saved);
   await page.locator("#btnRedo").click();
   await page.locator("#detailCount").fill("9");
   await page.keyboard.press("Control+s");
-  await page.locator("#btnSaveReviewConfirm").click();
+  await page.locator("#btnSaveWorkflowRun").click();
   await expect.poll(() => page.evaluate(() => getSaveAppController().isSaving())).toBe(false);
   expect(requests).toHaveLength(3);
   expect(requests.slice(1).map(request => request.base_revision)).toEqual(["saved-revision", "saved-revision"]);

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { captureBrowserEvidence, dismissFirstRunSetup, openAppWithSmokeWorldScan } from "./fixtures/app.mjs";
+import { captureBrowserEvidence, openAppWithSmokeWorldScan } from "./fixtures/app.mjs";
 
 async function prepare(page) {
   await page.route("**/api/server_status", route => route.fulfill({ json: {
@@ -149,7 +149,7 @@ test("a resumed player snapshot cannot turn a newer online status into an editin
   fresh = true;
   status = syntheticPlayer("guard-B", 2);
   await page.evaluate(() => refreshServerStatus());
-  await page.locator('.app-section-nav [data-workflow-view="world"]').click();
+  await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
   await page.locator("#btnLoad").click();
   await expect(page.locator("#loadingOverlay")).toBeHidden();
   expect(ids).toHaveLength(3);
@@ -257,7 +257,6 @@ test("cancelling a retry preserves cancellation of a completed result whose resp
     }
     return route.continue();
   });
-  await dismissFirstRunSetup(page);
   await page.goto(diskUrl);
   await page.locator("#username").fill("browser-test");
   await page.locator("#password").fill("synthetic-browser-test-only");
@@ -334,10 +333,12 @@ async function preparePlayerToolReads(page) {
   await page.route("**/api/server_status", route => route.fulfill({ json: syntheticPlayer() }));
   await page.evaluate(() => refreshServerStatus());
   await page.locator("#btnLoad").click();
+  await expect(page.locator("#inventoryContainer")).toBeHidden();
+  await page.locator('#playersList [data-player-key="target"]').click();
   await expect(page.locator("#inventoryContainer")).toBeVisible();
   await expect(page.locator("#loadingOverlay")).toBeHidden();
   const openTools = async () => {
-    await page.locator('.app-section-nav [data-workflow-view="player"]').click();
+    await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
     await page.locator('.tab-btn-dash[data-tab-dash="dashPlayerTools"]').click();
   };
   await openTools();
@@ -347,7 +348,7 @@ async function preparePlayerToolReads(page) {
 test("superseded comparisons stop polling when comparing again or loading another player or world", async ({ page }) => {
   const fixture = await preparePlayerToolReads(page);
   const compare = async (key, count) => {
-    await page.locator("#comparePlayerSelect").selectOption(key);
+    await page.locator("#copySourcePlayerSelect").selectOption(key);
     await page.locator("#btnComparePlayer").click();
     await expect.poll(() => fixture.jobs.size).toBe(count);
     const job = [...fixture.jobs.values()].at(-1);
@@ -361,6 +362,7 @@ test("superseded comparisons stop polling when comparing again or loading anothe
   expect(second.id).not.toBe(first.id);
 
   fixture.heldSources.delete("source-a");
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
   await page.locator('#playersList [data-player-key="source-a"]').click();
   await expect.poll(() => second.cancelled).toBe(true);
   await expect(page.locator("#loadingOverlay")).toBeHidden();
@@ -369,12 +371,14 @@ test("superseded comparisons stop polling when comparing again or loading anothe
 
   await fixture.openTools();
   const third = await compare("source-b", 3);
-  await page.locator('.app-section-nav [data-workflow-view="world"]').click();
+  await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
   await page.locator("#btnToggleManualWorld").click();
   await page.locator("#worldPath").fill("tests/fixtures/worlds/OtherSyntheticWorld");
   await page.locator("#btnLoad").click();
   await expect.poll(() => third.cancelled).toBe(true);
   await expect(page.locator("#loadingOverlay")).toBeHidden();
+  await expect(page.locator("#inventoryContainer")).toBeHidden();
+  await page.locator('#playersList [data-player-key="target"]').click();
   await expect(page.locator("#inventoryContainer")).toBeVisible();
   await expect(page.locator("#loadErrorPanel")).toBeHidden();
   expect(fixture.worldLoads()).toBe(2);
@@ -391,7 +395,7 @@ test("copying a player snapshot can be cancelled without changing the loaded pla
   const before = await page.evaluate(() => ({ inventory, isDirty, currentPlayerKey }));
   await page.locator("#copySourcePlayerSelect").selectOption("source-a");
   await page.locator("#btnCopyFromPlayer").click();
-  await page.locator("#confirmOk").click();
+  await expect(page.locator("#confirmOverlay")).toBeHidden();
   await expect.poll(() => fixture.jobs.size).toBe(1);
   const job = [...fixture.jobs.values()][0];
   await expect.poll(() => job.polls).toBeGreaterThan(0);

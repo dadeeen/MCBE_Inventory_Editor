@@ -65,7 +65,7 @@ for (const [width, locale] of [[1440, "de"], [390, "en"]]) {
       success: true, mode: "local", data_root: { writable: true }, write_gate: { allowed: true, read_allowed: true },
     } }));
     await page.goto(NORMAL_BASE_URL + "/");
-    const overlay = page.locator("#firstRunSetupOverlay");
+    const overlay = page.locator("#firstRunSetupOverlay");    await expect(overlay).toBeHidden();    await page.locator("#btnSetupTodoBanner").click();
     const row = overlay.locator('[data-first-run-todo="item_db"]');
     const state = row.locator('[data-role="state"]');
     const details = row.locator('[data-role="details"]');
@@ -125,7 +125,7 @@ for (const [width, locale] of [[1440, "de"], [390, "en"]]) {
     await expect(page.locator("#updateDbAudit")).toBeHidden();
     expect(attempts).toBe(3);
     expect(downloads).toBe(0);
-    await page.locator('.app-section-nav [data-workflow-view="world"]').click();
+    await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
     await page.locator('#btnSetupTodoBanner').click();
     await expect(state).toHaveText(locale === "de" ? "Erledigt." : "Done.");
     await expect(details).toBeHidden();

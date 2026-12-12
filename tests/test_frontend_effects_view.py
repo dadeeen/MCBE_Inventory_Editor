@@ -77,10 +77,11 @@ def test_frontend_effects_view_translates_labels_and_explains_particles() -> Non
                 "Partikel": "Particles",
                 "Partikel anzeigen": "Show particles",
                 "Effekt entfernen": "Remove effect",
+                "{effect} entfernen": "Remove {effect}",
             };
             const context = {
                 window: {
-                    t(text) { return catalog[text] || text; },
+                    t(text, params) { return (catalog[text] || text).replace("{effect}", params?.effect); },
                 },
             };
             vm.runInNewContext(code, context, { filename: "static/effects_view.js" });
@@ -100,7 +101,7 @@ def test_frontend_effects_view_translates_labels_and_explains_particles() -> Non
             assert.ok(html.includes("<span>Duration (s)</span>"));
             assert.ok(html.includes(">Particles</span>"));
             assert.ok(html.includes('aria-label="Show particles"'));
-            assert.ok(html.includes('aria-label="Remove effect"'));
+            assert.ok(html.includes('aria-label="Remove Speed"'));
             assert.ok(!html.includes("<span>Stufe</span>"));
             """
         )

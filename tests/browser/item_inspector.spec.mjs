@@ -1,3 +1,4 @@
+import { expandSlotDetails } from "./fixtures/app.mjs";
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 
@@ -33,8 +34,6 @@ async function openInspectorFixture(page, overrides = {}, baseURL = "http://127.
   page.on("pageerror", error => errors.push(error.message));
   await page.context().addCookies([{ name: "mcbe_locale", value: locale, url: baseURL }]);
   await page.addInitScript(() => {
-    localStorage.setItem("mcbe-inventory-editor:storageSchema", "v3-dark-session-history");
-    localStorage.setItem("mcbe-inventory-editor:workspace", JSON.stringify({ first_run_setup_dismissed: true }));
     window.__copiedInspectorText = [];
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -75,7 +74,8 @@ async function openInspectorFixture(page, overrides = {}, baseURL = "http://127.
 
 async function openInspector(page, slot = 0) {
   await page.locator(`.inventory-slot[data-slot="${slot}"]`).click();
-  if (!(await page.locator("#btnInspectSlotNbt").isVisible())) await page.locator('.btn-toggle[data-panel="right"]').click();
+
+  await expandSlotDetails(page);
   await page.locator("#btnInspectSlotNbt").click();
   const dialog = page.locator("#slotInspectorPanel");
   await expect(dialog).toBeVisible();
@@ -341,7 +341,7 @@ test("item inspector retains the loaded baseline after editing and moving an ite
   await openInspectorFixture(page);
   await page.locator('.inventory-slot[data-slot="0"]').click();
   await page.locator("#detailDamage").fill("238");
-  await page.locator("#detailSlotNum").click();
+  await page.locator("#slotQuickTitle").click();
   expect(await page.evaluate(() => inventory[0].nbt_view)).toBeUndefined();
   let dialog = await openInspector(page);
   await expect(dialog).toContainText("238");
@@ -728,7 +728,8 @@ test("item inspector supports touch navigation on a mobile viewport", async ({ b
     const page = await context.newPage();
     const errors = await openInspectorFixture(page);
     await page.locator('.inventory-slot[data-slot="0"]').tap();
-    if (!(await page.locator("#btnInspectSlotNbt").isVisible())) await page.locator('.btn-toggle[data-panel="right"]').tap();
+
+    await expandSlotDetails(page);
     await page.locator("#btnInspectSlotNbt").tap();
     const dialog = page.locator("#slotInspectorPanel");
     await expect(dialog).toBeVisible();
@@ -749,13 +750,12 @@ test("item inspector supports touch navigation on a mobile viewport", async ({ b
 
 for (const [layout, theme, width, height] of [
   ["studio", "dark", 2246, 1124],
-  ["studio", "dark", 1440, 1000], ["classic", "light", 1024, 768],
-  ["focus", "dark", 390, 844], ["studio", "light", 320, 568],
+  ["studio", "dark", 1440, 1000], ["studio", "light", 1024, 768],
+  ["studio", "dark", 390, 844], ["studio", "light", 320, 568],
 ]) {
   test(`item inspector fits ${layout} ${theme} at ${width}px and keeps all actions reachable`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const errors = await openInspectorFixture(page);
-    await selectSetting(page, "layoutSelect", layout);
     await selectSetting(page, "themeSelect", theme);
     const dialog = await openInspector(page);
     for (const name of ["overview", "tree", "json"]) {

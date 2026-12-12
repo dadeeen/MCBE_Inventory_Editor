@@ -112,62 +112,7 @@ def test_frontend_workflow_state_resolves_views_and_button_models() -> None:
     )
 
 
-def test_responsive_panels_restore_active_panel_after_narrowing_viewport() -> None:
-    run_node(
-        textwrap.dedent(
-            r"""
-            const assert = require("assert");
-            const fs = require("fs");
-            const vm = require("vm");
-            const code = fs.readFileSync("static/workflow_state.js", "utf8");
-            const context = { window: {} };
-            vm.runInNewContext(code, context, { filename: "static/workflow_state.js" });
-
-            function classList(initial = []) {
-                const values = new Set(initial);
-                return {
-                    contains: value => values.has(value),
-                    remove: value => values.delete(value),
-                    toggle: (value, enabled) => enabled ? values.add(value) : values.delete(value),
-                };
-            }
-
-            const listeners = {};
-            const win = {
-                innerWidth: 1440,
-                addEventListener: (name, callback) => { listeners[name] = callback; },
-            };
-            const leftPanel = { classList: classList(["visible"]) };
-            const rightPanel = { classList: classList() };
-            const toggles = [
-                { dataset: { panel: "left" }, classList: classList(["active"]), style: {}, addEventListener() {} },
-                { dataset: { panel: "right" }, classList: classList(), style: {}, addEventListener() {} },
-            ];
-            const doc = {
-                querySelector: selector => selector === ".btn-toggle.active"
-                    ? toggles.find(button => button.classList.contains("active"))
-                    : null,
-            };
-            const controller = context.window.MCBEWorkflowState.createResponsivePanelController({
-                win,
-                doc,
-                leftPanel,
-                rightPanel,
-                panelToggles: toggles,
-            });
-
-            controller.wire();
-            assert.strictEqual(leftPanel.classList.contains("visible"), false);
-            win.innerWidth = 429;
-            listeners.resize();
-            assert.strictEqual(leftPanel.classList.contains("visible"), true);
-            assert.strictEqual(rightPanel.classList.contains("visible"), false);
-            """
-        )
-    )
-
-
-def test_main_workflow_navigation_does_not_change_scroll_position() -> None:
+def test_main_workflow_navigation_scrolls_only_if_the_new_view_starts_above_the_viewport() -> None:
     run_node(
         textwrap.dedent(
             r"""
@@ -182,6 +127,7 @@ def test_main_workflow_navigation_does_not_change_scroll_position() -> None:
             let activeView = "world";
             let clickHandler = null;
             let scrollCalls = 0;
+            let top = 120;
             const button = {
                 dataset: { workflowView: "world" },
                 classList: { toggle() {} },
@@ -197,7 +143,7 @@ def test_main_workflow_navigation_does_not_change_scroll_position() -> None:
                 getActiveView: () => activeView,
                 setActiveView: value => { activeView = value; },
                 getContext: () => ({ activeWorkflowView: activeView }),
-                getScrollTarget: () => ({ scrollIntoView: () => { scrollCalls += 1; } }),
+                getScrollTarget: () => ({ getBoundingClientRect: () => ({ top }), scrollIntoView: () => { scrollCalls += 1; } }),
             });
 
             controller.wireNav();
@@ -209,6 +155,9 @@ def test_main_workflow_navigation_does_not_change_scroll_position() -> None:
             clickHandler();
             pendingScrolls.forEach(callback => callback());
             assert.strictEqual(scrollCalls, 1);
+            top = -500;
+            clickHandler();
+            assert.strictEqual(scrollCalls, 2);
             """
         )
     )

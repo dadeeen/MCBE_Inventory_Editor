@@ -2,7 +2,7 @@
     "use strict";
 
     const DEFAULT_THEME = "dark";
-    const ALLOWED_THEMES = ["system", "dark", "light", "minecraft"];
+    const ALLOWED_THEMES = ["system", "dark", "light"];
 
     function readStoredTheme(storage, key) {
         try {

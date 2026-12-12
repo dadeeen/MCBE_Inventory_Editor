@@ -94,101 +94,74 @@ test(`equipment browser filters by slot and resets for ordinary inventory (${vie
     addable_items: ids.map(id => `minecraft:${id}`),
     item_components: { allow_off_hand: { 'minecraft:future_offhand': { value: true } } },
   });
-  for (const layout of ['classic', 'studio', 'focus']) {
-    await page.setViewportSize({ width: viewport.width, height: 1000 });
-    await selectSetting(page, 'layoutSelect', layout);
-    await selectSetting(page, 'themeSelect', viewport.theme);
-    for (const [slot, title, expected] of [
-      [103, 'Helm auswählen', ['iron_helmet']],
-      [102, 'Brustausrüstung auswählen', ['elytra']],
-      [101, 'Beinausrüstung auswählen', ['iron_leggings']],
-      [100, 'Stiefel auswählen', ['iron_boots']],
-      [-106, 'Nebenhand auswählen', ['shield', 'future_offhand']],
-      [0, '📖 Item-Browser', ids],
-    ]) {
-      const inventoryToggle = page.locator('.btn-toggle[data-panel="left"]');
-      if (await inventoryToggle.isVisible()) await inventoryToggle.click();
-      await page.locator(`.inventory-slot[data-slot="${slot}"]`).click();
-      const editorToggle = page.locator('.btn-toggle[data-panel="right"]');
-      if (await editorToggle.isVisible()) await editorToggle.click();
-      const originalItem = await page.locator('#detailItemSearch').inputValue();
-      await page.locator('#detailItemSearch').fill('minecraft:');
-      const suggestions = await page.locator('#detailItemAutocomplete .autocomplete-item').count();
-      expect(suggestions).toBe(expected.length);
-      await page.locator('#detailItemSearch').press('Escape');
-      await page.locator('#btnBrowserDetail').click();
-      await expect(page.locator('#itemBrowserTitle')).toHaveText(title);
-      const rendered = await page.locator('#browserGrid .browser-item-id').allTextContents();
-      expect(rendered.map(id => id.trim()).sort()).toEqual(expected.map(id => `minecraft:${id}`).sort());
-      await page.locator('#browserSearchInput').fill('stone');
-      await expect(page.locator('#browserGrid .browser-item')).toHaveCount(slot === 0 ? 1 : 0);
-      await page.locator('#btnBrowserClose').click();
-      await page.locator('#detailItemSearch').fill(originalItem);
-    }
+  await page.setViewportSize({ width: viewport.width, height: 1000 });
+  await selectSetting(page, 'themeSelect', viewport.theme);
+  for (const [slot, title, expected] of [
+    [103, 'Helm auswählen', ['iron_helmet']],
+    [102, 'Brustausrüstung auswählen', ['elytra']],
+    [101, 'Beinausrüstung auswählen', ['iron_leggings']],
+    [100, 'Stiefel auswählen', ['iron_boots']],
+    [-106, 'Nebenhand auswählen', ['shield', 'future_offhand']],
+    [0, '📖 Item-Browser', ids],
+  ]) {
+    await page.locator(`.inventory-slot[data-slot="${slot}"]`).click();
+    const originalItem = await page.locator('#detailItemSearch').inputValue();
+    await page.locator('#detailItemSearch').fill('minecraft:');
+    const suggestions = await page.locator('#detailItemAutocomplete .autocomplete-item').count();
+    expect(suggestions).toBe(expected.length);
+    await page.locator('#detailItemSearch').press('Escape');
+    await page.locator('#btnBrowserDetail').click();
+    await expect(page.locator('#itemBrowserTitle')).toHaveText(title);
+    const rendered = await page.locator('#browserGrid .browser-item-id').allTextContents();
+    expect(rendered.map(id => id.trim()).sort()).toEqual(expected.map(id => `minecraft:${id}`).sort());
+    await page.locator('#browserSearchInput').fill('stone');
+    await expect(page.locator('#browserGrid .browser-item')).toHaveCount(slot === 0 ? 1 : 0);
+    await page.locator('#btnBrowserClose').click();
+    await page.locator('#detailItemSearch').fill(originalItem);
   }
 });
 }
 
-test("focus reserves desktop facts without stale values or mobile placeholder rows", async ({ page }) => {
+test("the idle inspector shows only the active player's current values", async ({ page }) => {
   await openDragFixture(page);
-  await selectSetting(page, 'layoutSelect', 'focus');
-  const facts = page.locator('#focusContextFacts');
-  const values = page.locator('#focusContextFacts strong');
-  const geometry = () => page.locator('.layout-context-bar').evaluate(el =>
-    [el, ...el.children].map(node => { const r = node.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }));
-  for (const theme of ['dark', 'light']) {
-    await selectSetting(page, 'themeSelect', theme);
-    for (const width of [1280, 1440, 1830]) {
-      await page.setViewportSize({width, height: 1000});
-      await expect(facts).toBeVisible();
-      await expect(page.locator('#focusFactPosition')).toHaveText('0.00, 64.00, 0.00');
-      const loaded = await geometry();
-      // Retain old form values deliberately: the unloaded state must mask them.
-      await page.evaluate(() => document.body.classList.remove('app-player-loaded'));
-      await expect(values).toHaveText(['—', '—', '—']);
-      await expect(page.locator('#focusFactMode')).toHaveAttribute('title', '');
-      expect(await geometry()).toEqual(loaded);
-      await page.evaluate(() => document.body.classList.add('app-player-loaded'));
-      await expect(page.locator('#focusFactPosition')).toHaveText('0.00, 64.00, 0.00');
-      expect(await geometry()).toEqual(loaded);
-    }
-    for (const width of [390, 760, 1279]) {
-      await page.setViewportSize({width, height: 1000});
-      await page.evaluate(() => document.body.classList.remove('app-player-loaded'));
-      await expect(values).toHaveText(['—', '—', '—']);
-      await expect(facts).toBeHidden();
-      await page.evaluate(() => document.body.classList.add('app-player-loaded'));
-    }
+  const values = page.locator(".focus-player-vitals strong");
+  for (const theme of ["dark", "light"]) {
+    await selectSetting(page, "themeSelect", theme);
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await expect(values).toHaveText(["20.0", "20", "0"]);
+    await page.evaluate(() => document.body.classList.remove("app-player-loaded"));
+    await expect(values).toHaveText(["—", "—", "—"]);
+    await page.evaluate(() => document.body.classList.add("app-player-loaded"));
+    await expect(page.locator("#focusPlayerSummary")).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator("#focusPlayerSummary")).toBeHidden();
   }
 });
 
-test("slot quick actions keep a compact two by two grid at every panel width", async ({ page }) => {
+test("slot quick actions keep a compact row at every panel width", async ({ page }) => {
   await openDragFixture(page);
-  for (const layout of ['classic', 'studio', 'focus']) {
-    for (const slot of [0, 1]) {
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      await selectSetting(page, 'layoutSelect', layout);
-      await page.locator(`.inventory-slot[data-slot="${slot}"]`).click();
-      for (const width of [320, 504, 820, 1180, 1181, 1830]) {
-        await page.setViewportSize({ width, height: 1000 });
-        const toggle = page.locator('.btn-toggle[data-panel="right"]');
-        if (layout === 'classic' && width <= 1024) await expect(toggle).toBeVisible();
-        if (await toggle.isVisible()) await toggle.click();
-        await expect(page.locator('#slotQuickActions'), `${layout}/${slot}/${width}`).toBeVisible();
-        const boxes = await page.locator('.slot-quick-buttons button').evaluateAll(buttons => buttons.map(button => {
-          const r = button.getBoundingClientRect();
-          return { x: r.x, y: r.y, height: r.height, overflow: button.scrollWidth - button.clientWidth };
-        }));
-        expect(boxes).toHaveLength(4);
-        expect(boxes[0].y).toBeCloseTo(boxes[1].y, 0);
-        expect(boxes[2].y).toBeCloseTo(boxes[3].y, 0);
-        expect(boxes[2].y).toBeGreaterThan(boxes[0].y);
-        expect(boxes[0].x).toBeCloseTo(boxes[2].x, 0);
-        for (const box of boxes) {
-          expect(box.height).toBeGreaterThanOrEqual(44);
-          expect(box.height).toBeLessThan(60);
-          expect(box.overflow).toBeLessThanOrEqual(1);
-        }
+  for (const slot of [0, 1]) {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.locator(`.inventory-slot[data-slot="${slot}"]`).click();
+    for (const width of [320, 504, 820, 1180, 1181, 1830]) {
+      await page.setViewportSize({ width, height: 1000 });
+      if (slot === 1) {
+        await expect(page.locator("#slotQuickActions")).toBeHidden();
+        await expect(page.locator("#detailItemSearch")).toBeVisible();
+        await expect(page.locator("#detailPreview")).toBeHidden();
+        continue;
+      }
+      await expect(page.locator('#slotQuickActions'), `studio/${slot}/${width}`).toBeVisible();
+      const boxes = await page.locator('.slot-quick-buttons button:visible').evaluateAll(buttons => buttons.map(button => {
+        const r = button.getBoundingClientRect();
+        return { x: r.x, y: r.y, height: r.height, overflow: button.scrollWidth - button.clientWidth };
+      }));
+      expect(boxes).toHaveLength(2);
+      expect(boxes[0].y).toBeCloseTo(boxes[1].y, 0);
+      for (const box of boxes) {
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeLessThan(60);
+        expect(box.overflow).toBeLessThanOrEqual(1);
       }
     }
   }
@@ -561,7 +534,7 @@ test.describe("item variant editors", () => {
     await expect(page.locator("#detailPreviewName")).toHaveText("Cyan Axolotl");
     await page.locator("#detailAxolotlColor").selectOption("4");
     await page.locator("#detailAxolotlAge").selectOption("baby");
-    await page.locator("#detailSlotNum").click();
+    await page.locator("#slotQuickTitle").click();
     await expect(page.locator("#detailPreviewName")).toContainText("Blue Axolotl");
     await expect(page.locator("#detailAxolotlColor")).toHaveValue("4");
     await expect(page.locator("#detailAxolotlAge")).toHaveValue("baby");

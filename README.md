@@ -16,7 +16,7 @@ This is an unofficial community project. It is not affiliated with, endorsed by,
 
 The editor is intended for local use and trusted home networks. Do not expose it directly to the public internet.
 
-Studio layout with example data, an English interface, and built-in placeholder icons:
+Studio with example data and built-in placeholder icons. The gear menu switches between Dark (default), Light, and System and lets you change the language. Save or discard pending changes before switching languages.
 
 [![World selection and safety status](docs/assets/editor-overview.png)](docs/assets/editor-overview.png)
 
@@ -34,7 +34,9 @@ Choose how you want to run the editor:
 
 All three options use the same editor. Release ZIPs are available on [GitHub Releases](https://github.com/dadeeen/MCBE_Inventory_Editor/releases).
 
-On first start, the setup dialog shows whether the **Item DB** or **Vanilla icons** need attention. Choose the data you want to load, or return later under **Tools**. The editor can use the bundled item data and shows a placeholder for missing icons.
+### Item data and icons wizard
+
+You can open a world immediately. The editor includes item data and shows placeholders for missing icons. When a check or download is available, choose **Open wizard** below the world list. You can also update the data later under **Tools**.
 
 ## Why this exists
 
@@ -48,7 +50,7 @@ The goal was to make those adjustments possible from any device on the same netw
 |---|---|
 | Inventory | Hotbar, backpack, armor, offhand, moving, copying, and bulk actions |
 | Ender chest | Viewing and editing, including transfers between visible areas |
-| Player values | Health, game mode, XP, hunger, saturation, position, effects, and walking and flying speeds |
+| Player values | Health, food, experience, position, effects, and walking and flying speeds. The saved game mode is read-only. |
 | Safety | Backups before saving, validated restores, and protection against concurrent changes |
 | Player transfer | Local ↔ multiplayer migration and complete `.mcbe-player.zip` import/export |
 | Icons | Shared Vanilla icons, active world packs, `.mcpack`, `.zip`, and custom icon folders |
@@ -249,8 +251,8 @@ Unsupported shortcuts:
 
 1. Stop Minecraft or the Bedrock server.
 2. Create an independent copy of the complete world.
-3. Select the world and, for player changes, a player in the editor.
-4. Make and review the changes.
+3. Load a world. If several players are editable, choose a name. If only one is editable, their inventory opens directly. Each save covers one player. Select the current player’s name to choose another player. With unsaved edits, **Save and switch** opens the review. The next player opens after a successful save. **Discard and switch** also discards staged mounts and keeps villager changes staged.
+4. Select a slot and search by item name or ID. Expand **Advanced** for lore and NBT details. Choose **Check changes** or press **Ctrl+S** to review the target, values and warnings. This step applies pending player stats to your draft.
 5. Save. An actual write creates a backup first.
 6. Close the editor, open the world in Minecraft, and verify the result.
 7. Keep the independent copy until verification is complete.
@@ -258,6 +260,8 @@ Unsupported shortcuts:
 The editor does not stop or start Minecraft or a Bedrock server itself.
 
 ## Player migration and import
+
+In **Player data → Compare & copy**, the loaded player is the target. Choose a second editable player as the source. Apply pending inputs first. **Show comparison** displays both players side by side. The preview shows what will change before you confirm. Protected slots retain their contents. Copying a location requires a readable position and dimension on both players and permission to edit both on the target. The changes stay in your draft until you save.
 
 **Local ↔ multiplayer migration** transfers selected player data while preserving the destination player's identity. The destination multiplayer player must already have joined the world once. The source player is retained; pet ownership is not transferred.
 
@@ -267,11 +271,11 @@ Player exports contain non-anonymized data. Keep them private and do not attach 
 
 ## Villagers
 
-The **Villagers** workspace scans a loaded world across all dimensions without requiring a selected player. Find residents through the list or select an area on the map. Named regions and aliases are editor settings; player markers show saved positions.
+The **Villagers** workspace scans a loaded world across all dimensions without requiring a selected player. **Show map** opens a map of the filtered list. Choose a dimension and click a point, or use Page Up / Page Down and Enter to open it. If points overlap, choose a name. Use **Select area** to replace the current selection by dragging a rectangle, tapping two corners, or setting each corner with the arrow keys and Enter. Player markers show saved positions. Named regions and aliases stay in the editor.
 
 Edit Minecraft names, health and supplies, with health changes for up to **1,000 villagers** at once. Experimental profession and trade-tier editing supports adult vanilla villagers. Changing profession resets offers and trading experience; replace the workstation in Minecraft as shown in the preview. Individual offers, equipment and raw NBT are read-only.
 
-Review edits, choose **Stage changes** and apply them through **Save**, together with player and mount changes and one full-world backup. When the server runs or the world changes, the last scan remains readable but editing is blocked. Stop the server and scan again before editing.
+Use **Stage changes** to collect edits for multiple villagers in the same world. Staged villager edits survive player switches. **Check changes** shows each villager’s previous and new values. For more than 50 villagers, choose which range to view. Saving includes every staged edit. Save them on their own or together with one player’s changes and mounts. The editor creates one full-world backup for the entire save. When the server runs or the world changes, the last scan remains readable but editing is blocked. Stop the server and scan again before editing.
 
 Test changes on a world copy in Minecraft. The [engine checks](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docs/engine-checks.md#villager-reference) describe tested versions, coverage and limitations.
 

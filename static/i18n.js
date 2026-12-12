@@ -79,8 +79,20 @@
         return t(key, { ...params, count });
     }
 
+    let allowLocaleChange = () => true;
+
+    function setLocaleGuard(guard) {
+        allowLocaleChange = guard;
+    }
+
     function setLocale(nextLocale) {
         if (!doc || !SUPPORTED_LOCALES.includes(nextLocale) || nextLocale === locale) return;
+        // An aborted navigation cannot roll back a cookie already written.
+        if (!allowLocaleChange()) {
+            const select = doc.getElementById("languageSelect");
+            if (select) select.value = locale;
+            return;
+        }
         doc.cookie = LOCALE_COOKIE_NAME + "=" + nextLocale + "; path=/; max-age=31536000; samesite=lax";
         window.location.reload();
     }
@@ -117,6 +129,7 @@
         formatDate,
         tp,
         setLocale,
+        setLocaleGuard,
         initLanguageSwitcher,
     };
     window.t = t;

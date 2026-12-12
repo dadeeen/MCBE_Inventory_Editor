@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { NORMAL_BASE_URL, captureBrowserEvidence, openAppWithEmptyWorldScan, selectLayout, selectSetting } from './fixtures/app.mjs';
+import { NORMAL_BASE_URL, captureBrowserEvidence, openAppWithEmptyWorldScan, selectSetting } from './fixtures/app.mjs';
 
 for (const language of ['de', 'en']) {
   test(`successful database apply resolves the earlier check error (${language})`, async ({page}) => {
@@ -48,7 +48,7 @@ for (const language of ['de', 'en']) {
   });
 }
 
-for (const [layout, theme] of [['classic', 'dark'], ['studio', 'light'], ['focus', 'dark']]) {
+for (const [layout, theme] of [['studio', 'dark'], ['studio', 'light']]) {
   for (const language of ['de', 'en']) {
     test(`update failures stay visible in their own tab (${layout}/${theme}/${language})`, async ({page}) => {
       test.setTimeout(60_000);
@@ -82,7 +82,6 @@ for (const [layout, theme] of [['classic', 'dark'], ['studio', 'light'], ['focus
         return route.fulfill({json: iconResult});
       });
       await openAppWithEmptyWorldScan(page);
-      await selectLayout(page, layout);
       await selectSetting(page, 'themeSelect', theme);
       await page.locator('.app-workflow-nav [data-workflow-view="tools"]').click();
       const runIcons = async () => {

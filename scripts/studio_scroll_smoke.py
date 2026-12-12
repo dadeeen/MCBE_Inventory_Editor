@@ -72,7 +72,7 @@ def main():
                     sourceLabelForWorld: world=>multipleSources
                         ? (parseInt(world.path.split('/').pop(),10)%2 ? 'Andere Quellen' : 'Minecraft-Standardordner')
                         : 'Minecraft-Standardordner',
-                    formatModified:()=> 'zuletzt geändert 08.10.2026',
+                    formatModified:()=> '08.10.26, 17:20',
                 });
             };
             window.showTestWorlds(10);
@@ -91,59 +91,59 @@ def main():
             (1600, 750),
             (1181, 650),
         ]
-        for layout in ("studio", "focus", "classic"):
-            for width, height in sizes:
-                page.set_viewport_size({"width": width, "height": height})
-                for selected in (False, True):
-                    page.evaluate(
-                        """([layout, selected]) => {
-                        document.documentElement.dataset.layout=layout;
-                        document.documentElement.dataset.theme='dark';
-                        const bar=document.getElementById('selectedWorldBar');
-                        bar.style.display=selected?'flex':'none';
-                        window.scrollTo(0,0);
-                    }""",
-                        [layout, selected],
+        layout = "studio"
+        for width, height in sizes:
+            page.set_viewport_size({"width": width, "height": height})
+            for selected in (False, True):
+                page.evaluate(
+                    """([layout, selected]) => {
+                    document.documentElement.dataset.layout=layout;
+                    document.documentElement.dataset.theme='dark';
+                    const bar=document.getElementById('selectedWorldBar');
+                    bar.style.display=selected?'flex':'none';
+                    window.scrollTo(0,0);
+                }""",
+                    [layout, selected],
+                )
+                values = page.evaluate("""() => {
+                    const d=document.documentElement,
+                        l=document.getElementById('worldList'),
+                        g=l.querySelector('.world-source-group'),
+                        rail=document.querySelector('.layout-controls'),
+                        load=document.getElementById('btnLoad'),
+                        bar=document.getElementById('selectedWorldBar'),
+                        picker=document.getElementById('worldPicker');
+                    return {
+                        pageRange:d.scrollHeight-innerHeight,
+                        horizontalRange:d.scrollWidth-innerWidth,
+                        railRange:rail.scrollHeight-rail.clientHeight,
+                        listRange:l.scrollHeight-l.clientHeight,
+                        sourceGroupDisplay:getComputedStyle(g).display,
+                        sourceGroupDirection:getComputedStyle(g).flexDirection,
+                        firstCardWidth:g.querySelector('.world-card').getBoundingClientRect().width,
+                        groupWidth:g.getBoundingClientRect().width,
+                        listVisible:getComputedStyle(picker).display!=='none',
+                        loadAboveList:bar.getBoundingClientRect().bottom<=l.getBoundingClientRect().top,
+                        loadVisible:getComputedStyle(bar).display!=='none',
+                    };
+                }""")
+                assert values["horizontalRange"] <= 1, (layout, width, height, selected, values)
+                if width >= 1366 and height >= 900 and not selected:
+                    assert values["pageRange"] <= 1, ("unexpected page scrollbar", width, height, values)
+                    if width >= 1440:
+                        assert values["listRange"] <= 1, ("ten worlds should fit without scrolling", width, height, values)
+                    assert values["railRange"] <= 1, ("unexpected sidebar scrollbar", width, height, values)
+                if width >= 1181:
+                    assert values["sourceGroupDisplay"] == "flex" and values["sourceGroupDirection"] == "column", (
+                        "single-column world list",
+                        width,
+                        height,
+                        values,
                     )
-                    values = page.evaluate("""() => {
-                        const d=document.documentElement,
-                            l=document.getElementById('worldList'),
-                            g=l.querySelector('.world-source-group'),
-                            rail=document.querySelector('.layout-controls'),
-                            load=document.getElementById('btnLoad'),
-                            bar=document.getElementById('selectedWorldBar'),
-                            picker=document.getElementById('worldPicker');
-                        return {
-                            pageRange:d.scrollHeight-innerHeight,
-                            horizontalRange:d.scrollWidth-innerWidth,
-                            railRange:rail.scrollHeight-rail.clientHeight,
-                            listRange:l.scrollHeight-l.clientHeight,
-                            sourceGroupDisplay:getComputedStyle(g).display,
-                            sourceGroupDirection:getComputedStyle(g).flexDirection,
-                            firstCardWidth:g.querySelector('.world-card').getBoundingClientRect().width,
-                            groupWidth:g.getBoundingClientRect().width,
-                            listVisible:getComputedStyle(picker).display!=='none',
-                            loadAboveList:bar.getBoundingClientRect().bottom<=l.getBoundingClientRect().top,
-                            loadVisible:getComputedStyle(bar).display!=='none',
-                        };
-                    }""")
-                    assert values["horizontalRange"] <= 1, (layout, width, height, selected, values)
-                    if layout == "studio" and width >= 1366 and height >= 900 and not selected:
-                        assert values["pageRange"] <= 1, ("unexpected page scrollbar", width, height, values)
-                        if width >= 1440:
-                            assert values["listRange"] > 0, ("the original full-width cards must scroll internally", width, height, values)
-                        assert values["railRange"] <= 1, ("unexpected sidebar scrollbar", width, height, values)
-                    if layout == "studio" and width >= 1181:
-                        assert values["sourceGroupDisplay"] == "flex" and values["sourceGroupDirection"] == "column", (
-                            "original single-column world list",
-                            width,
-                            height,
-                            values,
-                        )
-                        assert abs(values["firstCardWidth"] - values["groupWidth"]) <= 2, ("full-width world cards", width, height, values)
-                    if layout == "studio" and width >= 1181 and selected:
-                        assert values["loadVisible"] and values["loadAboveList"], ("world load location", width, height, values)
-                    checks += 1
+                    assert abs(values["firstCardWidth"] - values["groupWidth"]) <= 2, ("full-width world cards", width, height, values)
+                if width >= 1181 and selected:
+                    assert values["loadVisible"] and values["loadAboveList"], ("world load location", width, height, values)
+                checks += 1
 
         # The world chooser must remain scrollable for many results; do not just hide scrollbars.
         page.set_viewport_size({"width": 1600, "height": 960})

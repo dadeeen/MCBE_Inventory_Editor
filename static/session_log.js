@@ -229,11 +229,13 @@
                 closeStatusStack({ restoreFocus: true });
                 action.onClick();
             });
-            document.addEventListener("click", (event) => {
+            const closeOutsideStatus = event => {
                 if (!statusStackPanel || statusStackPanel.hidden) return;
                 if (statusStackPanel.contains(event.target) || statusStackButton?.contains(event.target)) return;
                 closeStatusStack();
-            });
+            };
+            document.addEventListener("click", closeOutsideStatus);
+            document.addEventListener("focusin", closeOutsideStatus);
             copyWorldAnalysisButton?.addEventListener("click", () => copyTextToClipboard(getWorldAnalysisText(), t("Spielerdiagnose kopiert.")));
             copySessionLogButton?.addEventListener("click", () => copyTextToClipboard(buildSessionLogTextForCopy(), t("Sitzungs-Verlauf kopiert.")));
             clearSessionLogButton?.addEventListener("click", clearSessionLog);

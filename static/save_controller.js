@@ -447,6 +447,7 @@
                         showToast(t("Änderungen gespeichert{mounts}. Sicherung: {backup}", { mounts: mountText, backup: data.backup_file || mountResults[0]?.backup_file || t("erstellt") }), "success", 4500);
                         recordAction(t("Gespeichert. Backup: {backup}", { backup: data.backup_file || t("erstellt") }), "save");
                         flashSaveButton();
+                        return true;
                     }
                 } else {
                     onSaveRejected(data);
@@ -720,6 +721,7 @@
                 getCreateRequiresConfirmation,
                 getCurrentWriteGate: () => state.getCurrentWriteGate?.(),
                 getEnchantmentsDb: () => state.getEnchantmentsDb?.() || {},
+                getEffectsDb: () => state.getEffectsDb?.() || {},
                 getEnderChestInventory: () => state.getEnderChestInventory?.() || {},
                 getHasEnderChest: () => state.getHasEnderChest?.() || false,
                 getHiddenUnknownSlots: () => state.getHiddenUnknownSlots?.() || {},

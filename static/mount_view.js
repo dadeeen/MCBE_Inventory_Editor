@@ -652,18 +652,18 @@
         return `
             <div class="mount-config-grid">
                 <div class="mount-options-card">
-                    <h3 class="mount-section-title">${t("Mount konfigurieren")}</h3>
-                    <div class="field-group"><label for="mountTypeSelect">${t("Mount-Typ")}</label><div class="mount-type-row">${mountIconSvg(selectedMountType, normalizedHorseProfile(horseProfile).color, 34)}<select id="mountTypeSelect" class="select-field">${options.map(option => mountOptionHtml(option, selectedMountType)).join("")}</select></div></div>
+                    <h3 class="mount-section-title">${t("Reittier auswählen")}</h3>
+                    <div class="field-group"><label for="mountTypeSelect">${t("Reittier")}</label><div class="mount-type-row">${mountIconSvg(selectedMountType, normalizedHorseProfile(horseProfile).color, 34)}<select id="mountTypeSelect" class="select-field">${options.map(option => mountOptionHtml(option, selectedMountType)).join("")}</select></div></div>
+                    <div class="mount-placement-toolbar">
+                        <h3 class="mount-section-title">${t("Standplatz wählen")}</h3>
+                        <div class="mount-scan-controls">
+                            <div class="field-group mount-radius-field"><label for="mountPlacementRadiusInput">${t("Suchabstand (Blöcke)")}</label><input id="mountPlacementRadiusInput" class="input-field" type="number" min="2" max="16" step="1" value="${html().escapeAttr(String(selectedPlacementRadius || 6))}" /></div>
+                            <button id="btnMountPreview" class="btn btn-primary" type="button">${t("Standplätze prüfen")}</button>
+                        </div>
+                    </div>
                     ${selectedMountType === "minecraft:horse" ? horseProfileHtml(horseProfile) : mountStatsHtml(selectedMountType, t(options.find(option => option.id === selectedMountType)?.label || "Mount"), mountStats, mountTamed)}
                 </div>
                 ${model}
-            </div>
-            <div class="mount-placement-toolbar">
-                <h3 class="mount-section-title">${t("Standplatz wählen")}</h3>
-                <div class="mount-scan-controls">
-                    <div class="field-group mount-radius-field"><label for="mountPlacementRadiusInput">${t("Suchabstand (Blöcke)")}</label><input id="mountPlacementRadiusInput" class="input-field" type="number" min="2" max="16" step="1" value="${html().escapeAttr(String(selectedPlacementRadius || 6))}" /></div>
-                    <button id="btnMountPreview" class="btn btn-primary" type="button">${t("Standplätze prüfen")}</button>
-                </div>
             </div>
         `;
     }

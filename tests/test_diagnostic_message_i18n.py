@@ -5,7 +5,7 @@ from flask import Flask
 
 from mcbe_editor import nbt
 from mcbe_editor._inventory_core import MAX_NBT_VIEW_ITEMS, _nbt_view_value
-from mcbe_editor.compatibility import analyze_player_compatibility
+from mcbe_editor.compatibility import analyze_player_compatibility, analyze_world_structure
 from mcbe_editor.deployment import worlds_root_status, write_gate_setup_status
 
 
@@ -52,3 +52,15 @@ def test_nbt_truncation_messages_follow_locale(locale, fields, values):
     with Flask(__name__).test_request_context(headers={"Accept-Language": locale}):
         assert _nbt_view_value(compound)["truncated"] == f"2 {fields}"
         assert _nbt_view_value(array)["truncated"] == f"2 {values}"
+
+
+@pytest.mark.parametrize("locale", ["en", "de"])
+def test_world_structure_diagnostics_follow_request_locale(tmp_path, locale):
+    (tmp_path / "db").mkdir()
+    (tmp_path / "extra.txt").touch()
+    with Flask(__name__).test_request_context(headers={"Accept-Language": locale}):
+        report = analyze_world_structure(tmp_path)
+    assert report["status"] == "warning"
+    assert ("missing level.dat" if locale == "en" else "level.dat wurde nicht gefunden") in report["warnings"][0]
+    assert ("Additional world files" if locale == "en" else "Zusätzliche Weltdateien") in report["notes"][0]
+    assert next(check for check in report["checks"] if check["kind"] == "level.dat")["message"] == report["warnings"][0]

@@ -774,3 +774,34 @@ def test_http_cancel_terminal_result_blocks_late_retry_and_allows_fresh_read(job
     assert client.post("/api/players", json=body, headers=fresh_headers).status_code == 202
     assert _finished(other_worker, "c" * 32)[1] == 200
     assert calls == ["synthetic", "synthetic"]
+
+
+@pytest.mark.parametrize(("code", "failures", "attempts"), [(5, 1, 2), (32, 2, 3), (5, 3, 3), (None, 1, 1)])
+def test_progress_file_retries_only_temporary_windows_locks(tmp_path, monkeypatch, code, failures, attempts):
+    from mcbe_editor import world_read_jobs
+
+    jobs = WorldReadJobs(tmp_path)
+    path = jobs._path(IDENTIFIER)
+    jobs._write(path, {"current": 0})
+    write = world_read_jobs.atomic_write_private_text
+    calls = []
+
+    def interrupted_write(target, payload):
+        calls.append((target, payload))
+        if len(calls) <= failures:
+            error = PermissionError("locked progress file")
+            if code is not None:
+                error.winerror = code
+            raise error
+        write(target, payload)
+
+    monkeypatch.setattr(world_read_jobs, "atomic_write_private_text", interrupted_write)
+    if failures >= attempts:
+        with pytest.raises(PermissionError):
+            jobs._write(path, {"current": 1})
+        assert json.loads(path.read_text()) == {"current": 0}
+    else:
+        jobs._write(path, {"current": 1})
+        assert json.loads(path.read_text()) == {"current": 1}
+    assert len(calls) == attempts
+    assert len(set(calls)) == 1

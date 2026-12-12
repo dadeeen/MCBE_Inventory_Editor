@@ -20,6 +20,10 @@
         return Number.isFinite(number) ? number.toFixed(2).replace(/\.00$/, "") : "?";
     }
 
+    function sameComparableItem(a, b) {
+        return JSON.stringify(cloneComparableItem(a)) === JSON.stringify(cloneComparableItem(b));
+    }
+
     function createSaveLogic(deps) {
         const {
             buildChangedStatsPayload,
@@ -28,6 +32,7 @@
             getCreateRequiresConfirmation,
             getCurrentWriteGate,
             getEnchantmentsDb = () => ({}),
+            getEffectsDb = () => ({}),
             getEnderChestInventory,
             getHasEnderChest,
             getHiddenUnknownSlots,
@@ -55,14 +60,6 @@
             writeBlocked,
         } = deps;
 
-        function normalizedComparableItem(item) {
-            return cloneComparableItem(item);
-        }
-
-        function sameComparableItem(a, b) {
-            return JSON.stringify(normalizedComparableItem(a)) === JSON.stringify(normalizedComparableItem(b));
-        }
-
         function normalizedItemName(value) {
             return String(value || "").trim().toLowerCase();
         }
@@ -85,6 +82,13 @@
             return original;
         }
 
+        // Keep the readable text for exports. The review uses separate cells so
+        // punctuation in player-provided names cannot change column boundaries.
+        function comparison(field, previous, next, detail = "") {
+            const label = `${field}: ${previous} → ${next}` + (detail ? " · " + detail : "");
+            return { field, previous, next, detail, label };
+        }
+
         function collectItemChanges(beforeItems = {}, afterItems = {}, containerName = "inventory") {
             const changes = [];
             const slots = new Set([...Object.keys(beforeItems || {}), ...Object.keys(afterItems || {})]);
@@ -92,8 +96,8 @@
                 const before = beforeItems[String(slot)] || beforeItems[slot] || null;
                 const after = afterItems[String(slot)] || afterItems[slot] || null;
                 if (sameComparableItem(before, after)) return;
-                const beforeEmpty = !normalizedComparableItem(before);
-                const afterEmpty = !normalizedComparableItem(after);
+                const beforeEmpty = !cloneComparableItem(before);
+                const afterEmpty = !cloneComparableItem(after);
                 let kind = "changed";
                 if (beforeEmpty && !afterEmpty) kind = "added";
                 else if (!beforeEmpty && afterEmpty) kind = "removed";
@@ -102,28 +106,84 @@
                     kind,
                     container: containerName,
                     slot,
-                    label: `${slotDisplayName(slot, containerName)}: ${itemDisplayName(before)} → ${itemDisplayName(after)}`
-                        + (window.MCBESpecialItemLogic?.changeLabel(before, after) ? ` · ${window.MCBESpecialItemLogic.changeLabel(before, after)}` : ""),
+                    ...comparison(slotDisplayName(slot, containerName), itemDisplayName(before), itemDisplayName(after),
+                        window.MCBESpecialItemLogic?.changeLabel(before, after)),
                 });
             });
             return changes;
         }
 
-        function buildChangeSummary({ limit = 12, includeSections = true } = {}) {
+        // Only expose editable fields. Snapshots can also contain opaque NBT.
+        function fieldChanges(before, after, fields) {
+            const rows = [];
+            for (const [key, name, format = String] of fields) {
+                const from = before?.[key], to = after?.[key];
+                if (JSON.stringify(from) === JSON.stringify(to)) continue;
+                const describe = value => value == null ? "–" : format(value);
+                rows.push({ type: "section", kind: "changed", ...comparison(name, describe(from), describe(to)) });
+            }
+            return rows;
+        }
+
+        function effectChanges(before, after) {
+            // Pair repeated IDs in their original order, independent of removals
+            // of other effects. A protected entry never exposes its payload.
+            const group = effects => {
+                const result = new Map();
+                for (const effect of effects || []) {
+                    if (!effect || effect.opaque) continue;
+                    if (!result.has(effect.id)) result.set(effect.id, []);
+                    result.get(effect.id).push(effect);
+                }
+                return result;
+            };
+            const old = group(before), next = group(after);
+            const rows = [];
+            const describe = effect => {
+                if (!effect) return "–";
+                const duration = effect.duration < 0 ? t("Unbegrenzt") : t("{seconds} s", { seconds: effect.duration / 20 });
+                return t("Stufe {level} · {duration} · {particles}", {
+                    level: Number(effect.amplifier || 0) + 1, duration,
+                    particles: effect.show_particles === false ? t("ohne Partikel") : t("mit Partikeln"),
+                });
+            };
+            for (const id of new Set([...old.keys(), ...next.keys()])) {
+                const from = old.get(id) || [], to = next.get(id) || [];
+                const name = window.MCBEEffectsLogic?.effectLabel(id, getEffectsDb()) || String(id);
+                for (let i = 0; i < Math.max(from.length, to.length); i++) {
+                    if (!sectionChanged(from[i], to[i])) continue;
+                    const kind = !from[i] ? "added" : !to[i] ? "removed" : "changed";
+                    rows.push({ type: "section", kind, ...comparison(t("Effekt {name}", { name }), describe(from[i]), describe(to[i])) });
+                }
+            }
+            return rows;
+        }
+
+        function buildChangeSummary({ limit = 12, includeSections = true, includeVillagers = true } = {}) {
             const before = getCleanSnapshot() || { inv: {}, ec: {}, stats: {}, effects: [], abilities: {} };
             const current = takeSnapshot();
             const changes = [
                 ...collectItemChanges(before.inv, current.inv, "inventory"),
                 ...collectItemChanges(before.ec, current.ec, "ender_chest"),
             ];
-            if (includeSections && sectionChanged(before.stats, current.stats)) {
-                changes.push({ type: "section", kind: "changed", label: t("Spieler-Stats/Standort wurden geändert.") });
-            }
-            if (includeSections && sectionChanged(before.effects, current.effects)) {
-                changes.push({ type: "section", kind: "changed", label: t("Aktive Effekte wurden geändert.") });
-            }
-            if (includeSections && sectionChanged(before.abilities, current.abilities)) {
-                changes.push({ type: "section", kind: "changed", label: t("Fähigkeiten wurden geändert.") });
+            if (includeSections) {
+                const addSection = (key, rows, fallback) => {
+                    if (!sectionChanged(before[key], current[key])) return;
+                    if (rows.length) changes.push(...rows);
+                    else changes.push({ type: "section", kind: "changed", label: fallback });
+                };
+                addSection("stats", fieldChanges(before.stats, current.stats, [
+                    ["health", t("Lebenspunkte")], ["xp_level", t("XP-Level")],
+                    ["xp_progress", t("XP-Fortschritt"), value => Number((value * 100).toPrecision(8)) + " %"],
+                    ["food_level", t("Hungerleiste")], ["food_saturation", t("Sättigung")],
+                    ["dimension_id", t("Dimension"), value => [t("Oberwelt"), t("Nether"), t("Ende")][value] || String(value)],
+                    ["pos", t("Position (X / Y / Z)"), value => Array.isArray(value) ? value.join(" / ") : "–"],
+                ]), t("Spieler-Stats/Standort wurden geändert."));
+                addSection("effects", effectChanges(before.effects, current.effects), t("Aktive Effekte wurden geändert."));
+                addSection("abilities", fieldChanges(before.abilities, current.abilities, [
+                    ["movement_speed", t("Laufgeschwindigkeit")], ["walk_speed", t("Lauf-Sichtfeld")],
+                    ["fly_speed", t("Fluggeschwindigkeit")], ["vertical_fly_speed", t("Vertikale Fluggeschwindigkeit")],
+                ]), t("Fähigkeiten wurden geändert."));
             }
             getPendingMounts().forEach(mount => {
                 const position = mount.selectedPosition || {};
@@ -136,18 +196,37 @@
                 });
             });
             if (!getHasEditablePlayer()) changes.length = 0;
-            getPendingVillagers().forEach(entry => entry.rows.forEach(row => {
-                const describe = value => row.kind === "inventory"
-                    ? (value?.slots || []).map(slot => `${t("Slot")} ${slot.slot + 1}: ${slot.item ? `${slot.item.count} × ${entry.itemLabels?.[slot.item.name] || itemDisplayName(slot.item)}` : t("Leer")}`).join(", ")
-                    : row.kind === "name" ? value?.name || t("Ohne Namen")
-                        : row.kind === "career" ? window.MCBEVillagerModel.careerText(value) : window.MCBEVillagerModel.healthText(value);
-                const section = row.kind === "inventory" ? t("Vorräte") : row.kind === "name" ? t("Name in Minecraft")
-                    : row.kind === "career" ? t("Beruf und Handelsstufe") : t("Gesundheit");
-                const impact = row.kind === "career" && row.warnings?.length ? ` · ${row.warnings[0]}` : "";
-                changes.push({ type: "villager", kind: "changed",
-                    label: `${row.label || row.name || row.id} · ${section}: ${describe(row.before)} → ${describe(row.after)}${impact}` });
-            }));
+            const residents = new Map();
+            const distinctNames = new Map();
+            for (const entry of includeVillagers ? getPendingVillagers() : []) {
+                for (const row of entry.rows) {
+                    const name = row.label || row.name || row.id;
+                    if (!residents.has(row.id)) {
+                        residents.set(row.id, []);
+                        distinctNames.set(name, (distinctNames.get(name) || 0) + 1);
+                    }
+                    residents.get(row.id).push({ entry, row, name });
+                }
+            }
+            // Keep each villager's fields together even when staged in separate previews.
+            let residentIndex = 0;
+            for (const fields of residents.values()) {
+                for (const { entry, row, name } of fields) {
+                    const resident = distinctNames.get(name) > 1 ? name + " #" + window.MCBEVillagerModel.shortId(row) : name;
+                    const describe = value => row.kind === "inventory"
+                        ? (value?.slots || []).map(slot => `${t("Slot")} ${slot.slot + 1}: ${slot.item ? `${slot.item.count} × ${entry.itemLabels?.[slot.item.name] || itemDisplayName(slot.item)}` : t("Leer")}`).join(", ")
+                        : row.kind === "name" ? value?.name || t("Ohne Namen")
+                            : row.kind === "career" ? window.MCBEVillagerModel.careerText(value) : window.MCBEVillagerModel.healthText(value);
+                    const section = row.kind === "inventory" ? t("Vorräte") : row.kind === "name" ? t("Name in Minecraft")
+                        : row.kind === "career" ? t("Beruf und Handelsstufe") : t("Gesundheit");
+                    const impact = row.kind === "career" && row.warnings?.length ? row.warnings[0] : "";
+                    changes.push({ type: "villager", kind: "changed", residentIndex,
+                        ...comparison(`${resident} · ${section}`, describe(row.before), describe(row.after), impact) });
+                }
+                residentIndex++;
+            }
             return {
+                villagerCount: residents.size,
                 total: changes.length,
                 shown: changes.slice(0, limit),
                 hidden: Math.max(0, changes.length - limit),
@@ -198,7 +277,11 @@
                 add(
                     t("Standort"),
                     t("wird geschrieben"),
-                    t("Dimension und Position werden gemeinsam geschrieben. Die Zielposition wurde nicht im Spiel auf freien, sicheren Untergrund geprüft."),
+                    locationChanged && dimensionChanged
+                        ? t("Dimension und Position werden gemeinsam geschrieben. Die Zielposition wurde nicht im Spiel auf freien, sicheren Untergrund geprüft.")
+                        : locationChanged
+                            ? t("Nur die Position wird geschrieben. Die Dimension bleibt unverändert. Zielposition im Spiel prüfen.")
+                            : t("Nur die Dimension wird geschrieben. Die Position bleibt unverändert."),
                     "warning",
                 );
             } else if (Object.keys(statsPayload || {}).length) {
@@ -277,12 +360,15 @@
             const lines = [
                 t("Änderungsübersicht"),
                 t("Welt: {world}", { world: getWorldLabel() }),
-                t("Spieler: {player}", { player: currentPlayerLabel() }),
+                ...(summary.shown.some(change => change.type !== "villager")
+                    ? [t("Spieler: {player}", { player: currentPlayerLabel() })] : []),
+                ...(summary.villagerCount ? [summary.villagerCount === 1 ? t("1 Dorfbewohner")
+                    : t("{count} Dorfbewohner", { count: summary.villagerCount })] : []),
                 t("Änderungen: {count}", { count: summary.total }),
                 "",
             ];
             if (!summary.total) {
-                lines.push(t("Keine sichtbaren Slot-Änderungen erkannt."));
+                lines.push(t("Keine ungespeicherten Änderungen."));
             } else {
                 summary.shown.forEach(change => {
                     lines.push(`- ${changeKindLabel(change.kind)}: ${change.label}`);
@@ -508,7 +594,7 @@
             collectItemChanges,
             decisionLogText,
             hasVisibleItemsInMap,
-            normalizedComparableItem,
+            normalizedComparableItem: cloneComparableItem,
             sameComparableItem,
             validateInventoryState,
             validateItemInSlot,
@@ -518,5 +604,6 @@
 
     window.MCBESaveLogic = {
         createSaveLogic,
+        sameComparableItem,
     };
 }());

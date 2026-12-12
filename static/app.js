@@ -117,7 +117,7 @@ function getWorkspaceController() {
             getEnderCollapsed: () => getInventoryViewPreferences().getEnderChestCollapsed(),
             onFavoriteSelected: world => {
                 updateSelectedWorld(world);
-                showToast(t("Favorit ausgewählt. Zum Öffnen: Ausgewählte Welt laden."), "info");
+                showToast(t("Favorit ausgewählt. Klicke auf „Welt laden“."), "info");
             },
             showToast,
             applyTheme,
@@ -292,12 +292,19 @@ const {
     worldNameEl, inventoryContainer, gridSearch,
 } = window.MCBEAppDomRefs.collectAppDomRefs(document);
 
+let reviewOrigin = null;
 const workflowShell = window.MCBEWorkflowState.createConfiguredInventoryEditorWorkflowShell({
     win: window,
     doc: document,
     state: {
         getActiveView: () => activeWorkflowView,
         setActiveView: value => {
+            if (value === "save" && activeWorkflowView !== "save") {
+                reviewOrigin = { view: activeWorkflowView, focus: document.activeElement };
+            } else if (value !== "save") {
+                if (reviewOrigin?.playerSwitch) showReviewSwitchTarget(null);
+                reviewOrigin = null;
+            }
             const leavingVillagers = activeWorkflowView === "villagers" && value !== "villagers";
             activeWorkflowView = value;
             if (leavingVillagers) villagerController?.deactivate();
@@ -306,11 +313,12 @@ const workflowShell = window.MCBEWorkflowState.createConfiguredInventoryEditorWo
         getCurrentPlayerKey: () => currentPlayerKey,
         getIsDirty: () => isDirty,
         getHasPendingSlotDraft: () => Boolean(slotDetailController?.hasPendingChanges()),
+        getHasPendingStatsDraft: () => document.body.dataset.statsDraftPending === "true",
         getWorldPath: () => worldPath,
     },
     helpers: { showToast },
     actions: {
-        guardSaveView: () => guardPendingEditorChanges(),
+        guardSaveView: () => guardPendingEditorChanges({ applyStats: true }),
         onPlayerView: () => {
             switchDashTab("dashStats");
             renderEffectsList();
@@ -320,14 +328,13 @@ const workflowShell = window.MCBEWorkflowState.createConfiguredInventoryEditorWo
         onVillagersView: renderVillagersPanel,
         onSaveView: renderSaveWorkflowPanel,
         onToolsView: () => {
-            switchDashTab("dashDiagnostics");
+            dashboardTabController.restoreTool();
             renderStatusCenter();
             renderIconManager();
             renderDataSourcePanels();
         },
     },
 });
-const responsivePanelController = workflowShell.responsivePanelController;
 function setWorkflowView(view, options = {}) { return workflowShell.setWorkflowView(view, options); }
 function updateAppMode() {
     const result = workflowShell.updateAppMode();
@@ -342,9 +349,16 @@ function syncSlotDraftStatus(draft = null) {
 }
 
 const statsFormController = window.MCBEEffectsLogic.createConfiguredStatsFormController({
+    getProtectedNbt: () => protectedNbt,
     doc: document,
     getPlayerStats: () => playerStats,
     getContextKey: () => worldPath && currentPlayerKey ? JSON.stringify([worldPath, currentPlayerKey]) : null,
+    onDraftChanged: pending => {
+        if (document.body.dataset.statsDraftPending === String(pending)) return;
+        document.body.dataset.statsDraftPending = String(pending);
+        if (pending) playerToolsController?.clearComparison();
+        workflowShell.refreshNavigation();
+    },
 });
 const touchedStatsFields = statsFormController.touchedFields;
 function statsFormElements() { return statsFormController.elements(); }
@@ -528,7 +542,16 @@ const playerInventorySummaryController = window.MCBEPlayerInventorySummaryView.c
     buildSummary: () => getAnalysisLogic().buildInventorySummary(),
     setLastSummary: value => { lastInventorySummary = value; },
 });
-function renderPlayerInventorySummary() { return playerInventorySummaryController.render(); }
+function renderPlayerInventorySummary() {
+    const model = playerInventorySummaryController.render();
+    document.getElementById("enderCreateHint").hidden = !model.visible || !enderChestCreateRequiresConfirmation;
+    return model;
+}
+document.getElementById("openEnderDiagnosis").addEventListener("click", () => {
+    setWorkflowView("player-edit", { user: true });
+    switchDashTab("dashAnalysis");
+    document.querySelector('[data-tab-dash="dashAnalysis"]')?.focus();
+});
 
 // The controller is assigned after all update dependencies exist. Status
 // callbacks may safely render it once application startup begins.
@@ -599,12 +622,13 @@ function getPlayerToolsController() {
             getInventory: () => inventory,
             getEnderChestInventory: () => enderChestInventory,
             getPlayerStats: () => playerStats,
+            getProtectedNbt: () => protectedNbt,
+            getHiddenUnknownSlots: () => hiddenUnknownSlots,
+            getProtectedKnownSlots: () => protectedKnownSlots,
+            guardPendingInputs: () => guardPendingEditorChanges({ revealStats: true }),
             setInventory: next => { inventory = next; },
-            setEnderChestState: next => {
-                enderChestInventory = next.inventory || {};
-                hasEnderChest = Boolean(next.hasEnderChest);
-                // Copying contents does not change the original target's tag presence.
-            },
+            // The on-disk tag belongs to the target and only changes on save.
+            setEnderChestState: next => { enderChestInventory = next.inventory; },
             setPlayerStats: next => { playerStats = next; },
             currentPlayerLabel,
             withCsrf: () => withCsrf(),
@@ -700,17 +724,13 @@ const sectionChanged = window.MCBEStateSnapshot.sectionChanged;
 
 const saveWorkflowController = window.MCBESaveWorkflowView.createInventorySaveWorkflowController({
     doc: document,
-    getCleanSnapshot: () => undoRedoAppController.getCleanSnapshot(),
-    getPendingMounts: () => getMountController().getPendingMounts(),
-    getPendingVillagers: () => villagerController?.getPendingChanges() || [],
-    takeSnapshot,
-    sectionChanged,
     workflowStateContext,
+    getWorldLabel: () => worldNameEl?.textContent || "",
     buildChangeSummary,
     buildChangeSummaryText,
     validateInventoryState,
     currentPlayerLabel,
-    changeKindLabel,
+    hasVillagerDrafts: () => Boolean(villagerController?.hasWorldDrafts()),
     collectEditorDecisionDetails,
     getIsDirty: () => isDirty,
     writeBlocked: () => writeBlocked(),
@@ -855,6 +875,8 @@ const dirtyStateController = window.MCBEWorkflowState.createDirtyStateController
     updateAppMode,
 });
 function setDirty(dirty) {
+    // The target column is a snapshot of the draft, including edits undone since the last comparison.
+    playerToolsController?.clearComparison();
     // An edit can return to the loaded state without using Undo (for example,
     // moving the same item back). Keep all dirty indicators on the same baseline.
     dirtyStateController.setDirty((Boolean(dirty) && !undoRedoAppController.currentStateIsClean()) || !!villagerController?.getPendingChanges().length);
@@ -1024,6 +1046,10 @@ function getPlayerLoadApp() {
             feedback: { showConfirmDialog, showToast, showLoading, hideLoading },
             actions: {
                 hasUnsavedChanges,
+                hasUnsavedPlayerChanges,
+                getPlayerSwitchInfo,
+                reviewPlayerSwitch,
+                hasStagedVillagers: () => Boolean(villagerController?.getPendingChanges().length),
                 discardEditorDrafts: () => specialItemEditor.discard(),
                 logStatus,
                 copyTextToClipboard,
@@ -1232,17 +1258,48 @@ function openSpecialEditor(slot, container = "inventory", draft = null, childSlo
     specialItemEditor.open(draft || source[slot], { slot, container, player: currentPlayerKey, world: worldPath, before: JSON.stringify(source[slot] || null) }, childSlots, childSlots.length ? gridSearch : null, source[slot] || null);
 }
 
-function hasUnsavedChanges() {
-    return isDirty || specialItemEditor.hasPendingChanges() || slotDetailController.hasPendingChanges()
-        || statsFormController.hasPendingChanges() || Boolean(effectsAbilitiesController?.hasPendingChanges())
-        || Boolean(villagerController?.hasPendingChanges());
+function hasOpenPlayerInputs() {
+    return specialItemEditor.hasPendingChanges() || slotDetailController.hasPendingChanges()
+        || statsFormController.hasPendingChanges() || Boolean(effectsAbilitiesController?.hasPendingChanges());
 }
 
-function guardPendingEditorChanges() {
+function hasUnsavedChanges() {
+    return isDirty || hasOpenPlayerInputs() || Boolean(villagerController?.hasPendingChanges());
+}
+
+function hasUnsavedPlayerChanges() {
+    // The undo baseline includes mounts. Villagers have a separate, world-scoped draft.
+    return hasOpenPlayerInputs() || (isDirty && !undoRedoAppController.currentStateIsClean());
+}
+
+function getPlayerSwitchInfo() {
+    return {
+        count: buildChangeSummary({ limit: 0, includeVillagers: false }).total,
+        openInputs: hasOpenPlayerInputs(),
+        mounts: getMountController().getPendingMounts().length > 0,
+    };
+}
+
+function guardPendingEditorChanges({ revealStats = false, applyStats = false } = {}) {
     if (slotDetailController.guardSlotChanges()) return true;
-    if (effectsAbilitiesController?.guardPendingChanges()) return true;
+    const revealEffects = (applyStats || revealStats) ? () => {
+        setWorkflowView("player-edit", { preserveEditor: true, scroll: false });
+        switchDashTab("dashEffects");
+    } : null;
+    if (effectsAbilitiesController?.guardPendingChanges(revealEffects)) return true;
     effectsAbilitiesController?.finishInputSession();
-    const message = statsFormController.hasPendingChanges()
+    const pendingStats = statsFormController.hasPendingChanges();
+    if (applyStats && pendingStats && !specialItemEditor.hasPendingChanges()) {
+        // This only updates the undoable draft. The review still owns the write.
+        return !effectsAbilitiesController.applyStats(() => setWorkflowView("player-edit", { scroll: false }));
+    }
+    if (revealStats && pendingStats) {
+        setWorkflowView("player-edit", { scroll: false });
+        switchDashTab("dashStats");
+        document.getElementById("btnApplyStats")?.focus({ preventScroll: true });
+        document.getElementById("btnApplyStats")?.scrollIntoView({ block: "center" });
+    }
+    const message = pendingStats
         ? t("Bitte übernimm zuerst die offenen Spielerwerte. Die Aktion wurde nicht ausgeführt.")
         : specialItemEditor.hasPendingChanges()
             ? t("Bitte übernimm oder verwirf zuerst die Eingaben im Spezialeditor. Die Aktion wurde nicht ausgeführt.")
@@ -1275,7 +1332,22 @@ inventoryClipboardController.bindContextMenu();
 window.MCBEWorkflowState.createConfiguredAppKeyboardController({
     doc: document,
     inventoryClipboardController,
-    actions: { undo, redo, handleWorkspaceShortcut: event => villagerController?.handleKeyboard(event) || false },
+    actions: {
+        undo, redo,
+        handleWorkspaceShortcut: event => {
+            if (event.key === "Escape" && activeWorkflowView === "save" && reviewOrigin) {
+                event.preventDefault();
+                returnFromReview();
+                return true;
+            }
+            return villagerController?.handleKeyboard(event) || false;
+        },
+        onDisabledSave: () => {
+            if (statsFormController.hasPendingChanges() || slotDetailController.hasPendingChanges()) {
+                guardPendingEditorChanges({ revealStats: true });
+            }
+        },
+    },
     state: { getActiveWorkflowView: () => activeWorkflowView },
     selection: {
         currentSelectionState,
@@ -1353,6 +1425,7 @@ function createConfiguredSaveAppController() {
             getCurrentPlayerServerGuardToken: () => currentPlayerKey ? currentPlayerServerGuardToken : currentServerGuardToken,
             getCurrentWriteGate: () => effectiveWriteGate(),
             getEnchantmentsDb: () => enchDb,
+            getEffectsDb: () => effectsDb,
             getEffectsCreateRequiresConfirmation: () => effectsCreateRequiresConfirmation,
             getEffectsTouched: () => effectsTouched,
             getEnderChestCreateRequiresConfirmation: () => enderChestCreateRequiresConfirmation,
@@ -1421,12 +1494,51 @@ function createConfiguredSaveAppController() {
     });
 }
 
+function showReviewSwitchTarget(change) {
+    const notice = document.getElementById("saveSwitchTarget");
+    notice.hidden = !change;
+    notice.textContent = change ? t("Nach dem Speichern wechselst du zu „{target}“.", { target: change.target }) : "";
+    document.getElementById("btnLeaveReview").textContent = change ? t("Wechsel abbrechen") : t("Weiter bearbeiten");
+    document.getElementById("btnReviewDiscardChanges").hidden = Boolean(change);
+    const save = document.getElementById("btnSaveWorkflowRun");
+    if (change) save.setAttribute("aria-describedby", notice.id);
+    else save.removeAttribute("aria-describedby");
+}
+
+function reviewPlayerSwitch(change) {
+    setWorkflowView("save", { user: true });
+    if (activeWorkflowView !== "save" || !reviewOrigin) return;
+    reviewOrigin.playerSwitch = change;
+    showReviewSwitchTarget(change);
+}
+
+function returnFromReview() {
+    if (!reviewOrigin || activeWorkflowView !== "save") return;
+    const { view, focus } = reviewOrigin;
+    setWorkflowView(view, { preserveEditor: true, scroll: false });
+    if (focus?.isConnected && focus !== document.body && focus.getClientRects().length && !focus.disabled) {
+        focus.focus();
+    } else {
+        document.querySelector('[data-view-landing="' + activeWorkflowView + '"]')?.focus();
+    }
+}
 async function saveCurrentPlayer(options = {}) {
-    if (guardPendingEditorChanges()) return;
-    return getSaveAppController().saveCurrentPlayer(options);
+    if (guardPendingEditorChanges({ revealStats: true })) return;
+    const origin = reviewOrigin;
+    const result = await getSaveAppController().saveCurrentPlayer(options);
+    if (origin && origin === reviewOrigin) {
+        const change = origin.playerSwitch;
+        if (change ? !isDirty && !hasOpenPlayerInputs() : !hasUnsavedChanges()) {
+            returnFromReview();
+            // A committed write with failed verification can also clear the draft.
+            if (result === true && change?.isCurrent()) await change.load();
+        }
+    }
+    return result;
 }
 if (btnSave) btnSave.addEventListener("click", () => saveCurrentPlayer({ skipReview: false }));
 saveWorkflowController.wire();
+document.getElementById("btnLeaveReview")?.addEventListener("click", returnFromReview);
 
 let gridFilter = "";
 getInventoryGridController().wireControls();
@@ -1715,8 +1827,6 @@ firstRunSetupController = window.MCBEFirstRunSetupView.createInventoryFirstRunSe
     refreshItemDbStatus: () => loadItemDbStatus(),
     refreshIconSources: () => loadLocalIconIndex({ rescan: false, throwOnError: true }),
     canWriteAppState: () => iconSourcesController.canWriteAppState(),
-    loadWorkspace: () => getWorkspaceController().loadWorkspace(),
-    saveWorkspace,
     readOnlyMessage: t("Nur ansehen: Diese Instanz darf keine App-Daten schreiben."),
 });
 
@@ -1825,7 +1935,6 @@ window.MCBEWorkflowState.createInventoryEditorBootController({
     doc: document,
     inventoryViewPreferences: getInventoryViewPreferences(),
     clearSelection: requestClearSelection,
-    responsivePanelController,
     lifecycleController: window.MCBEWorkflowState.createAppLifecycleController({
         win: window,
         appConfig,
@@ -1843,11 +1952,16 @@ window.MCBEWorkflowState.createInventoryEditorBootController({
     iconSourcesController,
     loadLocalIconIndex,
     loadItemDbStatus,
-    onInitialDataLoaded: () => firstRunSetupController.maybeOpenOnStart(),
+    onInitialDataLoaded: () => firstRunSetupController.render(),
     setInitialWorkflowView: setWorkflowView,
     updateGridVisuals,
 }).start();
 
+window.MCBEI18n?.setLocaleGuard?.(() => {
+    if (!hasUnsavedChanges()) return true;
+    showToast(t("Speichere oder verwirf deine offenen Änderungen vor dem Sprachwechsel."), "warning", 5000);
+    return false;
+});
 window.MCBEStartupGuard?.ready();
 
 // Publish the read-only desktop contract only after bootstrap succeeds. A

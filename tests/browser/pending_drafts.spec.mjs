@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import {
+  expandSlotDetails,
   openSpecialProperties,
   openSpecialFixture,
   NORMAL_BASE_URL,
   collectBrowserErrors,
   openDragFixture,
-  selectLayout,
 } from "./fixtures/app.mjs";
 
 test("special unaccepted drafts warn before closing the browser or desktop", async ({ page }) => {
@@ -62,6 +62,7 @@ test("item dialogs and menus suppress the browser save shortcut without changing
   const slot = page.locator('.inventory-slot[data-slot="0"]');
   await slot.click();
   for (const [opener, id] of [["#btnSpecialItem", "#specialItemDialog"], ["#btnInspectSlotNbt", "#slotInspectorPanel"], ["#btnBrowserDetail", "#itemBrowserOverlay"], [null, "#slotContextMenu"]]) {
+    if (opener === "#btnInspectSlotNbt") await expandSlotDetails(page);
     if (opener) await page.locator(opener).click();
     else { await slot.focus(); await page.keyboard.press("Shift+F10"); }
     const surface = page.locator(id);
@@ -121,9 +122,10 @@ test("invalid slot drafts warn before closing and preserve accepted changes", as
   await pending(false, true);
   expect(await page.evaluate(() => inventory[0].display_name)).toBe("Accepted");
   // An incomplete empty slot cannot erase a previously accepted item edit.
-  await page.locator("#detailCustomName").fill("Name before item selection");
+  await expect(page.locator("#detailCustomName")).toBeHidden();
+  await page.locator("#detailItemSearch").fill("incomplete item");
   await pending(true, true);
-  await page.locator("#detailCustomName").fill("");
+  await page.locator("#detailItemSearch").fill("");
   await pending(false, true);
   await page.locator("#btnUndo").click();
   expect(await page.evaluate(() => inventory[0].display_name || "")).toBe("");
@@ -170,7 +172,6 @@ test("unaccepted player stats and dimension conversions warn before closing", as
     player: players.find(player => player.player_key === player_key),
     stats: { ...originalStats, health: player_key === "stats-other" ? 10 : 20 },
   }), players);
-  await selectLayout(page, "studio");
   await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   const pending = async (expected, committed = false) => {
     expect(await page.evaluate(() => {
@@ -233,7 +234,7 @@ test("unaccepted player stats and dimension conversions warn before closing", as
   expect(await page.evaluate(() => currentPlayerKey)).toBe("drag-player");
   await page.locator('.player-row[data-player-key="stats-other"]').click();
   await expect(page.locator("#confirmOverlay")).toBeVisible();
-  await page.locator("#confirmOk").click();
+  await page.locator("#confirmDiscard").click();
   await expect(page.locator("#confirmOverlay")).toBeHidden();
   await expect(page.locator("#statHealth")).toHaveValue("10.0"); await pending(false);
   expect(await page.evaluate(() => currentPlayerKey)).toBe("stats-other");
@@ -272,9 +273,7 @@ for (const [locale, width, height] of [["de", 1440, 1000], ["en", 1024, 768], ["
       const choose = dialog.getByRole("button", {name: /Item.Browser|Item browser/});
       const card = text => picker.locator(".browser-item").filter({has: page.locator(".browser-item-id", {hasText: text})});
       async function open(slot) {
-        if (!(await page.locator(`.inventory-slot[data-slot="${slot}"]`).isVisible())) await activate(page.locator('.btn-toggle[data-panel="left"]'));
         await activate(page.locator(`.inventory-slot[data-slot="${slot}"]`));
-        if (!(await page.locator("#btnSpecialItem").isVisible())) await activate(page.locator('.btn-toggle[data-panel="right"]'));
         await activate(page.locator("#btnSpecialItem"));
       }
       const before = await page.evaluate(() => JSON.stringify(inventory));
@@ -319,9 +318,7 @@ for (const [locale, width, height] of [["de", 1440, 1000], ["en", 1024, 768], ["
       if (process.env.MCBE_QA_SPECIAL_DIR) await page.screenshot({path: `${process.env.MCBE_QA_SPECIAL_DIR}/shared-form-${locale}-${width}.png`, animations: "disabled"});
       await activate(dialog.locator('footer [data-special="cancel"]')); await activate(dialog.locator('footer [data-special="cancel"]'));
       expect(await page.evaluate(() => inventory[1].special_edit)).toBeUndefined();
-      if (!(await page.locator('.inventory-slot[data-slot="2"]').isVisible())) await activate(page.locator('.btn-toggle[data-panel="left"]'));
       await activate(page.locator('.inventory-slot[data-slot="2"]'));
-      if (!(await page.locator("#detailCount").isVisible())) await activate(page.locator('.btn-toggle[data-panel="right"]'));
       await expect(page.locator("#detailCount")).toHaveAttribute("max", "1");
       await expect(page.locator("#detailCount")).toHaveAttribute("readonly");
       expect(errors).toEqual([]);
@@ -350,15 +347,13 @@ for (const [locale, width] of [["de", 1440], ["en", 390]]) {
           {kind: "tropical_fish", variant: 1, mark_variant: 5, color: 14, color2: 15}],
       ]) {
         const gridSlot = page.locator(`.inventory-slot[data-slot="${slot}"]`);
-        if (!(await gridSlot.isVisible())) await activate(page.locator('.btn-toggle[data-panel="left"]'));
         await activate(gridSlot);
-        if (!(await page.locator("#detailItemSearch").isVisible())) await activate(page.locator('.btn-toggle[data-panel="right"]'));
         for (const [id, value] of controls) await page.locator(`#${id}`).selectOption(value);
         // A temporary search query does not replace the item represented by the form.
         await page.locator("#detailItemSearch").fill(ids[slot].slice(10));
         await activate(page.locator("#detailItemAutocomplete .autocomplete-item").filter({has: page.locator(".item-id", {hasText: ids[slot]})}));
         expect(await page.evaluate(slot => inventory[slot].entity_variant_edit, slot)).toEqual(edit);
-        await page.locator("#detailSlotNum").click();
+        await page.locator("#slotQuickTitle").click();
         expect(await page.evaluate(slot => inventory[slot].entity_variant_edit, slot)).toEqual(edit);
         for (const [id, value] of controls) await expect(page.locator(`#${id}`)).toHaveValue(value);
         // The catalogue also preserves a subsequent direct change.
@@ -389,7 +384,6 @@ for (const [locale, width] of [["de", 1440], ["en", 390]]) {
           : original});
         const errors = collectBrowserErrors(page);
         await activate(page.locator('.inventory-slot[data-slot="0"]'));
-        if (!(await page.locator("#detailItemSearch").isVisible())) await activate(page.locator('.btn-toggle[data-panel="right"]'));
         const dialog = page.locator("#specialItemDialog");
         if (contained) {
           await activate(page.locator("#btnSpecialItem"));
@@ -400,6 +394,7 @@ for (const [locale, width] of [["de", 1440], ["en", 390]]) {
         const name = contained ? dialog.locator(".special-item-name") : page.locator("#detailItemSearch");
         const custom = contained ? dialog.getByLabel(locale === "de" ? "Anzeigename" : "Custom name", {exact: true}) : page.locator("#detailCustomName");
         const damage = contained ? dialog.getByLabel(locale === "de" ? "Abnutzung" : "Wear", {exact: true}) : page.locator("#detailDamage");
+        if (!contained) await expandSlotDetails(page);
         const lore = contained ? dialog.locator("textarea") : page.locator("#detailLore");
         await custom.fill("Pending name");
         await name.fill("");
@@ -452,9 +447,7 @@ for (const [locale, width] of [["de", 1440], ["en", 390]]) {
       const errors = collectBrowserErrors(page);
       async function selectSlot(slot) {
         const gridSlot = page.locator(`.inventory-slot[data-slot="${slot}"]`);
-        if (!(await gridSlot.isVisible())) await activate(page.locator('.btn-toggle[data-panel="left"]'));
         await activate(gridSlot);
-        if (!(await page.locator("#detailItemSearch").isVisible())) await activate(page.locator('.btn-toggle[data-panel="right"]'));
       }
       await selectSlot(0);
       await page.locator("#detailItemSearch").fill("diam");
@@ -507,7 +500,7 @@ for (const [locale, width, height] of [["de", 1440, 800], ["en", 390, 844]]) {
       ] } },
     } });
     await page.locator('.inventory-slot[data-slot="0"]').click();
-    if (!(await page.locator("#btnSpecialItem").isVisible())) await page.locator('.btn-toggle[data-panel="right"]').click();
+
     // A tall underlying workspace makes scroll chaining observable at both sizes.
     await page.evaluate(() => { document.body.style.minHeight = "2400px"; window.scrollTo(0, 0); });
     const before = await page.evaluate(() => JSON.stringify(inventory));
@@ -524,6 +517,7 @@ for (const [locale, width, height] of [["de", 1440, 800], ["en", 390, 844]]) {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(page.locator("#btnSpecialItem")).toBeFocused();
+    await expandSlotDetails(page);
     await page.locator("#btnInspectSlotNbt").click();
     await expect(page.locator("#slotInspectorPanel")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -545,23 +539,25 @@ for (const [locale, width, height] of [["de", 1440, 800], ["en", 390, 844]]) {
     let loads = 0;
     page.on("request", request => { if (request.url().endsWith("/api/player/load")) loads++; });
     await page.locator('.inventory-slot[data-slot="0"]').click();
-    if (!(await page.locator("#detailCount").isVisible())) await page.locator('.btn-toggle[data-panel="right"]').click();
+
     await page.locator("#detailCount").fill("");
     expect(await page.evaluate(() => isDirty)).toBe(false);
-    await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+    await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
     const player = page.locator('.player-row[data-player-key="drag-player"]');
     await player.focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#confirmOverlay")).toBeVisible();
     await expect(page.locator("#confirmOverlay")).toContainText(locale === "en" ? "unsaved changes" : "ungespeicherte Änderungen");
+    await expect(page.locator("#confirmOk")).toHaveText(locale === "en" ? "Discard and reload" : "Verwerfen und neu laden");
+    await expect(page.locator("#confirmDiscard")).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(page.locator("#confirmOverlay")).toBeHidden();
     expect(loads).toBe(0);
     await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
-    if (!(await page.locator("#detailCount").isVisible())) await page.locator('.btn-toggle[data-panel="right"]').click();
+
     await expect(page.locator("#detailCount")).toHaveValue("");
     expect(await page.evaluate(() => inventory[0].count)).toBe(1);
-    await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+    await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
     await player.click();
     await page.locator("#confirmOk").click();
     await expect.poll(() => loads).toBe(1);

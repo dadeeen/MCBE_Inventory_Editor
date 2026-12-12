@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import {
+  expandAbilities,
   collectBrowserErrors,
   openDragFixture,
   captureBrowserEvidence,
-  selectLayout,
 } from "./fixtures/app.mjs";
 
 for (const draft of ["stats", "slot", "ability", "effect"]) {
@@ -27,15 +27,15 @@ for (const draft of ["stats", "slot", "ability", "effect"]) {
     });
     let field;
     if (draft === "stats") {
-      await selectLayout(page, "studio");
       await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
       field = page.locator("#statHealth");
     } else if (draft === "slot") {
       await page.locator('[data-slot="0"]').click();
       field = page.locator("#detailCount");
     } else {
-      await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+      await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
       await page.locator('[data-tab-dash="dashEffects"]').click();
+      await expandAbilities(page);
       field = page.locator(draft === "ability" ? "#abFlySpeed" : ".eff-duration");
     }
     const original = await field.inputValue();
@@ -155,30 +155,27 @@ test("keyboard focus returns to its element after loading and saving", async ({ 
   });
   const appArea = page.locator(".app-container");
 
-  // Loading a player locks the app and renders the list anew; the new row
-  // of the same player gets the focus.
+  // The chosen player's row is replaced during loading. Focus follows the
+  // new inventory view, rather than a row in the hidden player list.
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
   const row = page.locator('.player-row[data-player-key="drag-player"]');
   await row.focus();
   const oldRow = await row.elementHandle();
   await page.keyboard.press("Enter");
   await expect.poll(() => loads).toBe(2);
   await expect(appArea).not.toHaveAttribute("inert", "");
-  await expect(row).toBeFocused();
+  await expect(page.locator("#playerInventorySummary")).toBeFocused();
   expect(await oldRow.evaluate(element => element.isConnected)).toBe(false);
 
-  // Saving with the keyboard from a slot passes through the review dialog;
-  // afterwards the slot has the focus again.
+  // Both entry points use the same review page and return to the slot.
   await page.locator('[data-slot="0"]').dragTo(page.locator('[data-slot="1"]'));
   expect(await page.evaluate(() => isDirty)).toBe(true);
   const slot = page.locator('[data-slot="1"]');
   await slot.focus();
   await page.keyboard.press("Control+s");
-  await expect(page.locator("#btnSaveReviewConfirm")).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(page.locator("#btnSaveReviewClose")).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expect(page.locator("#btnSaveReviewConfirm")).toBeFocused();
-  await expect(page.getByRole("dialog", { name: "Änderungsübersicht", exact: true })).toBeVisible();
+  await expect(page.locator('[data-view-landing="save"]')).toBeFocused();
+  await expect(page.locator("#saveWorkflowPanel")).toBeVisible();
+  await expect(page.locator("#saveReviewOverlay")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(page.locator("#saveReviewOverlay")).toBeHidden();
   await expect(slot).toBeFocused();
@@ -195,8 +192,8 @@ test("keyboard focus returns to its element after loading and saving", async ({ 
   await page.keyboard.press("Escape");
   await expect(slot).toBeFocused();
   await page.keyboard.press("Control+s");
-  await expect(page.locator("#btnSaveReviewConfirm")).toBeFocused();
-  await page.keyboard.press("Enter");
+  await expect(page.locator('[data-view-landing="save"]')).toBeFocused();
+  await page.locator("#btnSaveWorkflowRun").press("Enter");
   await expect.poll(() => saves).toBe(1);
   await expect(page.locator("#saveReviewOverlay")).toBeHidden();
   await expect(slot).toBeFocused();
@@ -204,7 +201,7 @@ test("keyboard focus returns to its element after loading and saving", async ({ 
 
   // Loading the world from the world view switches to the inventory, where
   // the load button is hidden; the focus lands at the start of that view.
-  await page.locator('.app-section-nav button[data-workflow-view="world"]').click();
+  await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
   await page.locator("#btnLoad").focus();
   await page.keyboard.press("Enter");
   await expect.poll(() => loads).toBe(3);
@@ -214,7 +211,7 @@ test("keyboard focus returns to its element after loading and saving", async ({ 
   // A narrow layout also opens the inventory after loading a world and
   // restores focus to the visible inventory landing point.
   await page.setViewportSize({ width: 1000, height: 800 });
-  await page.locator('.app-section-nav button[data-workflow-view="world"]').click();
+  await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
   await page.locator("#btnLoad").focus();
   await page.keyboard.press("Enter");
   await expect.poll(() => loads).toBe(4);
@@ -238,16 +235,16 @@ test("dialogs return the keyboard focus to the element that opened them", async 
 
   // Cancelling the question about discarding changes returns to its button.
   await page.locator('[data-slot="0"]').dragTo(page.locator('[data-slot="1"]'));
-  await page.locator('.app-section-nav button[data-workflow-view="save"]').click();
+  await page.locator('#layoutSaveAction').click();
   const discard = page.locator("#btnReviewDiscardChanges");
   await discard.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("#confirmOverlay")).toBeVisible();
-  await expect(page.locator("#confirmOk")).toBeFocused();
-  await page.keyboard.press("Tab");
   await expect(page.locator("#confirmCancel")).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
   await expect(page.locator("#confirmOk")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.locator("#confirmCancel")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator("#confirmOverlay")).toBeHidden();
   await expect(discard).toBeFocused();

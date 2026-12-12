@@ -24,15 +24,11 @@ def prepare_page(page):
     page.evaluate("""() => {
         document.documentElement.dataset.layout = 'studio';
         document.documentElement.dataset.theme = 'dark';
-        document.getElementById('layoutSelect').value = 'studio';
         document.body.classList.add('app-world-loaded', 'app-player-loaded');
         document.body.dataset.workflowView = 'inventory';
         document.getElementById('inventoryContainer').style.display = 'flex';
         document.getElementById('selectedWorldBar').style.display = 'flex';
         document.getElementById('playerInventorySummary').style.display = 'flex';
-        document.getElementById('layoutViewTitle').textContent = 'Inventar bearbeiten';
-        document.getElementById('layoutViewDescription').textContent =
-            'Bearbeite Items, Ausrüstung und Enderchest des gewählten Spielers.';
         document.getElementById('layoutCurrentWorld').textContent = 'Testwelt';
         document.getElementById('layoutCurrentPlayer').textContent = 'Lokaler Spieler';
         document.querySelector('[data-workflow-view="inventory"].app-section-nav button');
@@ -112,16 +108,16 @@ def main():
                         assert abs(observed[name]["width"] - baseline[name]["width"]) <= 0.5, (width, state, name, observed, baseline)
                         assert abs(observed[name]["x"] - baseline[name]["x"]) <= 0.5, (width, state, name, observed, baseline)
                 checks += 1
-            # Visible header, heading and editor share one right edge. The world
+            # Visible header and editor share one right edge. The world
             # context lives in the rail; its former card no longer occupies space.
             alignment = page.evaluate("""() => {
                 const right = selector => document.querySelector(selector).getBoundingClientRect().right;
-                return [right('.app-header'), right('.layout-intro'), right('.workspace')];
+                return [right('.app-header'), right('.workspace')];
             }""")
             assert max(alignment) - min(alignment) <= 1, (width, alignment)
             assert page.locator("#selectedWorldBar").is_hidden(), width
             if width >= 1920:
-                assert 99 <= baseline["slot"]["width"] <= 105, (width, baseline)
+                assert 76 <= baseline["slot"]["width"] <= 105, (width, baseline)
                 # The wider navigation rail leaves less than 530px for the
                 # inspector. Bound the actual inventory track instead of
                 # coupling this check to an obsolete sidebar proportion.

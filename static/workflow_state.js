@@ -45,6 +45,7 @@
         if ((view === "inventory" || view === "player-edit") && !hasLoadedEditablePlayer(context)) return t("Lade zuerst einen bearbeitbaren Spieler.");
         if (view === "mounts" && !hasLoadedMountReferencePlayer(context)) return t("Lade zuerst einen Spieler.");
         if (view === "save" && context.hasPendingSlotDraft) return t("Eingaben offen");
+        if (view === "save" && context.hasPendingStatsDraft) return t("Spielerwerte übernehmen und prüfen");
         if (view === "save" && !context.isDirty) return t("Keine ungespeicherten Änderungen.");
         return viewTitle(view);
     }
@@ -80,66 +81,6 @@
     }
 
 
-    function createResponsivePanelController({
-        win = window,
-        doc = document,
-        breakpoint = 1024,
-        leftPanel = null,
-        rightPanel = null,
-        panelToggles = [],
-    } = {}) {
-        const toggles = Array.from(panelToggles || []);
-        let lastWorkflowView = null;
-
-        function isNarrowViewport() {
-            return win.innerWidth <= breakpoint;
-        }
-
-        function activatePanel(panel) {
-            toggles.forEach(btn => btn.classList.toggle("active", btn.dataset.panel === panel));
-            if (leftPanel) leftPanel.classList.toggle("visible", panel === "left");
-            if (rightPanel) rightPanel.classList.toggle("visible", panel === "right");
-        }
-
-        function activateForWorkflow(view) {
-            const remembered = view === "inventory" && lastWorkflowView === view
-                ? doc.querySelector(".btn-toggle.active")?.dataset.panel : null;
-            const panel = remembered || (["world", "inventory", "save"].includes(view) ? "left" : "right");
-            lastWorkflowView = view;
-            // Keep the remembered toggle aligned even on desktop, before a
-            // later resize makes the panel selection relevant.
-            toggles.forEach(btn => btn.classList.toggle("active", btn.dataset.panel === panel));
-            if (isNarrowViewport()) activatePanel(panel);
-        }
-
-        function sync() {
-            if (isNarrowViewport()) {
-                toggles.forEach(btn => { btn.style.display = ""; });
-                const activeToggle = doc.querySelector(".btn-toggle.active");
-                const view = doc.body?.dataset?.workflowView;
-                // A resize must not restore an old inventory toggle over the
-                // currently selected workflow (for example the player page).
-                const workflowPanel = ["world", "save"].includes(view) ? "left"
-                    : ["player", "player-edit", "mounts", "villagers", "tools"].includes(view) ? "right" : null;
-                activatePanel(workflowPanel || activeToggle?.dataset.panel || "left");
-            } else {
-                toggles.forEach(btn => { btn.style.display = "none"; });
-                if (leftPanel) leftPanel.classList.remove("visible");
-                if (rightPanel) rightPanel.classList.remove("visible");
-            }
-        }
-
-        function wire() {
-            toggles.forEach(btn => {
-                btn.addEventListener("click", () => activatePanel(btn.dataset.panel));
-            });
-            sync();
-            win.addEventListener("resize", sync);
-        }
-
-        return { activateForWorkflow, activatePanel, isNarrowViewport, sync, wire };
-    }
-
     function createWorkflowShellController({
         doc = document,
         body = document.body,
@@ -148,7 +89,6 @@
         setActiveView = () => {},
         getContext = () => ({}),
         getScrollTarget = () => doc.body,
-        responsivePanels = null,
         showToast = () => {},
         switchToPlayerDashboard = () => {},
         renderSaveWorkflowPanel = () => {},
@@ -171,7 +111,6 @@
             // bis der Nutzer sie braucht.
             const toolsDetails = doc.getElementById("toolsSettingsDetails");
             if (toolsDetails && activeView === "tools") toolsDetails.open = true;
-            responsivePanels?.activateForWorkflow?.(activeView);
             refreshNavigation();
         }
 
@@ -206,22 +145,26 @@
             applyShellState();
 
             if (!preserveEditor && (activeView === "player" || activeView === "player-edit")) switchToPlayerDashboard();
-            if (activeView === "save") renderSaveWorkflowPanel();
+            if (activeView === "save") {
+                renderSaveWorkflowPanel();
+                if (user) doc.querySelector?.('[data-view-landing="save"]')?.focus?.({ preventScroll: true });
+            }
             if (activeView === "tools") renderToolsDashboard();
             if (activeView === "mounts") renderMountsPanel();
             if (activeView === "villagers") renderVillagersPanel();
 
-            if (scroll) {
+            if (scroll || user) {
                 const target = getScrollTarget(activeView) || doc.body;
-                target?.scrollIntoView?.({ behavior: "instant", block: "start" });
+                // The rail and the mobile review button can be used from deep
+                // inside a long editor. Reveal a new view if its start is above us.
+                if (scroll || target?.getBoundingClientRect?.().top < 0) {
+                    target?.scrollIntoView?.({ behavior: "instant", block: "start" });
+                }
             }
         }
 
         function wireNav() {
             buttons.forEach(btn => {
-                // Main navigation behaves like tabs: switching the visible work
-                // area must not unexpectedly move the page. Callers that open a
-                // specific workflow action can still request scrolling explicitly.
                 btn.addEventListener("click", () => setWorkflowView(btn.dataset.workflowView, { scroll: false, user: true }));
             });
         }
@@ -233,7 +176,6 @@
 
 
     function createInventoryEditorWorkflowShell({
-        win = window,
         doc = document,
         body = document.body,
         navButtons = [],
@@ -249,13 +191,6 @@
         onVillagersView = () => {},
         guardSaveView = () => false,
     } = {}) {
-        const responsivePanelController = createResponsivePanelController({
-            win,
-            doc,
-            leftPanel: doc.querySelector(".left-panel"),
-            rightPanel: doc.querySelector(".right-panel"),
-            panelToggles: doc.querySelectorAll(".btn-toggle"),
-        });
         const workflowShellController = createWorkflowShellController({
             doc,
             body,
@@ -263,7 +198,6 @@
             getActiveView,
             setActiveView,
             getContext,
-            responsivePanels: responsivePanelController,
             showToast,
             getScrollTarget: view => view === "world" ? (targets.world || doc.body)
                 : view === "player" ? targets.player
@@ -281,7 +215,6 @@
         });
         workflowShellController.wireNav();
         return {
-            responsivePanelController,
             workflowShellController,
             setWorkflowView: (view, options = {}) => workflowShellController.setWorkflowView(view, options),
             updateAppMode: () => workflowShellController.updateAppMode(),
@@ -291,7 +224,6 @@
 
 
     function createConfiguredInventoryEditorWorkflowShell({
-        win = window,
         doc = document,
         state = {},
         actions = {},
@@ -299,7 +231,6 @@
     } = {}) {
         const inventoryContainer = doc.getElementById("inventoryContainer");
         return createInventoryEditorWorkflowShell({
-            win,
             doc,
             body: doc.body,
             navButtons: Array.from(doc.querySelectorAll('[data-workflow-view]')),
@@ -312,6 +243,7 @@
                 inventoryVisible: Boolean(inventoryContainer && inventoryContainer.style.display !== "none"),
                 isDirty: Boolean(state.getIsDirty?.()),
                 hasPendingSlotDraft: Boolean(state.getHasPendingSlotDraft?.()),
+                hasPendingStatsDraft: Boolean(state.getHasPendingStatsDraft?.()),
                 worldPath: state.getWorldPath?.() || "",
             }),
             targets: {
@@ -345,7 +277,12 @@
         function switchTo(tabId) {
             const target = String(tabId || "");
             doc.querySelectorAll(buttonSelector).forEach(btn => {
-                btn.classList.toggle(activeClass, btn.getAttribute(buttonAttribute) === target);
+                const selected = btn.getAttribute(buttonAttribute) === target;
+                btn.classList.toggle(activeClass, selected);
+                if (btn.getAttribute("role") === "tab") {
+                    btn.setAttribute("aria-selected", String(selected));
+                    btn.tabIndex = selected ? 0 : -1;
+                }
             });
             doc.querySelectorAll(contentSelector).forEach(content => {
                 content.classList.toggle(activeClass, content.id === target);
@@ -358,6 +295,18 @@
                 btn.addEventListener("click", event => {
                     const targetTab = event.currentTarget.getAttribute(buttonAttribute);
                     if (targetTab) switchTo(targetTab);
+                });
+                if (btn.getAttribute?.("role") !== "tab") return;
+                btn.addEventListener("keydown", event => {
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                    const tabs = [...btn.parentElement.querySelectorAll('[role="tab"]:not(:disabled):not([hidden])')];
+                    const step = event.key === "ArrowRight" ? 1 : -1;
+                    const index = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+                        : (tabs.indexOf(btn) + step + tabs.length) % tabs.length;
+                    event.preventDefault();
+                    switchTo(tabs[index].getAttribute(buttonAttribute));
+                    tabs[index].focus();
                 });
             });
         }
@@ -378,6 +327,7 @@
         undo = () => {},
         redo = () => {},
         saveButton = null,
+        onDisabledSave = () => {},
         getActiveWorkflowView = () => "world",
         inventoryContainer = null,
         gridSearch = null,
@@ -394,6 +344,10 @@
                 if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();
                 return;
             }
+            // Header popovers have their own Escape handler. It may run
+            // before or after this listener, depending on initialization.
+            if (event.key === "Escape" && (event.defaultPrevented || event.repeat ||
+                doc.querySelector?.("#focusSettingsPanel:not([hidden]), #focusServerStatusPanel:not([hidden])"))) return;
             if (handleWorkspaceShortcut(event)) return;
             const isEditableTarget = isEditableTextTarget(event.target);
             const key = event.key.toLowerCase();
@@ -410,7 +364,10 @@
             if (inventoryClipboardController?.handleKeydown?.(event)) return;
             if ((event.ctrlKey || event.metaKey) && event.key === "s") {
                 event.preventDefault();
-                saveButton?.click();
+                // A form can have a draft before any changes can be saved.
+                if (event.repeat || getActiveWorkflowView() === "save") return;
+                if (saveButton?.disabled) onDisabledSave();
+                else saveButton?.click();
                 return;
             }
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && !isEditableTarget) {
@@ -450,7 +407,8 @@
             isEditableTextTarget: helpers.isEditableTextTarget,
             undo: actions.undo,
             redo: actions.redo,
-            saveButton: doc.getElementById("btnSave"),
+            saveButton: doc.getElementById("layoutSaveAction"),
+            onDisabledSave: actions.onDisabledSave,
             getActiveWorkflowView: state.getActiveWorkflowView,
             inventoryContainer: doc.getElementById("inventoryContainer"),
             gridSearch: doc.getElementById("gridSearch"),
@@ -477,12 +435,15 @@
         loadRuntimeDiagnostics = () => {},
         loadBackupsList = () => {},
     } = {}) {
+        let lastTool = "dashDiagnostics";
         const controller = createTabController({
             doc,
             buttonSelector: ".tab-btn-dash",
             contentSelector: ".tab-content-dash",
             buttonAttribute: "data-tab-dash",
             onSwitch(tabId) {
+                const active = toolsDetails?.querySelector?.(".tab-btn-dash.active");
+                if (active?.getAttribute("data-tab-dash") === tabId) lastTool = tabId;
                 if (tabId === "dashAudit") loadAuditEvents();
                 if (tabId === "dashDiagnostics") loadRuntimeDiagnostics();
                 if (tabId === "dashBackups") loadBackupsList();
@@ -499,7 +460,7 @@
                 doc.querySelector('.tab-btn-dash[data-tab-dash="dashStats"]')?.click();
             }
         });
-        return controller;
+        return { ...controller, restoreTool: () => controller.switchTo(lastTool) };
     }
 
 
@@ -617,7 +578,6 @@
         inventoryViewPreferences = null,
         closeDetailButton = null,
         clearSelection = () => {},
-        responsivePanelController = null,
         lifecycleController = null,
         workspaceController = null,
         workspaceActions = {},
@@ -633,7 +593,6 @@
             const detailClose = closeDetailButton || doc.getElementById("btnCloseDetail");
             inventoryViewPreferences?.wireControls?.({ onSlotNumbersChanged: updateGridVisuals });
             detailClose?.addEventListener?.("click", clearSelection);
-            responsivePanelController?.wire?.();
         }
 
         function wireWorkspace() {
@@ -693,7 +652,6 @@
         fallbackView,
         viewTitle,
         disabledReason,
-        createResponsivePanelController,
         createWorkflowShellController,
         createInventoryEditorWorkflowShell,
         createConfiguredInventoryEditorWorkflowShell,

@@ -169,10 +169,22 @@
     const t = window.t || ((text, params) => String(text).replace(/\{(\w+)\}/g, (m, k) => (params && k in params ? String(params[k]) : m)));
 
 
+    function clearStatsError(elements) {
+        const notice = elements?.error;
+        if (!notice || notice.hidden) return;
+        const input = notice.previousElementSibling;
+        input?.removeAttribute("aria-invalid");
+        input?.removeAttribute("aria-errormessage");
+        notice.hidden = true;
+        notice.textContent = "";
+    }
+
     function createStatsFormController({
         elements = {},
         getPlayerStats = () => ({}),
+        getProtectedNbt = () => ({}),
         getContextKey = () => "",
+        onDraftChanged = () => {},
         touchedFields = new Set(),
         abilityView = window.MCBEAbilityView,
         abilityState = window.MCBEAbilityState,
@@ -202,6 +214,7 @@
                 abilityView.readStatsFormValues(formElements()), getPlayerStats?.()?.pos,
             );
             return JSON.stringify(statsFields.map(([input, field, axis]) => {
+                if (input?.validity?.badInput) return { invalid: true };
                 const raw = String(input?.value ?? "");
                 const value = Number(raw);
                 if (!raw.trim() || !Number.isFinite(value)) return raw;
@@ -213,7 +226,9 @@
         }
 
         function captureFormBaseline() {
+            clearStatsError(elements);
             formBaseline = { contextKey: getContextKey(), values: formSnapshot() };
+            onDraftChanged(false);
         }
 
         function hasPendingChanges() {
@@ -244,7 +259,7 @@
         }
 
         function render() {
-            const model = abilityView.statsFormModel(getPlayerStats?.() || {});
+            const model = abilityView.statsFormModel(getPlayerStats?.() || {}, getProtectedNbt());
             abilityView.applyStatsFormModel(formElements(), model);
             conversionApplied = false;
             conversionOriginalPosition = null;
@@ -292,24 +307,17 @@
 
         function wireTouchedTracking() {
             statsFields.forEach(([input, field]) => {
-                input?.addEventListener("input", () => {
+                const trackInput = () => {
+                    if (elements.error?.previousElementSibling === input) clearStatsError(elements);
                     logic.clampInputToDeclaredRange(input);
-                    markTouched(field);
-                    if (field === "dimension_id") {
-                        refreshLocationConversion();
-                    } else if (field === "pos") {
-                        refreshLocationConversion();
-                    }
-                });
-                input?.addEventListener("change", () => {
-                    logic.clampInputToDeclaredRange(input);
-                    markTouched(field);
-                    if (field === "dimension_id") {
-                        refreshLocationConversion();
-                    } else if (field === "pos") {
-                        refreshLocationConversion();
-                    }
-                });
+                    if (getPlayerStats()?.[field] === null && input.value === "" && !input.validity?.badInput) {
+                        touchedFields.delete(field);
+                    } else markTouched(field);
+                    if (field === "dimension_id" || field === "pos") refreshLocationConversion();
+                    onDraftChanged(hasPendingChanges());
+                };
+                input?.addEventListener("input", trackInput);
+                input?.addEventListener("change", trackInput);
             });
             elements.convertLocation?.addEventListener("click", () => {
                 if (elements.convertLocation.disabled) return;
@@ -321,6 +329,7 @@
                     conversionOriginalPosition = null;
                     markTouched("pos");
                     refreshLocationConversion();
+                    onDraftChanged(hasPendingChanges());
                     return;
                 }
                 const values = abilityView.readStatsFormValues(formElements());
@@ -340,6 +349,7 @@
                 markTouched("pos");
                 markTouched("dimension_id");
                 refreshLocationConversion();
+                onDraftChanged(hasPendingChanges());
             });
         }
 
@@ -360,16 +370,21 @@
     function createConfiguredStatsFormController({
         doc = document,
         getPlayerStats = () => ({}),
+        getProtectedNbt = () => ({}),
         getContextKey = () => "",
+        onDraftChanged,
     } = {}) {
         return createStatsFormController({
+            onDraftChanged,
             elements: {
                 dimensionId: doc.getElementById("statDimensionId"),
                 posX: doc.getElementById("statPosX"),
                 posY: doc.getElementById("statPosY"),
                 posZ: doc.getElementById("statPosZ"),
                 health: doc.getElementById("statHealth"),
+                error: doc.getElementById("statsFormError"),
                 gamemode: doc.getElementById("statGamemode"),
+                gamemodeSummary: doc.getElementById("playerModeLabel"),
                 xpLevel: doc.getElementById("statXpLevel"),
                 xpProgress: doc.getElementById("statXpProgress"),
                 foodLevel: doc.getElementById("statFoodLevel"),
@@ -378,6 +393,7 @@
                 convertLocationNote: doc.getElementById("locationConversionNote"),
             },
             getPlayerStats,
+            getProtectedNbt,
             getContextKey,
         });
     }
@@ -430,6 +446,15 @@
                 || input.validity?.badInput === true || input.validity?.rangeUnderflow === true
                 || input.validity?.rangeOverflow === true || (!ignoreStepMismatch && input.validity?.stepMismatch === true);
             input.setAttribute?.("aria-invalid", String(invalid));
+            if (invalid && input.insertAdjacentElement && !input.nextElementSibling?.classList.contains("number-error")) {
+                const note = doc.createElement("small");
+                note.className = "number-error";
+                note.setAttribute("role", "alert");
+                note.textContent = t(!ignoreStepMismatch && input.validity?.stepMismatch
+                    ? "Bitte eine ganze Zahl eingeben." : "Bitte eine gültige Zahl eingeben.");
+                input.insertAdjacentElement("afterend", note);
+            }
+            if (!invalid && input.nextElementSibling?.classList.contains("number-error")) input.nextElementSibling.remove();
             return invalid;
         }
 
@@ -450,8 +475,19 @@
             return hasPlayer() && (invalidAbilityInputs() || invalidEffectInputs());
         }
 
-        function guardPendingChanges() {
+        function guardPendingChanges(revealInvalid) {
             if (!hasPendingChanges()) return false;
+            if (revealInvalid) {
+                revealInvalid();
+                const input = doc.querySelector('#dashEffects input[aria-invalid="true"]:enabled');
+                if (input) {
+                    const details = input.closest("details");
+                    if (details) details.open = true;
+                    input.focus();
+                    input.scrollIntoView({ block: "center" });
+                    return true;
+                }
+            }
             showToast?.(t("Bitte korrigiere zuerst die offenen Effekt- oder Fähigkeitswerte."), "warning", 4500);
             return true;
         }
@@ -772,58 +808,77 @@
             return true;
         }
 
-        function wireStatsApply() {
-            doc.getElementById("btnApplyStats")?.addEventListener("click", () => {
-                if (isEditingBlocked()) return;
-                const elements = statsFormElements?.();
-                const touched = new Set(getTouchedStatsFields?.() || []);
-                // Apply is a button, not native form submission. An unfinished
-                // number exposes an empty value; it must not reset a stored
-                // statistic to the conversion helper's fallback default.
-                const invalid = [["health", "health"], ["xpLevel", "xp_level"], ["xpProgress", "xp_progress"],
-                    ["foodLevel", "food_level"], ["foodSaturation", "food_saturation"]]
-                    .filter(([, field]) => touched.has(field) && !abilityState.isFieldProtected(protectedStatFields(), field))
-                    .map(([key]) => elements?.[key])
-                    .find(input => input && (input.validity?.badInput || !String(input.value ?? "").trim() || !Number.isFinite(Number(input.value))));
-                if (invalid) {
-                    const message = t("Bitte eine gültige Zahl eingeben.");
-                    logStatus?.(message, "error"); showToast?.(message, "error", 4500);
-                    invalid.focus?.();
-                    return;
+        function applyStats(revealInvalid) {
+            if (isEditingBlocked()) return false;
+            const elements = statsFormElements?.();
+            clearStatsError(elements);
+            function rejectInput(input, message) {
+                revealInvalid?.();
+                const notice = elements?.error;
+                if (notice && input) {
+                    input.insertAdjacentElement("afterend", notice);
+                    input.setAttribute("aria-invalid", "true");
+                    input.setAttribute("aria-errormessage", notice.id);
+                    notice.hidden = false;
+                    notice.textContent = message;
+                } else {
+                    logStatus?.(message, "error");
                 }
-                const result = abilityState.applyStatsUpdate({
-                    stats: getPlayerStats?.() || {},
-                    values: abilityView.readStatsFormValues(elements),
-                    touchedFields: touched,
-                    protectedNbt: protectedNbt(),
-                });
-
-                if (result.error) {
-                    logStatus?.(result.error, "error");
-                    showToast?.(result.error, "error", 4500);
-                    return;
-                }
-                if (!result.changed) {
-                    onStatsApplied();
-                    logStatus?.(t("Keine Statistikänderung erkannt."), "warning");
-                    return;
-                }
-
-                const actionMessage = t("Spieler-Statistiken und Standort aktualisiert");
-                pushUndo?.(actionMessage);
-                setPlayerStats?.(result.nextStats);
-                getTouchedStatsFields?.()?.clear?.();
-                onStatsApplied();
-
-                setDirty?.(true);
-                recordAction?.(actionMessage, "edit");
-                logStatus?.(t("Spieler-Statistiken aktualisiert (Speichern zum Bestätigen)"), "info");
-
-                doc.querySelectorAll("#dashStats input, #dashStats select").forEach(el => {
-                    el.classList.add("stat-changed");
-                    setTimeout(() => el.classList.remove("stat-changed"), 2000);
-                });
+                input?.focus?.();
+                return false;
+            }
+            const touched = new Set(getTouchedStatsFields?.() || []);
+            // Apply is a button, not native form submission. An unfinished
+            // number exposes an empty value; it must not reset a stored
+            // statistic to the conversion helper's fallback default.
+            const invalid = [["health", "health"], ["xpLevel", "xp_level"], ["xpProgress", "xp_progress"],
+                ["foodLevel", "food_level"], ["foodSaturation", "food_saturation"]]
+                .filter(([, field]) => touched.has(field) && !abilityState.isFieldProtected(protectedStatFields(), field))
+                .map(([key]) => elements?.[key])
+                .find(input => input && (input.validity?.badInput || input.validity?.rangeOverflow
+                    || input.validity?.rangeUnderflow || !String(input.value ?? "").trim()
+                    || !Number.isFinite(Number(input.value))));
+            if (invalid) return rejectInput(invalid, t("Bitte eine gültige Zahl eingeben."));
+            // Arrow steps on the other fields do not limit Bedrock's precision.
+            const fractional = [elements?.xpLevel, elements?.foodLevel].find(input => input?.validity?.stepMismatch && !input.disabled);
+            if (fractional) return rejectInput(fractional, t("Bitte eine ganze Zahl eingeben."));
+            const result = abilityState.applyStatsUpdate({
+                stats: getPlayerStats?.() || {},
+                values: abilityView.readStatsFormValues(elements),
+                touchedFields: touched,
+                protectedNbt: protectedNbt(),
             });
+
+            if (result.error) {
+                const field = [elements.posX, elements.posY, elements.posZ].find(input =>
+                    input && (!input.value.trim() || input.validity?.badInput));
+                return rejectInput(field || elements.dimensionId, result.error);
+            }
+            if (!result.changed) {
+                onStatsApplied();
+                logStatus?.(t("Keine Statistikänderung erkannt."), "warning");
+                return true;
+            }
+
+            const actionMessage = t("Spieler-Statistiken und Standort aktualisiert");
+            pushUndo?.(actionMessage);
+            setPlayerStats?.(result.nextStats);
+            getTouchedStatsFields?.()?.clear?.();
+            onStatsApplied();
+
+            setDirty?.(true);
+            recordAction?.(actionMessage, "edit");
+            logStatus?.(t("Spieler-Statistiken aktualisiert (Speichern zum Bestätigen)"), "info");
+
+            doc.querySelectorAll("#dashStats input, #dashStats select").forEach(el => {
+                el.classList.add("stat-changed");
+                setTimeout(() => el.classList.remove("stat-changed"), 2000);
+            });
+            return true;
+        }
+
+        function wireStatsApply() {
+            doc.getElementById("btnApplyStats")?.addEventListener("click", () => applyStats());
         }
 
         function wireAddEffect() {
@@ -996,6 +1051,7 @@
         }
 
         return {
+            applyStats,
             collectAbilitiesFromUI,
             finishInputSession,
             guardPendingChanges,

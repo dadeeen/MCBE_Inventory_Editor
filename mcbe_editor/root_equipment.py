@@ -334,6 +334,10 @@ def root_equipment_protected_slots(player_tag, occupied_slots=()) -> set[int]:
             slot = _armor_slot_for_entry(index, item)
             if slot is not None and slot not in occupied:
                 protected.add(slot)
+    elif armor is not None:
+        # An unreadable root list cannot establish that the corresponding slots
+        # are empty. Explicit Inventory slots remain authoritative.
+        protected.update(ARMOR_SLOTS - occupied)
 
     offhand = player_tag.get("Offhand") if hasattr(player_tag, "get") else None
     if _is_list_tag(offhand):
@@ -343,6 +347,8 @@ def root_equipment_protected_slots(player_tag, occupied_slots=()) -> set[int]:
             slot = _offhand_slot_for_entry(index, item)
             if slot is not None and slot not in occupied:
                 protected.add(slot)
+    elif offhand is not None and OFFHAND_SLOT not in occupied:
+        protected.add(OFFHAND_SLOT)
 
     offhand_item = player_tag.get("OffHandItem") if hasattr(player_tag, "get") else None
     if offhand_item is not None and OFFHAND_SLOT not in occupied and _root_entry_may_contain_item(offhand_item):

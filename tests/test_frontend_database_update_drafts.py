@@ -42,7 +42,7 @@ function createHarness() {
         currentPlayerKey: {get: () => state.currentPlayerKey},
     });
 
-    const guardStart = appSource.indexOf("function hasUnsavedChanges() {");
+    const guardStart = appSource.indexOf("function hasOpenPlayerInputs() {");
     const guardEnd = appSource.indexOf("\nfunction guardPendingEditorChanges", guardStart);
     assert.ok(guardStart >= 0 && guardEnd > guardStart);
     vm.runInNewContext(appSource.slice(guardStart, guardEnd), context);

@@ -45,6 +45,88 @@
         return { inventory, skipped: skippedSlots.length, skippedSlots };
     }
 
+    function protectedContainerSlots(data, area) {
+        const known = data.hidden_unknown_slots?.[area + "_protected_known_slots"] || [];
+        const gear = area === "inventory" ? stripUntransferableRootEquipment(data.inventory).skippedSlots : [];
+        return [...known, ...(data.protectedSlots?.[area] || []), ...gear].map(String);
+    }
+
+    function slotSummary(slots) {
+        const gear = { 103: t("Helm"), 102: t("Brust"), 101: t("Beine"), 100: t("Füße"), "-106": t("Nebenhand") };
+        return [...slots].map(slot => gear[slot] || Number(slot) + 1).join(", ");
+    }
+
+    function copyableStat(field, value) {
+        if (value < 0) return false;
+        switch (field) {
+            case "health": return value <= 1024;
+            case "xp_level": return Number.isInteger(value) && value <= 24791;
+            case "xp_progress": return Math.fround(value) < 1;
+            case "food_level": return Number.isInteger(value) && value <= 20;
+            case "food_saturation": return value <= 20;
+            default: return false;
+        }
+    }
+
+    // One plan drives the comparison, confirmation and the actual draft mutation.
+    function playerCopyPlan(source, target, selected) {
+        const { comparisonFields, comparisonValue, containerReadable, readableStat } = playerViewModels;
+        const plan = { containers: {}, stats: null, changes: [], skipped: [], unavailable: [] };
+        for (const [area, label] of [["inventory", t("Inventar + Ausrüstung")], ["ender_chest", t("Enderchest")]]) {
+            if (!selected[area]) continue;
+            if (!containerReadable(source, area) || !containerReadable(target, area)) {
+                plan.skipped.push(label);
+                plan.unavailable.push(area);
+                continue;
+            }
+            const keep = new Set([...protectedContainerSlots(source, area), ...protectedContainerSlots(target, area)]);
+            if (keep.size) {
+                const slots = slotSummary(keep);
+                plan.skipped.push(keep.size === 1
+                    ? t("{area} (Platz {slot})", { area: label, slot: slots })
+                    : t("{area} (Plätze {slots})", { area: label, slots }));
+            }
+            const items = {};
+            for (const [slot, item] of Object.entries(source[area])) {
+                if (keep.has(slot)) continue;
+                // The review ignores provenance alone. Keep the original in that case.
+                if (window.MCBESaveLogic?.sameComparableItem(item, target[area][slot])) keep.add(slot);
+                else items[slot] = item;
+            }
+            const cleared = Object.keys(target[area]).filter(slot => !keep.has(slot) && !items[slot]);
+            const count = Object.keys(items).length;
+            if (!count && !cleared.length) continue;
+            plan.containers[area] = { items, keep };
+            plan.changes.push(t("{area} · {count} übernommen, {cleared} geleert", { area: label, count, cleared: cleared.length }));
+        }
+        if (!selected.stats) return plan;
+        const safe = field => readableStat(source, field) && readableStat(target, field);
+        const location = safe("pos") && safe("dimension_id");
+        let available = false;
+        if (!location) plan.skipped.push(t("Dimension und Position"));
+        for (const [field, label] of comparisonFields()) {
+            if (field === "pos" || field === "dimension_id") {
+                if (!location) continue;
+            } else if (!safe(field)) {
+                plan.skipped.push(label);
+                continue;
+            } else if (!copyableStat(field, source.stats[field])) {
+                plan.skipped.push(t("{field} (außerhalb des gültigen Bereichs)", { field: label }));
+                continue;
+            }
+            available = true;
+            const value = source.stats[field];
+            if (JSON.stringify(value) === JSON.stringify(target.stats[field])) continue;
+            plan.stats ??= { ...target.stats };
+            plan.stats[field] = Array.isArray(value) ? [...value] : value;
+            plan.changes.push(t("{field} · {from} → {to}", {
+                field: label, from: comparisonValue(target, field), to: comparisonValue(source, field),
+            }));
+        }
+        if (!available) plan.unavailable.push("stats");
+        return plan;
+    }
+
     function createPlayerToolsController(deps = {}) {
         const {
             elements = {},
@@ -54,6 +136,10 @@
             getInventory = () => ({}),
             getEnderChestInventory = () => ({}),
             getPlayerStats = () => ({}),
+            getProtectedNbt = () => ({}),
+            getHiddenUnknownSlots = () => ({}),
+            getProtectedKnownSlots = () => ({}),
+            guardPendingInputs = () => false,
             setInventory = () => {},
             setEnderChestState = () => {},
             setPlayerStats = () => {},
@@ -91,7 +177,9 @@
             api = null,
         } = deps;
         const {
-            comparePlayerSelect,
+            playerToolsContent,
+            playerToolsEmpty,
+            playerToolsTarget,
             copySourcePlayerSelect,
             copyInventoryArea,
             copyEnderArea,
@@ -203,23 +291,34 @@
             return playerApi;
         }
 
+        function setUnavailableAreas(unavailable = []) {
+            for (const [area, control] of [["inventory", copyInventoryArea], ["ender_chest", copyEnderArea], ["stats", copyStatsArea]]) {
+                if (!control) continue;
+                control.disabled = unavailable.includes(area);
+                if (control.disabled) control.checked = false;
+            }
+        }
+
+        function clearComparison() {
+            setUnavailableAreas();
+            if (snapshotRead?.kind === "compare") cancelPendingReads();
+            if (playerToolsPanel) playerToolsPanel.innerHTML = "";
+        }
+
         function renderOptions() {
-            const selects = [comparePlayerSelect, copySourcePlayerSelect].filter(Boolean);
-            selects.forEach(sel => {
+            clearComparison();
+            if (copySourcePlayerSelect) {
                 const model = playerToolOptionModels(getPlayers(), {
                     currentPlayerKey: getCurrentPlayerKey(),
-                    previousValue: sel.value,
+                    previousValue: copySourcePlayerSelect.value,
                 });
-                sel.innerHTML = playerToolOptionsHtml(model, {
-                    disableCurrent: sel === copySourcePlayerSelect,
-                });
-                if (model.disabled) {
-                    sel.disabled = true;
-                    return;
-                }
-                sel.disabled = false;
-                sel.value = model.selectedValue;
-            });
+                copySourcePlayerSelect.innerHTML = playerToolOptionsHtml(model, { disableCurrent: true });
+                copySourcePlayerSelect.value = model.selectedValue;
+                copySourcePlayerSelect.disabled = model.disabled;
+                if (playerToolsContent) playerToolsContent.hidden = model.disabled;
+                if (playerToolsEmpty) playerToolsEmpty.hidden = !model.disabled;
+                if (playerToolsTarget) playerToolsTarget.textContent = currentPlayerLabel();
+            }
             renderStateTransferOptions();
         }
 
@@ -313,17 +412,28 @@
             return snapshotSummaryForComparison(data, itemIsVisiblePresent, itemHasRepairableDamage);
         }
 
-        function renderComparison(otherData) {
-            if (!playerToolsPanel) return;
-            const current = snapshotSummary({
+        function targetSnapshot() {
+            return {
                 inventory: getInventory(),
                 ender_chest: getEnderChestInventory(),
                 stats: getPlayerStats(),
-            });
+                protected_nbt: getProtectedNbt(),
+                hidden_unknown_slots: getHiddenUnknownSlots(),
+                protectedSlots: getProtectedKnownSlots(),
+            };
+        }
+
+        function renderComparison(otherData) {
+            if (!playerToolsPanel) return;
+            const target = targetSnapshot();
+            const current = snapshotSummary(target);
+            const plan = playerCopyPlan(otherData, target, { inventory: true, ender_chest: true, stats: true });
+            setUnavailableAreas(plan.unavailable);
             const other = snapshotSummary(otherData);
             const otherLabel = otherData.player?.label || t("Vergleichsspieler");
             playerToolsPanel.innerHTML = window.MCBEPlayerCompareView.comparisonHtml({
                 currentLabel: currentPlayerLabel(),
+                skipped: plan.skipped,
                 current,
                 otherLabel,
                 other,
@@ -332,11 +442,13 @@
 
         async function compareSelectedPlayer() {
             cancelPendingReads();
+            if (guardPendingInputs()) return false;
+            setUnavailableAreas();
             const requestId = compareRequestId;
             const worldPath = getWorldPath();
             const currentKey = getCurrentPlayerKey();
             if (!currentKey) { showToast(t("Lade zuerst einen Spieler."), "warning"); return; }
-            const key = comparePlayerSelect?.value;
+            const key = copySourcePlayerSelect?.value;
             if (!key || key === currentKey) { showToast(t("Wähle einen anderen Spieler zum Vergleichen."), "warning"); return; }
             const read = { controller: new AbortController(), kind: "compare" };
             snapshotRead = read;
@@ -344,6 +456,10 @@
                 if (playerToolsPanel) playerToolsPanel.innerHTML = window.MCBEPlayerCompareView.comparisonLoadingHtml();
                 const data = await fetchSnapshot(key, worldPath, { signal: read.controller.signal });
                 if (read.controller.signal.aborted || requestId !== compareRequestId || !playerContextIsCurrent(worldPath, currentKey)) return false;
+                if (key !== copySourcePlayerSelect.value || guardPendingInputs()) {
+                    clearComparison();
+                    return false;
+                }
                 renderComparison(data);
                 recordAction(t("Vergleich mit {player} angezeigt", { player: data.player?.label || key }), "compare");
                 return true;
@@ -358,7 +474,7 @@
         }
 
         async function copyFromSelectedPlayer() {
-            if (guardEditingAction()) return false;
+            if (guardEditingAction() || guardPendingInputs()) return false;
             cancelPendingReads();
             const requestId = copyRequestId;
             const worldPath = getWorldPath();
@@ -378,13 +494,6 @@
                 targetLabel: currentPlayerLabel(),
             });
             if (!request.valid) { showToast(request.message, "warning"); return; }
-            const ok = await showConfirmDialog(request.confirmationText);
-            if (!ok) return;
-            if (guardEditingAction()) return false;
-            if (requestId !== copyRequestId || !playerContextIsCurrent(worldPath, targetPlayerKey)) {
-                showToast(t("Übernahme abgebrochen: Welt oder Zielspieler wurde inzwischen gewechselt."), "warning");
-                return false;
-            }
             const read = { controller: new AbortController(), kind: "copy" };
             snapshotRead = read;
             showLoading(t("Spielerdaten werden für die Übernahme geladen..."), { onCancel: cancelPendingReads });
@@ -395,65 +504,43 @@
                     showToast(t("Übernahme abgebrochen: Welt oder Zielspieler wurde inzwischen gewechselt."), "warning");
                     return false;
                 }
-                if (guardEditingAction()) return false;
+                if (key !== copySourcePlayerSelect.value || guardEditingAction() || guardPendingInputs()) return false;
+                snapshotRead = null;
+                hideLoading();
+                const target = targetSnapshot();
+                const plan = playerCopyPlan(data, target, { inventory: useInv, ender_chest: useEnder, stats: useStats });
+                const skipText = plan.skipped.length
+                    ? t("Bleibt unverändert · {fields}", { fields: plan.skipped.join(", ") }) : "";
+                if (!plan.changes.length) {
+                    renderComparison(data);
+                    showToast([t("Keine übertragbaren Änderungen."), skipText].filter(Boolean).join(" "), "warning");
+                    return false;
+                }
+                const message = [request.confirmationText, plan.changes.join("\n"), skipText].filter(Boolean).join("\n\n");
+                const before = JSON.stringify(target);
+                const ok = await showConfirmDialog(message, { heading: t("Was wird ersetzt?"), okLabel: t("Übernehmen") });
+                if (!ok || requestId !== copyRequestId || !playerContextIsCurrent(worldPath, targetPlayerKey)
+                    || key !== copySourcePlayerSelect.value || guardEditingAction() || guardPendingInputs()) return false;
+                if (before !== JSON.stringify(targetSnapshot()) || useInv !== copyInventoryArea?.checked
+                    || useEnder !== copyEnderArea?.checked || useStats !== copyStatsArea?.checked) {
+                    showToast(t("Die Auswahl oder der Entwurf hat sich geändert. Bitte erneut prüfen."), "warning");
+                    return false;
+                }
                 const actionMessage = t("Daten von {player} übernommen", { player: data.player?.label || key });
                 pushUndo(actionMessage);
-                if (useInv) {
-                    const copied = stripUntransferableRootEquipment(JSON.parse(JSON.stringify(data.inventory || {})));
-                    annotateItemOrigins(copied.inventory, key, "inventory");
-                    // A skipped source slot is not an intentional empty slot.
-                    // Keep the target entry and its own NBT provenance; only
-                    // ordinary source omissions mean clearing the destination.
-                    const targetInventory = getInventory();
-                    copied.skippedSlots.forEach(slot => {
-                        if (targetInventory[slot]) copied.inventory[slot] = JSON.parse(JSON.stringify(targetInventory[slot]));
-                    });
-                    setInventory(copied.inventory);
-                    if (copied.skipped > 0) {
-                        showToast(
-                            t("{count} Ausrüstungs-Slot(s) des Quellspielers wurden nicht übernommen: read-only Root-Ausrüstung kann nur beim Quellspieler erhalten bleiben.", { count: copied.skipped })
-                                + " " + t("Vorhandene Zielausrüstung in den übersprungenen Slots bleibt erhalten."),
-                            "warning",
-                            5200,
-                        );
+                for (const [area, container] of Object.entries(plan.containers)) {
+                    const next = JSON.parse(JSON.stringify(container.items));
+                    annotateItemOrigins(next, key, area);
+                    // Restore skipped items only after annotation to retain their target NBT provenance.
+                    for (const slot of container.keep) {
+                        if (target[area][slot]) next[slot] = target[area][slot];
                     }
+                    if (area === "inventory") setInventory(next);
+                    else setEnderChestState({ inventory: next });
                 }
-                if (useEnder) {
-                    const nextEnderChest = JSON.parse(JSON.stringify(data.ender_chest || {}));
-                    annotateItemOrigins(nextEnderChest, key, "ender_chest");
-                    setEnderChestState({
-                        inventory: nextEnderChest,
-                        hasEnderChest: Boolean(data.has_ender_chest || Object.keys(nextEnderChest).length),
-                    });
-                }
-                if (useStats) {
-                    const sourceStats = data.stats || {};
-                    const protection = data.protected_nbt || {};
-                    const nextStats = JSON.parse(JSON.stringify(getPlayerStats()));
-                    let skipped = 0;
-                    for (const field of ["health", "xp_level", "xp_progress", "food_level", "food_saturation"]) {
-                        if (Object.prototype.hasOwnProperty.call(protection.stat_fields_opaque || {}, field)
-                            || (protection.stat_fields_unreadable || []).includes(field)
-                            || !Number.isFinite(sourceStats[field])) {
-                            skipped += 1;
-                        } else {
-                            nextStats[field] = sourceStats[field];
-                        }
-                    }
-                    // Coordinates belong to their source dimension; defaults are
-                    // display values and must never become a copied destination.
-                    if (!protection.pos_opaque && !protection.pos_missing
-                        && !protection.dimension_id_opaque && !protection.dimension_id_missing
-                        && Array.isArray(sourceStats.pos) && sourceStats.pos.length === 3
-                        && sourceStats.pos.every(Number.isFinite) && [0, 1, 2].includes(sourceStats.dimension_id)) {
-                        nextStats.pos = [...sourceStats.pos];
-                        nextStats.dimension_id = sourceStats.dimension_id;
-                    } else {
-                        skipped += 2;
-                    }
-                    setPlayerStats(nextStats);
+                if (plan.stats) {
+                    setPlayerStats(plan.stats);
                     renderStatsForm();
-                    if (skipped) showToast(t("{count} Statistikfeld(er) der Quelle sind nicht zuverlässig lesbar und wurden nicht übernommen. Die bisherigen Zielwerte bleiben erhalten.", { count: skipped }), "warning", 6500);
                 }
                 clearSelection();
                 buildGrids();
@@ -463,7 +550,8 @@
                 renderPlayerInventorySummary();
                 setDirty(true);
                 recordAction(actionMessage, "copy");
-                showToast(t("Daten lokal übernommen. Prüfe die Änderungen vor dem Speichern."), "info");
+                if (skipText) showToast(t("Daten lokal übernommen. Ausgelassene Werte bleiben erhalten."), "warning");
+                else showToast(t("Daten lokal übernommen. Prüfe die Änderungen vor dem Speichern."), "info");
                 return true;
             } catch (e) {
                 if (e?.name === "AbortError" || requestId !== copyRequestId || !playerContextIsCurrent(worldPath, targetPlayerKey)) return false;
@@ -931,6 +1019,10 @@
         }
 
         function wire() {
+            copySourcePlayerSelect?.addEventListener?.("change", () => {
+                cancelPendingReads();
+                clearComparison();
+            });
             compareButton?.addEventListener("click", compareSelectedPlayer);
             copyButton?.addEventListener("click", copyFromSelectedPlayer);
             stateTransferSourcePlayerSelect?.addEventListener("change", () => {
@@ -960,6 +1052,7 @@
         return {
             applyStateTransfer,
             cancelPendingReads,
+            clearComparison,
             compareSelectedPlayer,
             closeStateTransferDetails,
             copyFromSelectedPlayer,
@@ -977,7 +1070,9 @@
     }
     function collectPlayerToolsElements(doc = document) {
         return {
-            comparePlayerSelect: doc.getElementById("comparePlayerSelect"),
+            playerToolsContent: doc.getElementById("playerToolsContent"),
+            playerToolsEmpty: doc.getElementById("playerToolsEmpty"),
+            playerToolsTarget: doc.getElementById("playerToolsTarget"),
             copySourcePlayerSelect: doc.getElementById("copySourcePlayerSelect"),
             copyInventoryArea: doc.getElementById("copyInventoryArea"),
             copyEnderArea: doc.getElementById("copyEnderArea"),

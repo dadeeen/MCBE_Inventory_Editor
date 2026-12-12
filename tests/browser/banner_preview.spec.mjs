@@ -295,7 +295,7 @@ test.describe("banner preview touch interaction", () => {
       data: { patterns: ["gra", "cre", "bri", "flw", "bo", "sku"].map((pattern, index) => ({ pattern, color: index })) } } } });
     await prepareBannerTextures(page);
     await page.locator('.inventory-slot[data-slot="0"]').tap();
-    await page.locator('.btn-toggle[data-panel="right"]').tap();
+
     await page.locator("#btnSpecialItem").tap();
     const dialog = page.locator("#specialItemDialog");
     const preview = dialog.locator(".special-banner-preview");

@@ -382,6 +382,7 @@
         applyEditState(clearButton, model.clearDisabled);
         applyEditState(maxStackButton, model.maxStackDisabled);
         applyEditState(repairButton, model.repairDisabled);
+        if (repairButton) repairButton.hidden = Boolean(model.repairDisabled);
     }
 
     function slotHoverPosition({ clientX = 0, clientY = 0, cardWidth = 0, cardHeight = 0, viewportWidth = 0, viewportHeight = 0, margin = 14, offset = 16 } = {}) {

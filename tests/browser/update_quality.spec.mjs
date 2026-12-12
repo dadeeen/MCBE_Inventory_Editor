@@ -81,6 +81,8 @@ async function prepareQualityFlow(page, { width, locale, mode }) {
   } }));
   await page.goto(NORMAL_BASE_URL + "/");
   const overlay = page.locator("#firstRunSetupOverlay");
+  await expect(overlay).toBeHidden();
+  await page.locator("#btnSetupTodoBanner").click();
   await expect(overlay).toBeVisible();
   const row = overlay.locator('[data-first-run-todo="item_db"]');
   return { overlay, row, errors, counts: () => ({ updates, downloads }) };
@@ -184,6 +186,8 @@ for (const [width, locale] of [[1440, "de"], [390, "en"]]) {
     await expect(flow.row.locator('[data-role="run"]')).toBeEnabled();
     await captureBrowserEvidence(page, `update-partial-setup-${width}-${locale}`, ".first-run-box");
     await page.reload();
+    await expect(flow.overlay).toBeHidden();
+    await page.locator("#btnSetupTodoBanner").click();
     await expect(flow.overlay).toBeVisible();
     await expect(flow.row).toHaveClass(/is-warning/);
     await expect(flow.row.locator('[data-role="state"]')).toHaveText(locale === "de" ? "Prüfung unvollständig. Details prüfen." : "Verification incomplete. Check the details.");

@@ -114,23 +114,7 @@ export function contrastRatio(foreground, background) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-// The first-run setup overlay is modal and would intercept every click below.
-// These tests cover the already-configured editor, so they start from a
-// workspace that has dismissed it. See firstRunSetup tests for the overlay.
-export async function dismissFirstRunSetup(page) {
-  await page.addInitScript(() => {
-    // The storage migration drops the workspace whenever the schema key does not
-    // match, so it has to be seeded together with the flag.
-    window.localStorage.setItem("mcbe-inventory-editor:storageSchema", "v3-dark-session-history");
-    window.localStorage.setItem(
-      "mcbe-inventory-editor:workspace",
-      JSON.stringify({ first_run_setup_dismissed: true }),
-    );
-  });
-}
-
 export async function openAppAndWaitForScan(page, baseURL = NORMAL_BASE_URL) {
-  await dismissFirstRunSetup(page);
   const scanResponsePromise = page.waitForResponse(response =>
     response.url().endsWith("/api/scan_worlds") && response.request().method() === "GET",
   );
@@ -194,6 +178,9 @@ export async function openDragFixture(page, overrides = {}, players = null) {
   await openAppWithSmokeWorldScan(page);
   await page.locator(".world-card").click();
   await page.locator("#btnLoad").click();
+  if (players?.filter(player => player.editable).length > 1) {
+    await page.locator(".player-row:not(:disabled)").first().click();
+  }
   await expect(page.locator("#inventoryContainer")).toBeVisible();
   await expect(page.locator("#loadingOverlay")).toBeHidden();
 }
@@ -204,7 +191,7 @@ export async function openChangeHistory(page) {
   await expect(page.locator('#dashSession')).toBeVisible();
 }
 
-export async function openPlayerSwitchFixture(page, { fromProtected = false, toProtected = false } = {}) {
+export async function openPlayerSwitchFixture(page, { fromProtected = false, toProtected = false, stackLimits = {} } = {}) {
   const players = [
     { player_key: "a", label: "Spieler A", editable: true, exportable: true, has_inventory_tag: true },
     { player_key: "b", label: "Spieler B", editable: true, exportable: true, has_inventory_tag: true },
@@ -226,7 +213,7 @@ export async function openPlayerSwitchFixture(page, { fromProtected = false, toP
         } : {}) },
     hidden_unknown_slots: { inventory: 0, ender_chest: 0 },
     items_db: { "minecraft:stone": ["Stein", "Stone"] }, ench_db: {},
-    stack_limits: { __default__: 64 }, max_damage: { __default__: 0 },
+    stack_limits: { __default__: 64, ...stackLimits }, max_damage: { __default__: 0 },
   });
   let pendingLoad;
   for (const url of ["**/api/icons/scan", "**/api/world/presence", "**/api/heartbeat"]) {
@@ -253,6 +240,8 @@ export async function openPlayerSwitchFixture(page, { fromProtected = false, toP
   await expect(page).toHaveTitle("Minecraft Bedrock Inventory Editor");
   await page.locator(".world-card").click();
   await page.locator("#btnLoad").click();
+  await expect(page.locator("#playerManager")).toBeVisible();
+  await page.locator('.player-row[data-player-key="a"]').click();
   await expect(page.locator("#inventoryContainer")).toBeVisible();
   await expect(page.locator("#loadingOverlay")).toBeHidden();
   return {
@@ -300,14 +289,9 @@ export async function selectSetting(page, id, value) {
   if (await page.locator("#focusSettingsPanel").isVisible()) await page.locator("#focusSettingsToggle").click();
 }
 
-export async function selectLayout(page, layout) {
-  const select = page.locator("#layoutSelect");
-  if (!(await select.isVisible())) await page.locator("#focusSettingsToggle").click();
-  await select.selectOption(layout);
-  await expect(page.locator("html")).toHaveAttribute("data-layout", layout);
-  if (await page.locator("#focusSettingsPanel").isVisible()) {
-    await page.locator("#focusSettingsToggle").click();
-  }
+export async function expandSlotDetails(page) {
+  const section = page.locator("#slotAdvanced");
+  if (!(await section.evaluate(el => el.open))) await section.locator("summary").click();
 }
 
 export async function openSlotSyncFixture(page) {
@@ -334,4 +318,9 @@ export async function dragSlot(page, from, to) {
   await page.mouse.down();
   await page.mouse.move(b.x + 8, b.y + 8, { steps: 20 });
   await page.mouse.up();
+}
+
+export async function expandAbilities(page) {
+  const panel = page.locator("#abilitySettings");
+  if (!(await panel.evaluate(element => element.open))) await panel.locator("summary").click();
 }

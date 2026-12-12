@@ -50,7 +50,7 @@ test("a saved partial update keeps its reload warning until a new receipt verifi
   await page.locator("#btnUpdateDbApply").click();
   await page.locator("#confirmOk").click();
   await expect(page.locator("#loadingOverlay")).toBeHidden();
-  await page.locator('.app-section-nav [data-workflow-view="world"]').click();
+  await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
   await page.locator("#btnSetupTodoBanner").click();
   const row = page.locator('[data-first-run-todo="item_db"]');
   await expect(row).not.toHaveClass(/is-done/);
@@ -96,6 +96,8 @@ async function prepareStatusRecovery(page, responses, { width, locale }) {
   } }));
   await page.goto(NORMAL_BASE_URL + "/");
   const overlay = page.locator("#firstRunSetupOverlay");
+  await expect(overlay).toBeHidden();
+  await page.locator("#btnSetupTodoBanner").click();
   await expect(overlay).toBeVisible();
   const iconRow = overlay.locator('[data-first-run-todo="icons"]');
   await expect(iconRow).toContainText(responses[0].error);

@@ -142,7 +142,20 @@
                 inputEl.focus?.({ preventScroll: true });
                 return true;
             }
+            function navigateSuggestions(event) {
+                if (event.isComposing || event.keyCode === 229 || listEl.style.display !== "block") return;
+                if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+                const choices = [...listEl.querySelectorAll("button:not(:disabled)")];
+                if (!choices.length) return;
+                const index = choices.indexOf(event.target);
+                const next = index + (event.key === "ArrowDown" ? 1 : -1);
+                const target = next < 0 ? inputEl : choices[Math.min(next, choices.length - 1)];
+                event.preventDefault();
+                target.focus({ preventScroll: true });
+                target.scrollIntoView({ block: "nearest", behavior: "instant" });
+            }
             listEl.addEventListener?.("keydown", dismissAutocomplete);
+            listEl.addEventListener?.("keydown", navigateSuggestions);
             inputEl.addEventListener("input", event => {
                 deferredAutocompleteHides.delete(listEl);
                 if (!selectingAutocompleteItem) pendingInputs.add(inputEl);
@@ -226,7 +239,7 @@
             inputEl.addEventListener("keydown", event => {
                 if (event.isComposing || event.keyCode === 229) return;
                 if (dismissAutocomplete(event)) return;
-                if (event.key !== "Enter") return;
+                if (event.key !== "Enter") return navigateSuggestions(event);
                 const query = String(inputEl.value || "").toLowerCase().trim();
                 if (!query) return;
                 // Mehrdeutige Namen auch jenseits der sichtbaren Vorschläge erkennen.

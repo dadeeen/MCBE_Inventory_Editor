@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ app_locale }}">
+<html lang="{{ app_locale }}" data-layout="studio">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -19,26 +19,10 @@
 </head>
 <body>
     <div class="app-container">
-        <!-- One set of controls is shared by all three layouts. Studio docks them
-             together; Focus places context above the tabs; Classic retains its nav. -->
         <div class="layout-controls">
-            <nav class="app-section-nav app-workflow-nav" aria-label="{{ t('Arbeitsbereiche') }}">
-                <!-- Kept as-is for Classic. Alternate layouts use the context selectors. -->
-                <button type="button" data-workflow-view="world" class="active">{{ t("Welt") }}</button>
-                <button type="button" data-workflow-view="player" disabled>{{ t("Spieler") }}</button>
-                <button type="button" data-workflow-view="inventory" disabled>{{ t("Inventar") }}</button>
-                <button type="button" class="layout-player-editor-link" data-workflow-view="player-edit" disabled>{{ t("Spielerdaten") }}</button>
-                <button type="button" data-workflow-view="mounts" disabled>Mounts</button>
-                <button type="button" data-workflow-view="villagers" disabled>{{ t("Dorfbewohner") }}</button>
-                <button type="button" data-workflow-view="save" disabled>{{ t("Speichern") }}</button>
-                <span class="nav-separator" aria-hidden="true"></span>
-                <button type="button" data-workflow-view="tools">{{ t("Werkzeuge") }}</button>
-                <button id="btnHelp" type="button">{{ t("Hilfe") }}</button>
-            </nav>
-
             <!-- Current world and player are selectors, not navigation headings or steps. -->
             <section class="layout-context-bar" aria-label="{{ t('Bearbeitungskontext') }}">
-                <button type="button" class="layout-context-chip" data-workflow-view="world">
+                <button type="button" class="layout-context-chip active" data-workflow-view="world">
                     <span class="layout-context-name">{{ t("Welt") }}</span>
                     <strong id="layoutCurrentWorld">{{ t("Welt auswählen") }}</strong>
                     <span class="layout-context-change" aria-hidden="true">›</span>
@@ -48,16 +32,21 @@
                     <strong id="layoutCurrentPlayer">{{ t("Spieler auswählen") }}</strong>
                     <span class="layout-context-change" aria-hidden="true">›</span>
                 </button>
-                <div class="layout-context-action">
-                    <span class="layout-save-status" id="layoutSaveStatus" role="status">{{ t("Keine Änderungen") }}</span>
-                    <button type="button" id="layoutSaveAction" class="btn btn-secondary" data-workflow-view="save" disabled>{{ t("Änderungen prüfen") }}</button>
-                </div>
-                <div class="focus-context-facts" id="focusContextFacts" aria-label="{{ t('Spieler-Eigenschaften') }}">
-                    <div><small>{{ t('Spielmodus') }}</small><strong id="focusFactMode">—</strong></div>
-                    <div><small>{{ t('Position') }}</small><strong id="focusFactPosition">—</strong></div>
-                    <div><small>{{ t('Dimension') }}</small><strong id="focusFactDimension">—</strong></div>
-                </div>
             </section>
+            <nav class="app-section-nav app-workflow-nav" aria-label="{{ t('Arbeitsbereiche') }}">
+                <button type="button" data-workflow-view="inventory" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>{{ t("Inventar") }}</button>
+                <button type="button" class="layout-player-editor-link" data-workflow-view="player-edit" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>{{ t("Spielerdaten") }}</button>
+                <button type="button" data-workflow-view="mounts" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21h14v-3H5z M7 18c0-5 7-5 6-10L8 12H4V9l6-6 3 1 2-2c5 4 3 10 4 16 M10 7h.5"/></svg>{{ t("Reittiere") }}</button>
+                <button type="button" data-workflow-view="villagers" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM2 20v-1a6.5 6.5 0 0 1 13 0v1M16 5a3 3 0 0 1 0 6M17 14c3 0 5 2 5 6"/></svg>{{ t("Dorfbewohner") }}</button>
+                <span class="nav-separator" aria-hidden="true"></span>
+                <button type="button" data-workflow-view="tools"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 4a5 5 0 0 0-5 6L3 16a3 3 0 0 0 5 5l6-6a6 6 0 0 0 7-7l-4 4-4-4 4-4z"/></svg>{{ t("Werkzeuge") }}</button>
+                <button id="btnHelp" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 5 2.2L12 13v1m0 3h.01"/></svg>{{ t("Hilfe") }}</button>
+            </nav>
+
+            <div class="layout-context-action">
+                <span class="layout-save-status" id="layoutSaveStatus" role="status">{{ t("Keine Änderungen") }}</span>
+                <button type="button" id="layoutSaveAction" class="btn btn-secondary" data-workflow-view="save" disabled>{{ t("Änderungen prüfen") }}</button>
+            </div>
         </div>
 
         <!-- Header -->
@@ -70,16 +59,13 @@
                         <span>{{ t("{mode}modus · v{version}", mode=app_config.mode | capitalize, version=app_config.distribution.project_version or 'dev') }}</span>
                         <span class="release-inline {{ app_config.distribution.kind }}" title="{{ t('App-Ordner: {app_root} · Daten: {data_root}', app_root=app_config.distribution.app_root, data_root=app_config.data_root_status.path) }}">• {{ app_config.distribution.kind | upper }}</span>
                     </div>
-                    <!-- In Focus the existing status components dock here; other
-                         layouts retain their original full header status row. -->
-                    <div class="focus-inline-status" id="focusInlineStatus"></div>
                 </div>
             </div>
-            <!-- Focus-only destinations: the actual existing controls are moved
-                 here, not cloned, so their event handlers and state are shared. -->
             <div class="focus-command-bar" id="focusCommandBar" aria-label="{{ t('Bearbeitungsaktionen') }}">
-                <div class="focus-history-mount" id="focusHistoryMount"></div>
-                <div class="focus-save-mount" id="focusSaveMount"></div>
+                <div class="undo-redo-btns">
+                    <button id="btnUndo" class="btn btn-undo" title="{{ t('Rückgängig (Ctrl+Z)') }}" disabled>↩</button>
+                    <button id="btnRedo" class="btn btn-undo" title="{{ t('Wiederholen (Ctrl+Y)') }}" disabled>↪</button>
+                </div>
                 <div class="focus-settings-menu" id="focusSettingsMenu">
                     <button type="button" class="focus-settings-toggle" id="focusSettingsToggle"
                             aria-label="{{ t('Ansicht & Sprache') }}" title="{{ t('Ansicht & Sprache') }}"
@@ -91,14 +77,30 @@
                     </button>
                     <div class="focus-settings-panel" id="focusSettingsPanel" hidden>
                         <strong class="focus-settings-heading">{{ t('Ansicht & Sprache') }}</strong>
-                        <div id="focusSettingsMount"></div>
+                        <div class="header-actions">
+                {% if app_config.auth_enabled %}
+                            <form method="post" action="{{ url_for('logout') }}" class="logout-form">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
+                                <button type="submit" class="header-link">Logout</button>
+                            </form>
+                {% endif %}
+                            <label class="focus-settings-label" for="themeSelect">{{ t('Darstellung wählen') }}</label>
+                            <select id="themeSelect" class="theme-select" title="{{ t('Darstellung wählen') }}" aria-label="{{ t('Darstellung wählen') }}">
+                                <option value="system">System</option>
+                                <option value="dark">{{ t("Dunkel") }}</option>
+                                <option value="light">{{ t("Hell") }}</option>
+                            </select>
+                            <label class="focus-settings-label" for="languageSelect">{{ t('Sprache wählen') }}</label>
+                            <select id="languageSelect" class="theme-select" title="{{ t('Sprache wählen') }}" aria-label="{{ t('Sprache wählen') }}">
+                                <option value="de">Deutsch</option>
+                                <option value="en">English</option>
+                            </select>
+                        </div>
                     </div>
                 </div>
             </div>
             <div class="header-status-area">
                 <div class="server-status-badge unknown" id="serverStatusBadge">{{ t("Status wird geprüft") }}</div>
-                <!-- Focus and Studio expose a short badge; full backend diagnostics
-                     remain available through this keyboard-accessible detail. -->
                 <div class="focus-server-status-panel" id="focusServerStatusPanel" role="region"
                      aria-label="{{ t('Serverstatus') }}" hidden>
                     <strong>{{ t("Serverstatus") }}</strong>
@@ -117,147 +119,24 @@
                     <span class="visually-hidden" id="statusStackLive" role="status" aria-live="polite" aria-atomic="true"></span>
                 </div>
             </div>
-            <div class="header-actions">
-                {% if app_config.auth_enabled %}
-                <form method="post" action="{{ url_for('logout') }}" class="logout-form">
-                    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}" />
-                    <button type="submit" class="header-link">Logout</button>
-                </form>
-                {% endif %}
-                <label class="layout-choice" for="layoutSelect">
-                    <span>{{ t("Layout") }}</span>
-                    <select id="layoutSelect" class="theme-select" title="{{ t('Layout wählen') }}" aria-label="{{ t('Layout wählen') }}">
-                        <option value="classic">{{ t("Klassisch") }}</option>
-                        <option value="studio">Studio</option>
-                        <option value="focus">{{ t("Fokus") }}</option>
-                    </select>
-                </label>
-                <label class="focus-settings-label" for="themeSelect">{{ t('Darstellung wählen') }}</label>
-                <select id="themeSelect" class="theme-select" title="{{ t('Darstellung wählen') }}" aria-label="{{ t('Darstellung wählen') }}">
-                    <option value="system">System</option>
-                    <option value="dark">{{ t("Dunkel") }}</option>
-                    <option value="light">{{ t("Hell") }}</option>
-                    <option value="minecraft">Minecraft</option>
-                </select>
-                <label class="focus-settings-label" for="languageSelect">{{ t('Sprache wählen') }}</label>
-                <select id="languageSelect" class="theme-select" title="{{ t('Sprache wählen') }}" aria-label="{{ t('Sprache wählen') }}">
-                    <option value="de">Deutsch</option>
-                    <option value="en">English</option>
-                </select>
-            </div>
-            <div class="undo-redo-btns">
-                <button id="btnUndo" class="btn btn-undo" title="{{ t('Rückgängig (Ctrl+Z)') }}" disabled>↩</button>
-                <button id="btnRedo" class="btn btn-undo" title="{{ t('Wiederholen (Ctrl+Y)') }}" disabled>↪</button>
-            </div>
-            <div class="panel-toggle" id="panelToggle">
-                <button class="btn-toggle active" data-panel="left">{{ t("Inventar") }}</button>
-                <button class="btn-toggle" data-panel="right">{{ t("Editor") }}</button>
-            </div>
         </header>
-
-        <!-- Alternative layouts use a context-aware work area, not numbered steps. -->
-        <section class="layout-intro" aria-label="{{ t('Aktueller Arbeitsbereich') }}">
-            <div class="layout-intro-copy">
-                <span class="layout-intro-mode" id="layoutModeLabel">{{ t("Arbeitsbereich") }}</span>
-                <h2 id="layoutViewTitle">{{ t("Welt auswählen") }}</h2>
-                <p id="layoutViewDescription">{{ t("Wähle die Welt, deren Daten du bearbeiten möchtest.") }}</p>
-            </div>
-        </section>
 
         <!-- Main Workspace -->
         <div class="workspace">
-            <!-- Focus player rail uses the REAL player list; the controller moves it
-                 between this mount and the original player-management card. -->
-            <aside class="focus-player-rail" id="focusPlayerRail" aria-label="{{ t('Spieler') }}">
-                <div class="focus-rail-header">
-                    <h2>{{ t('Spieler') }}</h2>
-                    <button type="button" class="focus-rail-refresh" id="focusRefreshPlayers" title="{{ t('Aktualisieren') }}" aria-label="{{ t('Spieler aktualisieren') }}">↻</button>
-                </div>
-                <label class="focus-player-search" for="focusPlayerSearch">
-                    <span aria-hidden="true">⌕</span>
-                    <input type="search" id="focusPlayerSearch" autocomplete="off" placeholder="{{ t('Spieler suchen...') }}" aria-label="{{ t('Spieler suchen...') }}">
-                </label>
-                <p id="focusPlayerSearchEmpty" class="focus-player-search-empty" role="status" hidden>{{ t('Keine Spieler gefunden.') }}</p>
-                <div id="focusPlayerListMount" class="focus-player-list-mount"></div>
-                <div class="focus-rail-bottom">
-                    <button type="button" class="btn btn-secondary btn-sm" data-workflow-view="player">{{ t('Spieler verwalten') }} <span aria-hidden="true">↗</span></button>
-                </div>
-            </aside>
-            
             <!-- Left Side: Path Picker & World Info & Inventory View -->
             <div class="left-panel">
-                <!-- First-run hint: shown on the landing screen because the welcome
-                     tips below live in the inventory workspace, which stays hidden
-                     until a world and player are loaded. -->
-                <div id="setupTodoBanner" class="setup-hint-banner" style="display:none;" role="status">
-                    <div class="setup-hint-banner-text">
-                        <strong>{{ t("Einrichtung noch nicht abgeschlossen") }}</strong>
-                        <span data-role="detail"></span>
-                    </div>
-                    <div class="inline-actions">
-                        <button id="btnSetupTodoBanner" class="btn btn-primary btn-sm" type="button">{{ t("Einrichtung öffnen") }}</button>
-                    </div>
-                </div>
-
                 <!-- World Selection Card -->
                 <div class="glass-card path-card world-select-card" id="worldSection">
                     <div class="path-card-header">
                         <div>
-                            <h2>{{ t("Welt auswählen") }}</h2>
-                            <p class="section-subtitle">{{ t("Automatische Suche zuerst. Eigene Orte kannst du bei Bedarf hinzufügen.") }}</p>
+                            <div class="world-heading">
+                                <h2>{{ t("Welt auswählen") }}</h2>
+                                <small id="worldCountHint" aria-live="polite"></small>
+                            </div>
+                            <p class="section-subtitle">{{ t("Beende Minecraft oder den Server und sichere deine Welt vor dem Bearbeiten.") }}</p>
                         </div>
                         <div class="path-card-hint" id="autoPathHint">{{ t("Suche lokale Bedrock-Welten automatisch…") }}</div>
                     </div>
-
-                    <div class="world-select-toolbar">
-                        <button id="btnRefreshWorlds" class="btn btn-secondary">{{ t("Neu suchen") }}</button>
-                        <button id="btnScanPaths" class="btn btn-secondary" type="button" aria-expanded="false" aria-controls="scanPathsPanel">{{ t("Eigenen Ort hinzufügen") }}</button>
-                        <button id="btnToggleManualWorld" class="btn btn-ghost" title="{{ t('Nur nötig, wenn du einen direkten Weltordner manuell laden möchtest') }}">{{ t("Erweitert: Pfad laden") }}</button>
-                    </div>
-
-                    <div id="worldPicker" class="world-picker" style="display: none;">
-                        <div class="world-picker-controls">
-                            <div class="world-picker-header">
-                                <div>
-                                    <span>{{ t("Gefundene Welten") }}</span>
-                                    <small id="worldCountHint">{{ t("Automatische Suche läuft…") }}</small>
-                                </div>
-                                <div class="world-picker-actions">
-                                    <button id="btnToggleDiagnostics" class="btn-text" title="{{ t('Suchdetails ein-/ausblenden') }}">{{ t("Suchdetails") }}</button>
-                                    <button id="btnCopyDiagnostics" class="btn-text" title="{{ t('Diagnosebericht kopieren') }}">{{ t("Diagnose kopieren") }}</button>
-                                </div>
-                            </div>
-                            <div class="world-filter-row" aria-label="{{ t('Welten filtern und sortieren') }}">
-                                <input type="search" id="worldSearchInput" placeholder="{{ t('Welt suchen…') }}" aria-label="{{ t('Welt suchen…') }}" autocomplete="off" />
-                                <select id="worldSortSelect" class="select-field" title="{{ t('Sortierung der gefundenen Welten') }}">
-                                    <option value="recent">{{ t("Zuletzt geändert zuerst") }}</option>
-                                    <option value="name">{{ t("Name A-Z") }}</option>
-                                    <option value="source">{{ t("Quelle gruppieren") }}</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div id="worldScanLoading" class="world-scan-loading" style="display:none;">
-                            <span class="loading-dots">{{ t("Suche nach Welten") }}</span>
-                        </div>
-                        <div id="worldScanWarning" class="scan-warning" style="display:none;"></div>
-                        <span id="worldSelectionHelp" class="visually-hidden">{{ t('Mit den Pfeiltasten navigieren, mit Eingabe oder Leertaste auswählen. Tab verlässt die Liste.') }}</span>
-                        <div id="worldList" class="world-list world-card-list" role="listbox" aria-label="{{ t('Gefundene Welten') }}" aria-describedby="worldSelectionHelp"></div>
-                        <div id="worldScanEmpty" class="world-scan-empty" style="display:none;"></div>
-                        <div id="worldDiagnostics" class="world-diagnostics collapsed" style="display:none;"></div>
-                    </div>
-
-                    <div id="manualWorldPanel" class="manual-world-panel" style="display:none;">
-                        <div class="manual-world-header">
-                            <strong>{{ t("Direkten Weltordner manuell laden") }}</strong>
-                            <span>{{ t("Nur für Spezialfälle. Erwartet wird ein Ordner mit") }} <code>db/</code>.</span>
-                        </div>
-                        <div class="path-input-group">
-                            <input type="text" id="worldPath" placeholder="{{ t('C:\\...\\minecraftWorlds\\<Weltordner> oder /worlds/<Welt>') }}" aria-label="{{ t('Minecraft Bedrock Weltordner') }}" />
-                            <button id="btnBrowse" class="btn btn-secondary">{{ t("Ordner wählen") }}</button>
-                        </div>
-                    </div>
-
-                    <div id="loadErrorPanel" class="load-error-panel" style="display:none;" role="status" aria-live="polite"></div>
 
                     <div class="selected-world-bar is-empty" id="selectedWorldBar" style="display:none;">
                         <div>
@@ -269,7 +148,50 @@
                         <div class="selected-world-actions">
                             <button id="btnCopySelectedWorldPath" class="btn btn-secondary btn-sm" type="button" disabled>{{ t("Pfad kopieren") }}</button>
                             <button id="btnOpenSelectedWorld" class="btn btn-secondary btn-sm" type="button" disabled>{{ t("Ordner öffnen") }}</button>
-                            <button id="btnLoad" class="btn btn-primary" disabled>{{ t("Ausgewählte Welt laden") }}</button>
+                            <button id="btnLoad" class="btn btn-primary" disabled>{{ t("Welt laden") }}</button>
+                        </div>
+                    </div>
+
+                    <div id="loadErrorPanel" class="load-error-panel" style="display:none;" role="status" aria-live="polite"></div>
+
+                    <div id="worldPicker" class="world-picker" style="display: none;">
+                        <div class="world-picker-controls">
+                            <div class="world-filter-row" aria-label="{{ t('Welten filtern und sortieren') }}">
+                                <input type="search" id="worldSearchInput" placeholder="{{ t('Welt suchen…') }}" aria-label="{{ t('Welt suchen…') }}" autocomplete="off" />
+                                <select id="worldSortSelect" class="select-field" title="{{ t('Sortierung der gefundenen Welten') }}">
+                                    <option value="recent">{{ t("Zuletzt geändert zuerst") }}</option>
+                                    <option value="name">{{ t("Name A-Z") }}</option>
+                                    <option value="source">{{ t("Quelle gruppieren") }}</option>
+                                </select>
+                                <button id="btnRefreshWorlds" class="btn btn-secondary">{{ t("Neu suchen") }}</button>
+                            </div>
+                        </div>
+                        <div id="worldScanLoading" class="world-scan-loading" style="display:none;">
+                            <span class="loading-dots">{{ t("Suche nach Welten") }}</span>
+                        </div>
+                        <div id="worldScanWarning" class="scan-warning" style="display:none;"></div>
+                        <span id="worldSelectionHelp" class="visually-hidden">{{ t('Mit den Pfeiltasten navigieren, mit Eingabe oder Leertaste auswählen. Tab verlässt die Liste.') }}</span>
+                        <div id="worldList" class="world-list world-card-list" role="listbox" aria-label="{{ t('Gefundene Welten') }}" aria-describedby="worldSelectionHelp"></div>
+                        <div id="worldScanEmpty" class="world-scan-empty" style="display:none;"></div>
+                        <div class="world-select-toolbar">
+                            <button id="btnScanPaths" class="btn btn-secondary" type="button" aria-expanded="false" aria-controls="scanPathsPanel">{{ t("Eigenen Ort hinzufügen") }}</button>
+                            <button id="btnToggleManualWorld" class="btn btn-ghost" title="{{ t('Nur nötig, wenn du einen direkten Weltordner manuell laden möchtest') }}">{{ t("Pfad eingeben") }}</button>
+                            <div class="world-picker-actions">
+                                <button id="btnToggleDiagnostics" aria-expanded="false" aria-controls="worldDiagnostics" class="btn-text" title="{{ t('Suchdetails ein-/ausblenden') }}">{{ t("Suchdetails") }}</button>
+                                <button id="btnCopyDiagnostics" class="btn-text" title="{{ t('Diagnosebericht kopieren') }}">{{ t("Diagnose kopieren") }}</button>
+                            </div>
+                        </div>
+                        <div id="worldDiagnostics" class="world-diagnostics collapsed" style="display:none;"></div>
+                    </div>
+
+                    <div id="manualWorldPanel" class="manual-world-panel" style="display:none;">
+                        <div class="manual-world-header">
+                            <strong>{{ t("Direkten Weltordner manuell laden") }}</strong>
+                            <span>{{ t("Nur für Spezialfälle. Erwartet wird ein Ordner mit") }} <code>db/</code>.</span>
+                        </div>
+                        <div class="path-input-group">
+                            <input type="text" id="worldPath" placeholder="{{ t('C:\\...\\minecraftWorlds\\<Weltordner> oder /worlds/<Welt>') }}" aria-label="{{ t('Minecraft Bedrock Weltordner') }}" />
+                            <button id="btnBrowse" class="btn btn-secondary">{{ t("Ordner wählen") }}</button>
                         </div>
                     </div>
 
@@ -305,7 +227,6 @@
                             <span class="val" id="worldName">[Name]</span>
                         </div>
                     </div>
-                    <div class="presence-warning" id="worldPresenceBanner" style="display: none;"></div>
                     <div id="dirtyBanner" class="dirty-banner" style="display:none;" role="status" aria-live="polite">
                         <div class="dirty-banner-copy">
                             <span class="dirty-banner-kicker">{{ t("Ungespeicherte Änderungen") }}</span>
@@ -320,12 +241,22 @@
                     </div>
                 </div>
 
+                <div id="setupTodoBanner" class="setup-hint-banner" style="display:none;" role="status">
+                    <div class="setup-hint-banner-text">
+                        <strong>{{ t("Item-Daten und Icons") }}</strong>
+                        <span data-role="detail"></span>
+                    </div>
+                    <div class="inline-actions">
+                        <button id="btnSetupTodoBanner" class="btn btn-secondary btn-sm" type="button">{{ t("Assistent öffnen") }}</button>
+                    </div>
+                </div>
+
                 <!-- Main Inventory Grid (Standard MC Layout) -->
                 <div class="glass-card inventory-card" id="inventoryContainer" style="display: none;">
                     <div id="iconHintBanner" class="icon-hint-banner" style="display:none;" role="status"></div>
                     <div id="playerInventorySummary" class="player-inventory-summary" style="display:none;" aria-live="polite" data-view-landing="inventory" tabindex="-1">
                         <div>
-                            <span class="summary-kicker">{{ t("Aktueller Spieler") }}</span>
+                            <h2>{{ t("Inventar") }}</h2>
                             <strong id="playerSummaryName">{{ t("Kein Spieler geladen") }}</strong>
                         </div>
                         <div class="summary-badges">
@@ -340,7 +271,7 @@
                             <span>{{ t("Keine ungespeicherten Änderungen.") }}</span>
                         </div>
                         <div class="safe-edit-actions">
-                            <button id="btnShowSavePreview" class="btn btn-secondary btn-sm" type="button" disabled>{{ t("Speichern prüfen") }}</button>
+                            <button id="btnShowSavePreview" class="btn btn-secondary btn-sm" type="button" disabled>{{ t("Änderungen prüfen") }}</button>
                             <button id="btnSafeEditDiscardChanges" class="btn btn-danger-soft btn-sm" type="button" data-discard-changes="true" disabled>{{ t("Verwerfen") }}</button>
                         </div>
                     </div>
@@ -391,13 +322,13 @@
                         </div>
 
                         <!-- 3x9 Main Inventory -->
-                        <div class="grid-title grid-title-with-meta"><span>{{ t("Inventar") }}</span><small>{{ t("Slots 9–35") }}</small></div>
+                        <div class="grid-title grid-title-with-meta"><span>{{ t("Inventar") }}</span></div>
                         <div class="mc-grid main-inventory-grid">
                             <!-- JS will populate slots 9 to 35 -->
                         </div>
 
                         <!-- 1x9 Hotbar -->
-                        <div class="grid-title grid-title-with-meta"><span>Hotbar</span><small>Slots 0–8</small></div>
+                        <div class="grid-title grid-title-with-meta"><span>Hotbar</span></div>
                         <div class="mc-grid hotbar-grid">
                             <!-- JS will populate slots 0 to 8 -->
                         </div>
@@ -408,6 +339,10 @@
                                 <span>{{ t("Enderchest") }}</span>
                                 <small id="enderChestMeta">{{ t("0 / 27 belegt") }}</small>
                                 <button id="btnToggleEnderChest" class="btn-text" type="button">{{ t("Einklappen") }}</button>
+                            </div>
+                            <div id="enderCreateHint" class="studio-inline-notice" hidden>
+                                <span>{{ t("Beim ersten Speichern von Items hier bestätigst du das Anlegen der Enderchest.") }}</span>
+                                <button type="button" class="btn-text" id="openEnderDiagnosis">{{ t("Diagnose öffnen") }}</button>
                             </div>
                             <div class="mc-grid ender-chest-grid">
                                 <!-- JS will populate slots 0 to 26 -->
@@ -423,23 +358,24 @@
                 <!-- Save Workflow Panel -->
                 <div class="glass-card save-workflow-card" id="saveWorkflowPanel" style="display:none;">
                     <div class="card-header save-workflow-header">
-                        <div>
-                            <h2 data-view-landing="save" tabindex="-1">{{ t("Speichern prüfen") }}</h2>
-                        </div>
-                        <button id="btnSaveWorkflowRefresh" class="btn-text" type="button">{{ t("Neu prüfen") }}</button>
+                        <h2 data-view-landing="save" tabindex="-1">{{ t("Änderungen prüfen") }}</h2>
+                        <button id="btnSaveWorkflowCopy" class="btn-text" type="button" disabled>{{ t("Änderungen kopieren") }}</button>
                     </div>
                     <div id="saveWorkflowSummary" class="save-workflow-summary">
                         <div class="no-backups">{{ t("Lade zuerst eine Welt.") }}</div>
                     </div>
                     <details class="decision-log-panel" id="saveDecisionDetails">
-                        <summary>{{ t("Diagnose-Schreibplan") }} <span>{{ t("Warum wird etwas geschrieben, ausgelassen oder blockiert?") }}</span></summary>
+                        <summary><span>{{ t("Technische Details") }}</span></summary>
                         <div id="saveDecisionLog" class="decision-log-list">
                             <div class="no-backups">{{ t("Noch keine Speicherprüfung verfügbar.") }}</div>
                         </div>
+                        <button id="btnSaveWorkflowRefresh" class="btn-text" type="button">{{ t("Eingaben erneut prüfen") }}</button>
                     </details>
+                    <p class="write-notice" role="status" hidden></p>
                     <div class="save-workflow-actions">
-                        <button id="btnReviewDiscardChanges" class="btn btn-danger-soft" type="button" data-discard-changes="true" disabled>{{ t("Alle Änderungen verwerfen") }}</button>
-                        <button id="btnSaveWorkflowCopy" class="btn btn-secondary" type="button" disabled>{{ t("Änderungen kopieren") }}</button>
+                        <p id="saveSwitchTarget" role="status" hidden></p>
+                        <button id="btnReviewDiscardChanges" class="btn-text" type="button" data-discard-changes="true" disabled>{{ t("Alle Änderungen verwerfen") }}</button>
+                        <button id="btnLeaveReview" class="btn btn-secondary" type="button">{{ t("Weiter bearbeiten") }}</button>
                         <button id="btnSaveWorkflowRun" class="btn btn-save" type="button" disabled>{{ t("Backup erstellen & speichern") }}</button>
                     </div>
                 </div>
@@ -447,20 +383,6 @@
 
             <!-- Right Side: Bulk Actions (Multi-Select), Detail Editor & Dashboard -->
             <div class="right-panel">
-                <!-- Focus shows read-only player stats from the loaded editor form.
-                     Equipment remains reachable above the inventory while editing. -->
-                <section class="focus-player-summary glass-card" id="focusPlayerSummary" aria-label="{{ t('Spieler-Übersicht') }}">
-                    <div class="focus-summary-heading">
-                        <h2>{{ t('Spieler-Übersicht') }}</h2>
-                        <span class="focus-summary-subtitle" id="focusSummaryPlayerName">—</span>
-                    </div>
-                    <div class="focus-player-vitals">
-                        <div><span>{{ t('Lebenspunkte') }}</span><strong id="focusVitalHealth">—</strong></div>
-                        <div><span>{{ t('Hungerleiste (0–20)') }}</span><strong id="focusVitalFood">—</strong></div>
-                        <div><span>{{ t('XP-Level') }}</span><strong id="focusVitalXp">—</strong></div>
-                    </div>
-                    <button type="button" class="focus-summary-edit btn btn-secondary btn-sm" data-workflow-view="player-edit">{{ t('Spielerdaten bearbeiten') }} ↗</button>
-                </section>
                 <div class="glass-card player-card" id="playerManager" style="display: none;">
                     <div class="card-header player-card-header">
                         <div>
@@ -495,7 +417,7 @@
                 <section id="mountsPanel" class="glass-card mounts-panel" style="display:none;">
                     <div class="section-header">
                         <div>
-                            <h2 data-view-landing="mounts" tabindex="-1">{{ t("Mounts (experimentell)") }}</h2>
+                            <h2 data-view-landing="mounts" tabindex="-1">{{ t("Reittiere (experimentell)") }}</h2>
                         </div>
                     </div>
 
@@ -531,12 +453,17 @@
                     <div class="dashboard-section" id="sectionEditorConfig">
                         <div class="card-header">
                             <h2 data-view-landing="tools" tabindex="-1">{{ t("Spieler bearbeiten") }}</h2>
+                            <details class="player-mode">
+                                <summary>{{ t("Spielmodus") }} <strong id="playerModeLabel">{{ t("Unbekannt") }}</strong></summary>
+                                <output id="statGamemode">{{ t("Unbekannt") }}</output>
+                                <p>{{ t("Der gespeicherte Spielmodus ist schreibgeschützt. Die Welt oder der Server kann einen anderen vorgeben.") }}</p>
+                            </details>
                         </div>
-                        <div class="tab-headers dashboard-tab-headers">
-                            <button class="tab-btn-dash active" data-tab-dash="dashStats">{{ t("Spielerwerte") }}</button>
-                            <button class="tab-btn-dash" data-tab-dash="dashEffects">{{ t("Effekte & Fähigkeiten") }}</button>
-                            <button class="tab-btn-dash" data-tab-dash="dashPlayerTools">{{ t("Vergleichen & Übernehmen") }}</button>
-                            <button class="tab-btn-dash" data-tab-dash="dashAnalysis">{{ t("Diagnose") }}</button>
+                        <div class="tab-headers dashboard-tab-headers" role="tablist" aria-label="{{ t('Spielerdaten') }}">
+                            <button class="tab-btn-dash active" id="dashStatsTab" type="button" role="tab" data-tab-dash="dashStats" aria-controls="dashStats" aria-selected="true" tabindex="0">{{ t("Spielerwerte") }}</button>
+                            <button class="tab-btn-dash" id="dashEffectsTab" type="button" role="tab" data-tab-dash="dashEffects" aria-controls="dashEffects" aria-selected="false" tabindex="-1">{{ t("Effekte & Fähigkeiten") }}</button>
+                            <button class="tab-btn-dash" id="dashPlayerToolsTab" type="button" role="tab" data-tab-dash="dashPlayerTools" aria-controls="dashPlayerTools" aria-selected="false" tabindex="-1">{{ t("Vergleichen & Übernehmen") }}</button>
+                            <button class="tab-btn-dash" id="dashAnalysisTab" type="button" role="tab" data-tab-dash="dashAnalysis" aria-controls="dashAnalysis" aria-selected="false" tabindex="-1">{{ t("Diagnose") }}</button>
                         </div>
                     </div>
 
@@ -548,8 +475,8 @@
                         </summary>
                         <div class="tab-headers dashboard-tab-headers">
                             <button class="tab-btn-dash" data-tab-dash="dashDiagnostics">{{ t("Status & Diagnose") }}</button>
-                            <button class="tab-btn-dash" data-tab-dash="dashBackups">{{ t("Backup-Manager") }}</button>
-                            <button class="tab-btn-dash" data-tab-dash="dashUpdate">{{ t("Item-DB") }}</button>
+                            <button class="tab-btn-dash" data-tab-dash="dashBackups">{{ t("Sicherungen") }}</button>
+                            <button class="tab-btn-dash" data-tab-dash="dashUpdate">{{ t("Item-Daten") }}</button>
                             <button class="tab-btn-dash" data-tab-dash="dashIcons">{{ t("Icons") }}</button>
                             <button class="tab-btn-dash" data-tab-dash="dashWorkspace">{{ t("Arbeitsbereich") }}</button>
                             <button class="tab-btn-dash" data-tab-dash="dashSession">{{ t("Verlauf") }}</button>
@@ -558,182 +485,134 @@
                     </details>
 
                     <!-- Tab Dashboard Stats -->
-                    <div class="tab-content-dash active" id="dashStats">
-                        <h3>{{ t("Spieler-Eigenschaften") }}</h3>
-                        <div class="row player-location-row">
-                            <div class="field-group col">
-                                <label for="statDimensionId">{{ t("Dimension") }}</label>
-                                <select id="statDimensionId" class="select-field" title="{{ t('Aktuelle beziehungsweise gewählte Spielerdimension') }}">
-                                    <option value="" disabled selected>{{ t("Nicht sicher erkannt") }}</option>
-                                    <option value="0">{{ t("Oberwelt") }}</option>
-                                    <option value="1">{{ t("Nether") }}</option>
-                                    <option value="2">{{ t("Das Ende") }}</option>
-                                </select>
-                            </div>
-                            <div class="field-group col">
-                                <label for="statPosX">{{ t("X-Koordinate") }}</label>
-                                <input type="number" step="any" id="statPosX" value="0" title="{{ t('Position des Spielers auf der X-Achse (Ost/West)') }}" />
-                            </div>
-                            <div class="field-group col">
-                                <label for="statPosY">{{ t("Y-Koordinate") }}</label>
-                                <input type="number" step="any" id="statPosY" value="70" title="{{ t('Position des Spielers auf der Y-Achse (Höhe)') }}" />
-                            </div>
-                            <div class="field-group col">
-                                <label for="statPosZ">{{ t("Z-Koordinate") }}</label>
-                                <input type="number" step="any" id="statPosZ" value="0" title="{{ t('Position des Spielers auf der Z-Achse (Nord/Süd)') }}" />
-                            </div>
-                        </div>
-                        <div class="location-actions">
-                            <button id="btnConvertOverworldNether" aria-describedby="locationConversionNote" class="btn btn-secondary btn-sm" type="button" disabled>{{ t("Oberwelt ↔ Nether umrechnen") }}</button>
-                            <div class="location-conversion-help">
-                                <button id="btnConversionHelp" class="btn-text" type="button" popovertarget="conversionHelp" aria-haspopup="dialog"><span aria-hidden="true">ⓘ</span> {{ t("Zur Umrechnung") }}</button>
-                                <div id="conversionHelp" popover="auto" role="dialog" aria-labelledby="conversionHelpTitle">
-                                    <div class="conversion-help-header"><strong id="conversionHelpTitle">{{ t("Zur Umrechnung") }}</strong><button type="button" class="btn btn-secondary btn-sm" popovertarget="conversionHelp" popovertargetaction="hide">{{ t("Schließen") }}</button></div>
-                                <div class="location-conversion-explanation">
-                                    <p><strong>{{ t("Wozu dient das?") }}</strong> {{ t("Berechnet die entsprechende X-/Z-Position in der anderen Dimension nach dem Koordinatenverhältnis von Netherportalen.") }}</p>
-                                    <p>{{ t("Oberwelt → Nether: X und Z ÷ 8. Nether → Oberwelt: X und Z × 8. Die Höhe (Y) bleibt unverändert.") }}</p>
-                                    <p>{{ t("Die Dimensionsauswahl verändert keine Koordinaten. „Umrechnen“ wählt die andere Dimension und passt X und Z an.") }}</p>
-                                    <p>{{ t("Bestehende Portale und sichere Standplätze werden nicht geprüft. Ein tatsächliches Portal kann an einer abweichenden Position enden.") }}</p>
+                    <div class="tab-content-dash active" id="dashStats" role="tabpanel" aria-labelledby="dashStatsTab">
+                        <div class="player-stat-groups">
+                            <section class="player-vitals">
+                                <h3>{{ t("Gesundheit & Nahrung") }}</h3>
+                                <div class="player-stat-fields">
+                                    <div class="field-group col">
+                                        <label for="statHealth">{{ t("Lebenspunkte") }}</label>
+                                        <input type="number" step="0.5" min="0" max="1000" id="statHealth" value="20.0" title="{{ t('Aktuelle Lebenspunkte (Standard 20, max 1000)') }}" />
+                                    </div>
+                                    <div class="field-group col">
+                                        <label for="statFoodLevel">{{ t("Hungerleiste (0–20)") }}</label>
+                                        <input type="number" min="0" max="20" id="statFoodLevel" value="20" title="{{ t('Hungerleiste (0–20)') }}" aria-describedby="statFoodLevelNote" />
+                                        <small class="visually-hidden" id="statFoodLevelNote">{{ t("20 = voll, 0 = leer.") }}</small>
+                                    </div>
+                                    <div class="field-group col">
+                                        <label for="statFoodSaturation">{{ t("Sättigung (0–20)") }}</label>
+                                        <input type="number" step="0.1" min="0" max="20" id="statFoodSaturation" value="20.0" title="{{ t('Sättigungswert – bestimmt, wie lange die Hungerleiste voll bleibt (0–20)') }}" aria-describedby="statFoodSaturationNote" />
+                                        <small class="field-note" id="statFoodSaturationNote">{{ t("Höhere Werte verzögern Hunger.") }}</small>
+                                    </div>
                                 </div>
+                            </section>
+                            <section class="player-xp">
+                                <h3>{{ t("Erfahrung") }}</h3>
+                                <div class="player-stat-fields">
+                                    <div class="field-group col">
+                                        <label for="statXpLevel">{{ t("XP-Level") }}</label>
+                                        <input type="number" min="0" max="24791" id="statXpLevel" value="0" title="{{ t('Erfahrungsstufe (max 24791)') }}" />
+                                    </div>
+                                    <div class="field-group col">
+                                        <label for="statXpProgress">{{ t("XP-Fortschritt (%)") }}</label>
+                                        <input type="number" step="0.01" min="0" max="99.99" id="statXpProgress" value="0" title="{{ t('Fortschritt zur nächsten Erfahrungsstufe in Prozent') }}" aria-describedby="statXpProgressNote" />
+                                        <small class="field-note" id="statXpProgressNote">{{ t("0–99,99 % bis zum nächsten Level.") }}</small>
+                                    </div>
+                                </div>
+                            </section>
+                        </div>
+                        <section class="player-position">
+                            <h3>{{ t("Position") }}</h3>
+                            <div class="row player-location-row">
+                                <div class="field-group col">
+                                    <label for="statDimensionId">{{ t("Dimension") }}</label>
+                                    <select id="statDimensionId" class="select-field" title="{{ t('Aktuelle beziehungsweise gewählte Spielerdimension') }}">
+                                        <option value="" disabled selected>{{ t("Unbekannt") }}</option>
+                                        <option value="0">{{ t("Oberwelt") }}</option>
+                                        <option value="1">{{ t("Nether") }}</option>
+                                        <option value="2">{{ t("Das Ende") }}</option>
+                                    </select>
+                                </div>
+                                <div class="field-group col">
+                                    <label for="statPosX">{{ t("X-Koordinate") }}</label>
+                                    <input type="number" step="any" id="statPosX" value="0" title="{{ t('Position des Spielers auf der X-Achse (Ost/West)') }}" />
+                                </div>
+                                <div class="field-group col">
+                                    <label for="statPosY">{{ t("Y-Koordinate") }}</label>
+                                    <input type="number" step="any" id="statPosY" value="70" title="{{ t('Position des Spielers auf der Y-Achse (Höhe)') }}" />
+                                </div>
+                                <div class="field-group col">
+                                    <label for="statPosZ">{{ t("Z-Koordinate") }}</label>
+                                    <input type="number" step="any" id="statPosZ" value="0" title="{{ t('Position des Spielers auf der Z-Achse (Nord/Süd)') }}" />
                                 </div>
                             </div>
-                            <small class="field-note location-conversion-safety">{{ t("Zielposition vor dem Speichern prüfen.") }}</small>
-                            <small id="locationConversionNote" class="field-note location-conversion-note" hidden></small>
-                        </div>
-                        <div class="row">
-                            <div class="field-group col">
-                                <label for="statHealth">{{ t("Lebenspunkte") }}</label>
-                                <input type="number" step="0.5" min="0" max="1000" id="statHealth" value="20.0" title="{{ t('Aktuelle Lebenspunkte (Standard 20, max 1000)') }}" />
+                            <div class="location-actions">
+                                <button id="btnConvertOverworldNether" aria-describedby="locationConversionNote" class="btn btn-secondary btn-sm" type="button" disabled>{{ t("Oberwelt ↔ Nether umrechnen") }}</button>
+                                <div class="location-conversion-help">
+                                    <button id="btnConversionHelp" class="btn-text" type="button" popovertarget="conversionHelp" aria-haspopup="dialog"><span aria-hidden="true">ⓘ</span> {{ t("Zur Umrechnung") }}</button>
+                                    <div id="conversionHelp" popover="auto" role="dialog" aria-labelledby="conversionHelpTitle">
+                                        <div class="conversion-help-header"><strong id="conversionHelpTitle">{{ t("Zur Umrechnung") }}</strong><button type="button" class="btn btn-secondary btn-sm" popovertarget="conversionHelp" popovertargetaction="hide">{{ t("Schließen") }}</button></div>
+                                    <div class="location-conversion-explanation">
+                                        <p><strong>{{ t("Wozu dient das?") }}</strong> {{ t("Berechnet die entsprechende X-/Z-Position in der anderen Dimension nach dem Koordinatenverhältnis von Netherportalen.") }}</p>
+                                        <p>{{ t("Oberwelt → Nether: X und Z ÷ 8. Nether → Oberwelt: X und Z × 8. Die Höhe (Y) bleibt unverändert.") }}</p>
+                                        <p>{{ t("Die Dimensionsauswahl verändert keine Koordinaten. „Umrechnen“ wählt die andere Dimension und passt X und Z an.") }}</p>
+                                        <p>{{ t("Bestehende Portale und sichere Standplätze werden nicht geprüft. Ein tatsächliches Portal kann an einer abweichenden Position enden.") }}</p>
+                                    </div>
+                                    </div>
+                                </div>
+                                <small class="field-note location-conversion-safety">{{ t("Zielposition vor dem Speichern prüfen.") }}</small>
+                                <small id="locationConversionNote" class="field-note location-conversion-note" hidden></small>
                             </div>
-                            <div class="field-group col">
-                                <label for="statGamemode">{{ t("Spielmodus") }}</label>
-                                <input type="text" id="statGamemode" value="{{ t('Unbekannt') }}" readonly title="{{ t('Read-only: Spieler-Gamemode wird angezeigt, aber vom Editor nicht geändert.') }}" />
-                                <small class="field-note">{{ t("Read-only. Welt-/Servermodus kann abweichen.") }}</small>
-                            </div>
-                            <div class="field-group col">
-                                <label for="statXpLevel">{{ t("XP-Level") }}</label>
-                                <input type="number" min="0" max="24791" id="statXpLevel" value="0" title="{{ t('Erfahrungsstufe (max 24791)') }}" />
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="field-group col">
-                                <label for="statXpProgress">{{ t("XP-Fortschritt (%)") }}</label>
-                                <input type="number" step="0.01" min="0" max="99.99" id="statXpProgress" value="0" title="{{ t('Fortschritt zur nächsten Erfahrungsstufe in Prozent') }}" aria-describedby="statXpProgressNote" />
-                                <small class="field-note" id="statXpProgressNote">{{ t("0–99,99 %. Bei 100 % beginnt das nächste Level mit 0 %.") }}</small>
-                            </div>
-                            <div class="field-group col">
-                                <label for="statFoodLevel">{{ t("Hungerleiste (0–20)") }}</label>
-                                <input type="number" min="0" max="20" id="statFoodLevel" value="20" title="{{ t('Hungerleiste (0–20)') }}" aria-describedby="statFoodLevelNote" />
-                                <small class="field-note" id="statFoodLevelNote">{{ t("20 = voll, 0 = leer.") }}</small>
-                            </div>
-                            <div class="field-group col">
-                                <label for="statFoodSaturation">{{ t("Sättigung (0–20)") }}</label>
-                                <input type="number" step="0.1" min="0" max="20" id="statFoodSaturation" value="20.0" title="{{ t('Sättigungswert – bestimmt, wie lange die Hungerleiste voll bleibt (0–20)') }}" aria-describedby="statFoodSaturationNote" />
-                                <small class="field-note" id="statFoodSaturationNote">{{ t("Versteckter Nahrungspuffer: Ein höherer Wert verzögert Hunger.") }}</small>
-                            </div>
-                        </div>
-                        <button id="btnApplyStats" class="btn btn-primary full-width">{{ t("Stats aktualisieren 🏃") }}</button>
+                        </section>
+                        <small id="statsFormError" class="field-note" role="alert" hidden></small>
+                        <button id="btnApplyStats" class="btn btn-primary player-apply">{{ t("Spielerwerte übernehmen") }}</button>
                     </div>
 
 
                     <!-- Tab Dashboard Analysis -->
-                    <div class="tab-content-dash" id="dashAnalysis">
-                        <div class="backup-header-section">
-                            <div>
-                                <h3>{{ t("Spielerdiagnose") }}</h3>
-                                <p class="hint-text">{{ t("Hinweise zur Bearbeitbarkeit des geladenen Spielers und seiner Daten. Technische Details helfen bei der Fehlersuche.") }}</p>
-                            </div>
-                            <div class="inline-actions">
-                                <button id="btnCopyWorldAnalysis" class="btn btn-secondary btn-sm" type="button">{{ t("Diagnose kopieren") }}</button>
-                            </div>
-                        </div>
+                    <div class="tab-content-dash" id="dashAnalysis" role="tabpanel" aria-labelledby="dashAnalysisTab">
                         <div id="worldAnalysisPanel" class="world-analysis-panel">
                             <div class="no-backups">{{ t("Diagnose wird nach dem Laden einer Welt angezeigt.") }}</div>
                         </div>
+                        <button id="btnCopyWorldAnalysis" class="btn btn-secondary btn-sm" type="button">{{ t("Diagnose kopieren") }}</button>
                     </div>
 
                     <!-- Tab Dashboard Player Tools -->
-                    <div class="tab-content-dash" id="dashPlayerTools">
-                        <div class="backup-header-section">
-                            <div>
-                                <h3>{{ t("Vergleichen & Übernehmen") }}</h3>
-                                <p class="hint-text">{{ t("Vergleiche Spieler oder übernimm gezielt Inventarbereiche. Änderungen bleiben lokal, bis du bewusst speicherst.") }}</p>
-                            </div>
-                        </div>
-                        <div class="player-tools-grid">
-                            <section class="diagnostic-details-card">
-                                <h4>{{ t("Spieler vergleichen") }}</h4>
+                    <div class="tab-content-dash" id="dashPlayerTools" role="tabpanel" aria-labelledby="dashPlayerToolsTab">
+                        <p id="playerToolsEmpty" class="hint-text" hidden>{{ t("Zum Vergleichen und Übernehmen brauchst du einen zweiten bearbeitbaren Spieler in dieser Welt.") }}</p>
+                        <div id="playerToolsContent">
+                            <div class="player-source">
                                 <div class="field-group">
-                                    <label for="comparePlayerSelect">{{ t("Vergleichen mit") }}</label>
-                                    <select id="comparePlayerSelect" class="select-field"></select>
-                                </div>
-                                <button id="btnComparePlayer" class="btn btn-secondary full-width" type="button">{{ t("Vergleich anzeigen") }}</button>
-                            </section>
-                            <section class="diagnostic-details-card">
-                                <h4>{{ t("Inventar übernehmen") }}</h4>
-                                <div class="field-group">
-                                    <label for="copySourcePlayerSelect">{{ t("Quelle") }}</label>
+                                    <label for="copySourcePlayerSelect">{{ t("Quellspieler") }}</label>
                                     <select id="copySourcePlayerSelect" class="select-field"></select>
                                 </div>
-                                <div class="copy-options">
-                                    <label><input type="checkbox" id="copyInventoryArea" checked> {{ t("Inventar + Ausrüstung") }}</label>
-                                    <label><input type="checkbox" id="copyEnderArea"> {{ t("Enderchest") }}</label>
-                                    <label><input type="checkbox" id="copyStatsArea"> Stats</label>
+                                <div class="player-target">
+                                    <span>{{ t("Zielspieler") }}</span>
+                                    <strong id="playerToolsTarget"></strong>
                                 </div>
-                                <button id="btnCopyFromPlayer" class="btn btn-primary full-width" type="button">{{ t("Aus Quelle übernehmen") }}</button>
-                                <p class="hint-text">{{ t("Vor dem Übernehmen wird ein Undo-Snapshot erstellt. Speichern schreibt erst nach deiner Save-Prüfung.") }}</p>
-                            </section>
-                        </div>
-                        <div id="playerToolsPanel" class="player-tools-panel">
-                            <div class="no-backups">{{ t("Wähle einen anderen Spieler, um Vergleich oder Übernahme vorzubereiten.") }}</div>
+                                <button id="btnComparePlayer" class="btn btn-secondary" type="button" aria-controls="playerToolsPanel">{{ t("Vergleich anzeigen") }}</button>
+                            </div>
+                            <div id="playerToolsPanel" class="player-tools-panel" aria-live="polite"></div>
+                            <fieldset class="copy-options">
+                                <legend>{{ t("Bereiche übernehmen") }}</legend>
+                                <label><input type="checkbox" id="copyInventoryArea" checked> {{ t("Inventar + Ausrüstung") }}</label>
+                                <label><input type="checkbox" id="copyEnderArea"> {{ t("Enderchest") }}</label>
+                                <label><input type="checkbox" id="copyStatsArea"> {{ t("Spielerwerte inkl. Position") }}</label>
+                            </fieldset>
+                            <div class="player-copy-actions">
+                                <p class="hint-text">{{ t("Die ausgewählten Bereiche werden im Entwurf des Zielspielers ersetzt. Du kannst die Übernahme rückgängig machen.") }}</p>
+                                <button id="btnCopyFromPlayer" class="btn btn-primary" type="button">{{ t("Auswahl übernehmen") }}</button>
+                            </div>
                         </div>
                     </div>
 
                     <!-- Tab Dashboard Effects -->
-                    <div class="tab-content-dash" id="dashEffects">
+                    <div class="tab-content-dash" id="dashEffects" role="tabpanel" aria-labelledby="dashEffectsTab">
                         <div class="effect-abilities-layout">
-                            <!-- Abilities Section -->
-                            <div class="abilities-section">
-                                <h3>{{ t("Fähigkeiten 🦸") }}</h3>
-                                <div class="ability-scope-note" id="abilityScopeNote">
-                                    {{ t("Diese Werte gelten nur für den ausgewählten Spieler. Der Welt-Standardspielmodus und Achievement-Flags in level.dat werden hier nicht geändert.") }}
-                                    {{ t("Fliegen, Unverwundbarkeit, sofortigen Blockabbau und Baurechte leitet Minecraft aus Spielmodus und Spielerberechtigung ab. Diese Einstellungen werden in Minecraft vorgenommen.") }}
-                                </div>
-                                <div class="row" style="margin-top: 8px;">
-                                    <div class="field-group col">
-                                        <label for="abMovementSpeed">{{ t("Laufgeschwindigkeit (0–1)") }}</label>
-                                        <input type="number" id="abMovementSpeed" step="0.01" min="0" max="1" value="0.1" aria-describedby="abMovementSpeedNote abilityMovementLockNote" />
-                                        <small class="field-note" id="abMovementSpeedNote">{{ t("Vanilla-Standard: 0,1 · Attribut minecraft:movement. Passt das Lauf-Sichtfeld mit an.") }}</small>
-                                    </div>
-                                    <div class="field-group col">
-                                        <label for="abWalkSpeed">{{ t("Lauf-Sichtfeld (walkSpeed, 0–1)") }}</label>
-                                        <input type="number" id="abWalkSpeed" step="0.01" min="0" max="1" value="0.1" aria-describedby="abWalkSpeedNote" />
-                                        <small class="field-note" id="abWalkSpeedNote">{{ t("Vanilla-Standard: 0,1 · Wirkt in Bedrock nur auf das Sichtfeld, nicht auf die Geschwindigkeit.") }}</small>
-                                    </div>
-                                </div>
-                                <div class="ability-risk-note" id="abilityMovementLockNote" hidden></div>
-                                <div class="row" style="margin-top: 8px;">
-                                    <div class="field-group col">
-                                        <label for="abFlySpeed">{{ t("Flug-Geschwindigkeit (flySpeed, 0–1)") }}</label>
-                                        <input type="number" id="abFlySpeed" step="0.01" min="0" max="1" value="0.05" aria-describedby="abFlySpeedNote" />
-                                        <small class="field-note" id="abFlySpeedNote">{{ t("Vanilla-Standard: 0,05 · Waagerechtes Fliegen.") }}</small>
-                                    </div>
-                                    <div class="field-group col">
-                                        <label for="abVerticalFlySpeed">{{ t("Vertikale Flug-Geschwindigkeit (verticalFlySpeed, 0–20)") }}</label>
-                                        <input type="number" id="abVerticalFlySpeed" step="0.1" min="0" max="20" value="1" aria-describedby="abVerticalFlySpeedNote" />
-                                        <small class="field-note" id="abVerticalFlySpeedNote">{{ t("Vanilla-Standard: 1 · Steigen und Sinken beim Fliegen.") }}</small>
-                                    </div>
-                                </div>
-                                <div class="ability-speed-actions">
-                                    <small class="field-note">{{ t("Abweichende Werte können die Bewegung stark verändern.") }}</small>
-                                    <button id="btnResetAbilitySpeeds" class="btn btn-secondary btn-sm" type="button">{{ t("Standardwerte") }}</button>
-                                </div>
-                            </div>
-
                             <!-- Active Effects Section -->
                             <div class="effects-section">
                                 <div class="effects-header">
-                                    <h3>{{ t("Aktive Effekte 🧪") }}</h3>
+                                    <h3>{{ t("Aktive Effekte") }}</h3>
                                     <button id="btnOpenEffectPicker" class="btn btn-secondary btn-sm" type="button" aria-haspopup="dialog" aria-controls="effectPickerDialog">{{ t("+ Effekt hinzufügen") }}</button>
                                 </div>
                                 <dialog id="effectPickerDialog" class="effect-catalog-dialog" aria-labelledby="effectCatalogTitle">
@@ -759,8 +638,44 @@
                                     <div class="no-backups">{{ t("Keine aktiven Effekte.") }}</div>
                                 </div>
                             </div>
+                            <!-- Abilities Section -->
+                            <details class="abilities-section" id="abilitySettings">
+                                <summary>{{ t("Geschwindigkeit & Sichtfeld") }}</summary>
+                                <div class="ability-scope-note" id="abilityScopeNote">
+                                    {{ t("Ob du fliegen oder bauen darfst, hängt in Minecraft von Spielmodus und Spielerberechtigung ab.") }}
+                                </div>
+                                <div class="row">
+                                    <div class="field-group col">
+                                        <label for="abMovementSpeed">{{ t("Laufgeschwindigkeit (0–1)") }}</label>
+                                        <input type="number" id="abMovementSpeed" step="0.01" min="0" max="1" value="0.1" aria-describedby="abMovementSpeedNote abilityMovementLockNote" />
+                                        <small class="field-note" id="abMovementSpeedNote">{{ t("Standard 0,1 · Passt auch das Sichtfeld an.") }}</small>
+                                    </div>
+                                    <div class="field-group col">
+                                        <label for="abWalkSpeed">{{ t("Sichtfeld beim Laufen (0–1)") }}</label>
+                                        <input type="number" id="abWalkSpeed" step="0.01" min="0" max="1" value="0.1" aria-describedby="abWalkSpeedNote" />
+                                        <small class="field-note" id="abWalkSpeedNote">{{ t("Standard 0,1 · Wirkt nur auf das Sichtfeld.") }}</small>
+                                    </div>
+                                </div>
+                                <div class="ability-risk-note" id="abilityMovementLockNote" hidden></div>
+                                <div class="row">
+                                    <div class="field-group col">
+                                        <label for="abFlySpeed">{{ t("Fluggeschwindigkeit (0–1)") }}</label>
+                                        <input type="number" id="abFlySpeed" step="0.01" min="0" max="1" value="0.05" aria-describedby="abFlySpeedNote" />
+                                        <small class="field-note" id="abFlySpeedNote">{{ t("Standard 0,05 · Horizontaler Flug.") }}</small>
+                                    </div>
+                                    <div class="field-group col">
+                                        <label for="abVerticalFlySpeed">{{ t("Steigen und Sinken (0–20)") }}</label>
+                                        <input type="number" id="abVerticalFlySpeed" step="0.1" min="0" max="20" value="1" aria-describedby="abVerticalFlySpeedNote" />
+                                        <small class="field-note" id="abVerticalFlySpeedNote">{{ t("Standard 1 · Vertikaler Flug.") }}</small>
+                                    </div>
+                                </div>
+                                <div class="ability-speed-actions">
+                                    <small class="field-note">{{ t("Abweichende Werte können die Bewegung stark verändern.") }}</small>
+                                    <button id="btnResetAbilitySpeeds" class="btn btn-secondary btn-sm" type="button">{{ t("Standardwerte") }}</button>
+                                </div>
+                            </details>
                         </div>
-                        <button id="btnApplyEffects" class="btn btn-primary full-width">{{ t("Effekte & Fähigkeiten übernehmen ✔️") }}</button>
+                        <button id="btnApplyEffects" class="btn btn-primary player-apply">{{ t("Effekte & Fähigkeiten übernehmen") }}</button>
                     </div>
 
                     <!-- Tab Dashboard Backups -->
@@ -980,8 +895,8 @@
                                 </div></details>
 
                                 <div class="update-db-actions">
-                                    <button id="btnUpdateDbDryRun" class="btn btn-secondary"{% if app_config.read_only %} disabled{% endif %}>{{ t("Änderungen prüfen") }}</button>
-                                    <button id="btnUpdateDbApply" class="btn btn-primary" aria-describedby="updateDbActionHint"{% if app_config.read_only %} disabled{% endif %}>{{ t("Update anwenden") }}</button>
+                                    <button id="btnUpdateDbDryRun" class="btn btn-primary"{% if app_config.read_only %} disabled{% endif %}>{{ t("Update-Vorschau") }}</button>
+                                    <button id="btnUpdateDbApply" class="btn btn-secondary" aria-describedby="updateDbActionHint"{% if app_config.read_only %} disabled{% endif %}>{{ t("Update anwenden") }}</button>
                                 </div>
                             </div>
                             <p id="updateDbActionHint" class="hint-text">{{ t("Prüfe zuerst die Vorschau. Erst „Update anwenden“ übernimmt Änderungen an der Item-Datenbank.") }}</p>
@@ -1009,9 +924,19 @@
                      selection; no placeholder buttons can mutate an item. -->
                 <section class="glass-card studio-inspector-standby" id="studioInspectorStandby"
                          aria-label="{{ t('Slot-Details') }}">
-                    <div class="card-header">
-                        <h2>{{ t("Slot-Details") }}</h2>
-                    </div>
+                    <section class="focus-player-summary" id="focusPlayerSummary" aria-label="{{ t('Spieler-Übersicht') }}">
+                        <div class="focus-summary-heading">
+                            <h2>{{ t('Spieler-Übersicht') }}</h2>
+                            <span class="focus-summary-subtitle" id="focusSummaryPlayerName">—</span>
+                        </div>
+                        <small class="focus-summary-subtitle" id="focusStatsDraft" hidden>{{ t("Entwurf · noch nicht übernommen") }}</small>
+                        <div class="focus-player-vitals">
+                            <div><span>{{ t('Lebenspunkte') }}</span><strong id="focusVitalHealth">—</strong></div>
+                            <div><span>{{ t('Hungerleiste (0–20)') }}</span><strong id="focusVitalFood">—</strong></div>
+                            <div><span>{{ t('XP-Level') }}</span><strong id="focusVitalXp">—</strong></div>
+                        </div>
+                        <button type="button" class="focus-summary-edit btn btn-secondary btn-sm" data-workflow-view="player-edit">{{ t('Spielerdaten bearbeiten') }} ↗</button>
+                    </section>
                     <div class="studio-inspector-empty">
                         <span class="studio-inspector-empty-icon" aria-hidden="true">▦</span>
                         <strong>{{ t("Kein Slot ausgewählt") }}</strong>
@@ -1029,7 +954,7 @@
                     <div class="field-group">
                         <div class="item-picker-header">
                             <label for="bulkItemSearch">{{ t("Gegenstand auswählen") }}</label>
-                            <button id="btnBrowserBulk" class="btn btn-secondary btn-sm" type="button">{{ t("📖 Item-Browser") }}</button>
+                            <button id="btnBrowserBulk" class="btn btn-secondary btn-sm" type="button">{{ t("Katalog öffnen") }}</button>
                         </div>
                         <div class="autocomplete-wrapper">
                             <input type="text" id="bulkItemSearch" placeholder="{{ t('Suche nach Item...') }}" title="{{ t('Gib einen Item-Namen ein, z.B. diamond_sword') }}" />
@@ -1062,8 +987,19 @@
                 <!-- Single Slot Detail Editor -->
                 <div class="glass-card tool-card" id="detailEditorPanel" style="display: none;">
                     <div class="card-header">
-                        <h2>{{ t("Slot-Editor (Slot") }} <span id="detailSlotNum">0</span>)</h2>
+                        <h2 id="detailEditorTitle">{{ t("Item bearbeiten") }}</h2>
                         <button id="btnCloseDetail" class="btn-text">{{ t("Schließen") }}</button>
+                    </div>
+
+                    <div class="field-group slot-picker">
+                        <div class="item-picker-header">
+                            <label for="detailItemSearch">{{ t("Name oder ID") }}</label>
+                            <button id="btnBrowserDetail" class="btn btn-secondary btn-sm" type="button">{{ t("Katalog öffnen") }}</button>
+                        </div>
+                        <div class="autocomplete-wrapper">
+                            <input type="text" id="detailItemSearch" placeholder="{{ t('z. B. Diamant') }}" />
+                            <div class="autocomplete-list" id="detailItemAutocomplete"></div>
+                        </div>
                     </div>
 
                     <div class="slot-quick-actions" id="slotQuickActions" aria-label="{{ t('Schnellaktionen für den ausgewählten Slot') }}">
@@ -1074,7 +1010,6 @@
                         <button id="btnSpecialItem" class="btn btn-primary btn-sm" type="button" hidden>{{ t("Inhalte bearbeiten") }}</button>
                         <div class="slot-quick-buttons">
                             <button id="btnQuickClearSlot" class="btn btn-secondary btn-danger-soft btn-sm" type="button">{{ t("Slot leeren") }}</button>
-                            <button id="btnInspectSlotNbt" class="btn btn-secondary btn-sm" type="button">{{ t("NBT-Details") }}</button>
                             <button id="btnQuickMaxStack" class="btn btn-secondary btn-sm" type="button">{{ t("Max-Stack") }}</button>
                             <button id="btnQuickRepairSlot" class="btn btn-secondary btn-sm" type="button" title="{{ t('Setzt die Abnutzung dieses haltbaren Items auf 0.') }}">{{ t("Reparieren") }}</button>
                         </div>
@@ -1088,16 +1023,6 @@
 
                     <!-- Tab General -->
                     <div class="tab-content active" id="tabGeneral">
-                        <div class="field-group">
-                            <div class="item-picker-header">
-                                <label for="detailItemSearch">{{ t("Gegenstand") }}</label>
-                                <button id="btnBrowserDetail" class="btn btn-secondary btn-sm" type="button">{{ t("📖 Item-Browser") }}</button>
-                            </div>
-                            <div class="autocomplete-wrapper">
-                                <input type="text" id="detailItemSearch" placeholder="minecraft:diamond_sword" />
-                                <div class="autocomplete-list" id="detailItemAutocomplete"></div>
-                            </div>
-                        </div>
                         <div class="row">
                             <div class="field-group col">
                                 <label for="detailCount">{{ t("Menge") }}</label>
@@ -1155,11 +1080,18 @@
                             <label for="detailCustomName">{{ t("Benutzerdefinierter Name") }}</label>
                             <input type="text" id="detailCustomName" placeholder="{{ t('Z.B. Drachentöter') }}" />
                         </div>
-                        <div class="field-group">
-                            <label for="detailLore">{{ t("Beschreibung (Lore – eine Zeile pro Eintrag)") }}</label>
-                            <textarea id="detailLore" rows="3" aria-describedby="detailLoreHint" placeholder="{{ t('Z.B. Die legendäre Klinge...') }}"></textarea>
-                            <small id="detailLoreHint" class="lore-hint">{{ t("Wird in Minecraft angezeigt. Im normalen Spiel gibt es dafür kein Eingabefeld.") }}</small>
-                        </div>
+                        <details class="slot-advanced" id="slotAdvanced">
+                            <summary>{{ t("Erweitert") }}</summary>
+                            <div class="field-group">
+                                <label for="detailLore">{{ t("Beschreibung (Lore – eine Zeile pro Eintrag)") }}</label>
+                                <textarea id="detailLore" rows="3" aria-describedby="detailLoreHint" placeholder="{{ t('Z.B. Die legendäre Klinge...') }}"></textarea>
+                                <small id="detailLoreHint" class="lore-hint">{{ t("Wird in Minecraft angezeigt. Im normalen Spiel gibt es dafür kein Eingabefeld.") }}</small>
+                            </div>
+                            <div class="slot-technical">
+                                <span>{{ t("Technischer Slot") }} <span id="detailSlotNum">0</span></span>
+                                <button id="btnInspectSlotNbt" class="btn btn-secondary btn-sm" type="button">{{ t("NBT-Details") }}</button>
+                            </div>
+                        </details>
                         <div class="detail-preview-card" id="detailPreview" aria-live="polite">
                             <div class="detail-preview-icon" id="detailPreviewIcon">▫️</div>
                             <div class="detail-preview-body">
@@ -1185,7 +1117,7 @@
                             </div>
                         </div>
                     </div>
-                    <p class="hint-text">{{ t("Gültige Änderungen werden direkt in den Slot übernommen. Erst „Speichern“ schreibt in die Welt.") }}</p>
+                    <p class="hint-text">{{ t("Deine Änderungen bleiben im Editor, bis du sie prüfst und speicherst.") }}</p>
                 </div>
 
             </div>
@@ -1258,10 +1190,12 @@
     <div id="confirmOverlay" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="confirmMessage">
         <div class="modal-box">
             <div class="modal-icon">⚠️</div>
+            <h2 id="confirmHeading" hidden></h2>
             <div class="modal-message" id="confirmMessage"></div>
             <div class="modal-actions">
                 <button id="confirmCancel" class="btn btn-secondary">{{ t("Abbrechen") }}</button>
                 <button id="confirmOk" class="btn btn-primary">{{ t("Fortfahren") }}</button>
+                <button id="confirmDiscard" class="btn-text" type="button" hidden></button>
             </div>
         </div>
     </div>
@@ -1273,7 +1207,7 @@
     <div id="firstRunSetupOverlay" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="firstRunSetupTitle">
         <div class="modal-box first-run-box">
             <div class="first-run-header">
-                <h3 id="firstRunSetupTitle">{{ t("Einrichtung abschließen") }}</h3>
+                <h3 id="firstRunSetupTitle">{{ t("Assistent für Item-Daten und Icons") }}</h3>
                 <p>{{ t("Item-Namen und Icons stammen aus offiziellen Mojang-Daten und werden erst auf deine Bestätigung geladen. Der Editor funktioniert auch ohne, zeigt dann aber weniger Items und nur Ersatzsymbole.") }}</p>
             </div>
             <ul class="first-run-todos">
@@ -1315,12 +1249,13 @@
         <div class="modal-box save-review-box">
             <div class="save-review-header">
                 <div>
-                    <div class="eyebrow">{{ t("Speichern prüfen") }}</div>
+                    <div class="eyebrow">{{ t("Vor dem Speichern") }}</div>
                     <h3 id="saveReviewTitle">{{ t("Änderungsübersicht") }}</h3>
                     <p>{{ t("Prüfe kurz, was in die Welt geschrieben wird. Vorher wird automatisch ein ZIP-Backup erstellt.") }}</p>
                 </div>
                 <button id="btnSaveReviewClose" class="btn-text" type="button">{{ t("Schließen") }}</button>
             </div>
+            <p class="write-notice" role="status" hidden></p>
             <div id="saveReviewSummary" class="save-review-summary"></div>
             <details class="decision-log-panel save-review-decision-log" id="saveReviewDecisionDetails">
                 <summary>{{ t("Warum erlaubt/blockiert der Editor das?") }}</summary>
@@ -1551,10 +1486,18 @@
     <div id="helpOverlay" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
         <div class="modal-box help-box">
             <div class="help-header">
-                <h3 id="helpTitle">{{ t("⌨️ Tastenkürzel & Tipps") }}</h3>
+                <h3 id="helpTitle">{{ t("Hilfe") }}</h3>
                 <button id="btnHelpClose" class="btn-text">{{ t("✕ Schließen") }}</button>
             </div>
             <div class="help-content">
+                <h4>{{ t("Erste Schritte") }}</h4>
+                <ol class="studio-help-steps">
+                    <li>{{ t("Schließe Minecraft oder stoppe den Server und sichere deine Welt.") }}</li>
+                    <li>{{ t("Lade die Welt und wähle bei mehreren Spielern den gewünschten Namen.") }}</li>
+                    <li>{{ t("Tippe auf einen Slot. Wähle ein Item aus dem Katalog oder ändere die Menge.") }}</li>
+                    <li>{{ t("Prüfe deine Änderungen. Erst „Backup erstellen & speichern“ schreibt sie in die Welt.") }}</li>
+                </ol>
+                <details class="studio-shortcuts"><summary>{{ t("Tastenkürzel und Maus") }}</summary>
                 <table class="help-table">
                     <tr><td><kbd>Strg+Z</kbd></td><td>{{ t("Rückgängig") }}</td></tr>
                     <tr><td><kbd>Strg+Y</kbd></td><td>{{ t("Wiederholen") }}</td></tr>
@@ -1567,6 +1510,7 @@
                     <tr><td>{{ t("Schnellaktionen") }}</td><td>{{ t("Slot leeren, Max-Stack setzen oder beschädigte Items reparieren") }}</td></tr>
                     <tr><td>{{ t("Übersicht") }}</td><td>{{ t("Inventar-Zähler und Sitzungs-Verlauf helfen beim Nachvollziehen vor dem Speichern") }}</td></tr>
                 </table>
+                </details>
                 <hr>
                 <div class="help-principles">
                     <strong>{{ t("Sicher arbeiten") }}</strong>

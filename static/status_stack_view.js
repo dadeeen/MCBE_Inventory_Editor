@@ -98,14 +98,17 @@
         const severity = activeIssue ? entryType(activeIssue) : "info";
         const latestType = latestEntry ? entryType(latestEntry) : "info";
         const openCount = issues.length;
-        const headline = t("Meldungen");
+        const presence = issues.find(entry => entry.key === "world-presence");
+        const headline = presence
+            ? (entryType(presence) === "error" ? t("Parallel bearbeitet") : t("Parallel geöffnet"))
+            : t("Meldungen");
         // Anzeige-Grenze: Server-Meldungen laufen durch t(); unbekannte Texte
         // bleiben unverändert (deutsche Quelle als Fallback).
         const summary = currentEntry?.message ? t(currentEntry.message) : t("Keine Hinweise");
         const latestStatusLabel = STATUS_META[latestType]?.label || STATUS_META.info.label;
         return {
             countText: openCount ? String(openCount) : STATUS_META[severity].icon,
-            entries,
+            entries: presence ? [presence, ...entries.filter(entry => entry !== presence)] : entries,
             hasWarning: severity === "warning",
             hasError: severity === "error",
             openCount,
@@ -123,7 +126,8 @@
         return entries.length
             ? entries.map(entry => {
                 const type = entryType(entry);
-                const meta = STATUS_META[type];
+                const meta = entry.key === "world-presence" && type === "error"
+                    ? { label: t("Parallel bearbeitet"), icon: "!" } : STATUS_META[type];
                 const active = entryIsActive(entry);
                 // The page runs the action of the notice with this key.
                 const action = active && entry.key && entry.action?.label

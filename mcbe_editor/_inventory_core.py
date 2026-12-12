@@ -471,6 +471,9 @@ def _scalar_stat_opaque_fields(player_tag):
                     break
             except (AttributeError, TypeError):
                 continue
+        # The writer also updates a matching Attributes entry, even with a readable scalar.
+        if field_name not in opaque and (attribute := _attribute_stat_field_opaque(player_tag, field_name)):
+            opaque[field_name] = attribute
     return opaque
 
 

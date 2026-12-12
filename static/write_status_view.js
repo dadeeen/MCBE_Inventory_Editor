@@ -154,7 +154,8 @@
         const labelMap = { online: "online", offline: "offline", unknown: t("unbekannt") };
         const serverName = status.server_name || appConfig.server_name || "Bedrock Server";
         const className = `server-status-badge ${statusText} ${gate.allowed ? "allowed" : "blocked"}`;
-        const writeText = gate.allowed ? t("Schreiben freigegeben") : t("Schreiben gesperrt");
+        const writeText = gate.allowed ? t("Schreiben freigegeben")
+            : gate.requires_unknown_server_confirmation === true ? t("Bestätigung nötig") : t("Schreiben gesperrt");
         const manualStopTitle = t("Der Editor stoppt Minecraft oder den Bedrock-Server nicht automatisch. Stoppe den Server manuell in deiner Umgebung, bevor du Welten bearbeitest.");
         if (gate.status_check_failed === true) {
             return {
@@ -424,6 +425,16 @@
 
         function updateWriteControls() {
             const gate = effectiveWriteGate();
+            const confirm = gate?.requires_unknown_server_confirmation === true && !gate?.allowed;
+            if (serverStatusBadge?.dataset) serverStatusBadge.dataset.confirmBeforeWrite = String(confirm);
+            const message = confirm
+                ? t("Serverstatus unbekannt. Bestätige vor dem Speichern, dass Minecraft oder der Server beendet ist.")
+                : writeBlocked() ? gate?.reason || t("Schreiben gesperrt") : "";
+            for (const notice of elements.writeNotices || []) {
+                if (notice.textContent !== message) notice.textContent = message;
+                notice.hidden = !message;
+                notice.classList.toggle("blocked", !confirm && Boolean(message));
+            }
             const busy = getIsSaving() || getIsLoading();
             const blocked = busy || (gate?.allowed === false && gate?.requires_unknown_server_confirmation !== true);
             if (editorContainer) editorContainer.inert = busy;
@@ -573,6 +584,7 @@
     function collectWriteGateElements(doc = document) {
         return {
             serverStatusBadge: doc.getElementById("serverStatusBadge"),
+            writeNotices: doc.querySelectorAll(".write-notice"),
             editorContainer: doc.querySelector?.(".app-container") || null,
             saveButtons: [
                 doc.getElementById("btnSave"),

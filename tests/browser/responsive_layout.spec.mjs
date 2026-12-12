@@ -1,18 +1,18 @@
 import { expect, test } from "@playwright/test";
 import {
+  expandAbilities,
+  expandSlotDetails,
   collectBrowserErrors,
   openAppWithEmptyWorldScan,
   openDragFixture,
   captureBrowserEvidence,
   selectSetting,
-  selectLayout,
 } from "./fixtures/app.mjs";
 
 test("Studio uses one stable inspector track for empty, single and multiple slot selections", async ({ page }) => {
   const errors = collectBrowserErrors(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openDragFixture(page);
-  await selectSetting(page, "layoutSelect", "studio");
 
   const measurements = async () => page.evaluate(() => {
     const slot = document.querySelector('.main-inventory-grid [data-slot="9"]');
@@ -54,11 +54,7 @@ test("Studio uses one stable inspector track for empty, single and multiple slot
   await expect(page.locator("#multiSelectPanel")).toBeHidden();
   expect((await measurements()).slotWidth).toBeCloseTo(initial.slotWidth, 1);
 
-  // The new placeholder is exclusively a Studio desktop feature; the real
-  // forms and their selected data are shared unchanged across layouts.
-  await selectSetting(page, "layoutSelect", "focus");
-  await expect(page.locator("#studioInspectorStandby")).toBeHidden();
-  await selectLayout(page, "classic");
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator("#studioInspectorStandby")).toBeHidden();
   expect(errors).toEqual([]);
 });
@@ -68,24 +64,21 @@ test(`inventory review actions stay in the global change workflow (${width}px)`,
   await page.setViewportSize({width, height: 900});
   await openDragFixture(page, {stack_limits: {"minecraft:stone": 64}});
   if (width === 390) await selectSetting(page, 'themeSelect', 'light');
-  for (const layout of ['classic', 'studio', 'focus']) {
-    await selectLayout(page, layout);
-    await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
-    const before = await page.locator('#inventoryContainer').evaluate(el => el.getBoundingClientRect().top + scrollY);
-    await page.locator('[data-slot="0"]').click();
-    if (layout === 'classic' && width <= 1024) await page.locator('.btn-toggle[data-panel="right"]').click();
-    await page.locator('#detailCount').fill(layout === 'classic' ? '2' : layout === 'studio' ? '3' : '4');
-    await page.locator("#detailSlotNum").click();
-    await expect(page.locator('#safeEditBanner')).toBeHidden();
-    if (width > 1024) expect(await page.locator('#inventoryContainer').evaluate(el => el.getBoundingClientRect().top + scrollY)).toBeCloseTo(before, 0);
-    await page.locator(layout === 'classic' ? '.app-workflow-nav [data-workflow-view="save"]' : '#layoutSaveAction').click();
-    await expect(page.locator('#btnReviewDiscardChanges')).toBeVisible();
-    await expect(page.locator('#btnReviewDiscardChanges')).toBeEnabled();
-    await page.locator('#btnReviewDiscardChanges').click();
-    await expect(page.locator('#confirmOverlay')).toBeVisible();
-    await page.locator('#confirmCancel').click();
-    await expect(page.locator('body')).toHaveClass(/app-dirty/);
-  }
+  await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
+  const before = await page.locator('#inventoryContainer').evaluate(el => el.getBoundingClientRect().top + scrollY);
+  await page.locator('[data-slot="0"]').click();
+
+  await page.locator('#detailCount').fill('3');
+  await page.locator("#slotQuickTitle").click();
+  await expect(page.locator('#safeEditBanner')).toBeHidden();
+  if (width > 1024) expect(await page.locator('#inventoryContainer').evaluate(el => el.getBoundingClientRect().top + scrollY)).toBeCloseTo(before, 0);
+  await page.locator('#layoutSaveAction').click();
+  await expect(page.locator('#btnReviewDiscardChanges')).toBeVisible();
+  await expect(page.locator('#btnReviewDiscardChanges')).toBeEnabled();
+  await page.locator('#btnReviewDiscardChanges').click();
+  await expect(page.locator('#confirmOverlay')).toBeVisible();
+  await page.locator('#confirmCancel').click();
+  await expect(page.locator('body')).toHaveClass(/app-dirty/);
   await page.locator('#btnReviewDiscardChanges').click();
   await page.locator('#confirmOk').click();
   await expect(page.locator('body')).not.toHaveClass(/app-dirty/);
@@ -95,7 +88,6 @@ test(`inventory review actions stay in the global change workflow (${width}px)`,
 
 test("Studio sidebar only scrolls internally when the available height really demands it", async ({ page }) => {
   await openDragFixture(page);
-  await selectSetting(page, "layoutSelect", "studio");
 
   for (const height of [650, 900]) {
     await page.setViewportSize({ width: 1440, height });
@@ -112,6 +104,7 @@ test("Studio sidebar only scrolls internally when the available height really de
     const nav = rail.querySelector(".app-workflow-nav");
     const lastLink = nav.querySelector("#btnHelp");
     const saveArea = rail.querySelector(".layout-context-action");
+    rail.scrollTop = rail.scrollHeight;
     return {
       needsScroll: rail.scrollHeight > rail.clientHeight,
       linkBottom: lastLink.getBoundingClientRect().bottom,
@@ -120,7 +113,7 @@ test("Studio sidebar only scrolls internally when the available height really de
   });
   expect(compact.needsScroll).toBe(true);
   expect(compact.linkBottom).toBeLessThan(compact.saveTop);
-  await page.locator(".layout-controls").evaluate(rail => { rail.scrollTop = rail.scrollHeight; });
+  await expect(page.locator("#btnHelp")).toBeInViewport();
   await expect(page.locator("#layoutSaveAction")).toBeInViewport();
 });
 
@@ -128,7 +121,7 @@ test("player management dialogs preserve selection and return keyboard focus", a
   const errors = collectBrowserErrors(page);
   await openDragFixture(page);
   await expect(page.locator(".player-manager-tools")).toBeHidden();
-  await page.locator('.app-section-nav button[data-workflow-view="player"]').click();
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
   const selectedName = await page.locator('#playersList .player-row.active .player-name').innerText();
   for (const kind of ["Transfer", "Export", "Import"]) {
     const trigger = page.locator(`[data-player-tool="player${kind}Dialog"]`);
@@ -153,7 +146,7 @@ test("player management dialogs preserve selection and return keyboard focus", a
 
 test("dimension conversion help is keyboard accessible and keeps safety guidance visible", async ({ page }) => {
   await openDragFixture(page);
-  await page.locator('.app-section-nav button[data-workflow-view="player"]').click();
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   const help = page.locator('#conversionHelp');
   await expect(help.locator('.location-conversion-explanation')).toBeHidden();
   await expect(page.locator('.location-conversion-safety')).toBeVisible();
@@ -181,20 +174,15 @@ test("dimension conversion help is keyboard accessible and keeps safety guidance
 test("player view survives resizing across the compact panel breakpoint", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await openDragFixture(page);
-  await page.locator('.app-section-nav button[data-workflow-view="player"]').click();
-  for (const layout of ["classic", "studio", "focus"]) {
-    await page.setViewportSize({ width: 1280, height: 1000 });
-    await selectSetting(page, "layoutSelect", layout);
-    await page.locator(layout === "classic"
-      ? '.app-section-nav button[data-workflow-view="player"]'
-      : '.layout-context-chip[data-workflow-view="player"]').click();
-    for (const width of [1080, 1025, 1024, 1000, 768, 390, 1280, 1000]) {
-    await page.setViewportSize({ width, height: 1000 });
-    await expect(page.locator('#playerManager')).toBeVisible();
-    await expect(page.locator('#playersList')).toBeVisible();
-    if (layout === "classic") await expect(page.locator('#dashboardPanel')).toBeVisible();
-    await expect(page.locator('.panel-toggle')).toBeHidden();
-    }
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
+  await page.setViewportSize({ width: 1280, height: 1000 });
+
+  for (const width of [1080, 1025, 1024, 1000, 768, 390, 1280, 1000]) {
+  await page.setViewportSize({ width, height: 1000 });
+  await expect(page.locator('#playerManager')).toBeVisible();
+  await expect(page.locator('#playersList')).toBeVisible();
+  await expect(page.locator('#dashboardPanel')).toBeHidden();
+  await expect(page.locator('.panel-toggle')).toBeHidden();
   }
 });
 
@@ -207,44 +195,41 @@ test("modal dialogs isolate editor shortcuts and restore focus", async ({ page }
     undo: document.getElementById('btnUndo').dataset.historyCount,
   }));
   const before = await state();
-  for (const layout of ['classic', 'studio', 'focus']) {
-    await selectLayout(page, layout);
-    await page.locator('.app-workflow-nav [data-workflow-view="tools"]').click();
-    await page.locator('[data-tab-dash="dashIcons"]').click();
-    await page.locator('#btnOpenIconSource').click();
-    await page.locator('#btnCloseIconSource').focus();
+  await page.locator('.app-workflow-nav [data-workflow-view="tools"]').click();
+  await page.locator('[data-tab-dash="dashIcons"]').click();
+  await page.locator('#btnOpenIconSource').click();
+  await page.locator('#btnCloseIconSource').focus();
+  for (const key of ['Control+z', 'Control+y', 'Control+s', 'Control+Shift+p', 'Meta+Shift+p']) {
+    await page.keyboard.press(key);
+    expect(await state()).toEqual(before);
+    await expect(page.locator('#dashIcons')).toBeVisible();
+    await expect(page.locator('#iconSourceDialog')).toBeVisible();
+  }
+  await expect(page.locator('#iconSourceDialog')).toBeVisible();
+  await expect(page.locator('#saveReviewOverlay')).toBeHidden();
+  expect(await state()).toEqual(before);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#iconSourceDialog')).toBeHidden();
+  await expect(page.locator('#btnOpenIconSource')).toBeFocused();
+  expect(await state()).toEqual(before);
+  await page.keyboard.press('Control+Shift+p');
+  await expect(page.locator('#dashWorkspace')).toBeVisible();
+  await page.locator('[data-workflow-view="player"]').first().evaluate(el => el.click());
+  for (const dialog of ['playerTransferDialog', 'playerExportDialog', 'playerImportDialog']) {
+    const opener = page.locator(`[data-player-tool="${dialog}"]`);
+    await opener.click();
+    await expect(page.locator(`#${dialog} [data-close-player-tool]`)).toBeFocused();
+    const activeTab = await page.locator('.tab-content-dash.active').getAttribute('id');
     for (const key of ['Control+z', 'Control+y', 'Control+s', 'Control+Shift+p', 'Meta+Shift+p']) {
       await page.keyboard.press(key);
       expect(await state()).toEqual(before);
-      await expect(page.locator('#dashIcons')).toBeVisible();
-      await expect(page.locator('#iconSourceDialog')).toBeVisible();
+      await expect(page.locator('.tab-content-dash.active')).toHaveAttribute('id', activeTab);
     }
-    await expect(page.locator('#iconSourceDialog')).toBeVisible();
     await expect(page.locator('#saveReviewOverlay')).toBeHidden();
-    expect(await state()).toEqual(before);
     await page.keyboard.press('Escape');
-    await expect(page.locator('#iconSourceDialog')).toBeHidden();
-    await expect(page.locator('#btnOpenIconSource')).toBeFocused();
+    await expect(page.locator(`#${dialog}`)).toBeHidden();
+    await expect(opener).toBeFocused();
     expect(await state()).toEqual(before);
-    await page.keyboard.press('Control+Shift+p');
-    await expect(page.locator('#dashWorkspace')).toBeVisible();
-    await page.locator('[data-workflow-view="player"]').first().evaluate(el => el.click());
-    for (const dialog of ['playerTransferDialog', 'playerExportDialog', 'playerImportDialog']) {
-      const opener = page.locator(`[data-player-tool="${dialog}"]`);
-      await opener.click();
-      await expect(page.locator(`#${dialog} [data-close-player-tool]`)).toBeFocused();
-      const activeTab = await page.locator('.tab-content-dash.active').getAttribute('id');
-      for (const key of ['Control+z', 'Control+y', 'Control+s', 'Control+Shift+p', 'Meta+Shift+p']) {
-        await page.keyboard.press(key);
-        expect(await state()).toEqual(before);
-        await expect(page.locator('.tab-content-dash.active')).toHaveAttribute('id', activeTab);
-      }
-      await expect(page.locator('#saveReviewOverlay')).toBeHidden();
-      await page.keyboard.press('Escape');
-      await expect(page.locator(`#${dialog}`)).toBeHidden();
-      await expect(opener).toBeFocused();
-      expect(await state()).toEqual(before);
-    }
   }
   expect(errors).toEqual([]);
 });
@@ -258,8 +243,9 @@ test("catalog conflicts lock effect editing while preserving other editor contro
     ench_db: {17: {name_de: 'Haltbarkeit', name_en: 'Unbreaking', max_lvl: 3}},
   });
   await expect(page.locator('#statusStackButton')).toContainText('Betroffene IDs: 1, 99');
-  await page.locator('.app-section-nav button[data-workflow-view="player"]').click();
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   await page.locator('[data-tab-dash="dashEffects"]').click();
+  await expandAbilities(page);
   await expect(page.locator('#btnOpenEffectPicker')).toBeDisabled();
   await expect(page.locator('#effectsContainer .effect-row')).toHaveCount(1);
   await expect(page.locator('#effectsContainer .eff-level')).toBeDisabled();
@@ -269,33 +255,29 @@ test("catalog conflicts lock effect editing while preserving other editor contro
   expect(errors).toEqual([]);
 });
 
-for (const layout of ['classic', 'studio', 'focus']) {
-  test(`main workflows retain their content across responsive breakpoints (${layout})`, async ({ page }) => {
-    await openDragFixture(page);
+test(`main workflows retain their content across responsive breakpoints (studio)`, async ({ page }) => {
+  await openDragFixture(page);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  for (const [view, content] of [['world', '#worldPicker'], ['player', '#playerManager'], ['inventory', '#inventoryContainer'], ['save', '#saveWorkflowPanel'], ['tools', '#dashboardPanel'], ['mounts', '#mountsPanel']]) {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await selectSetting(page, 'layoutSelect', layout);
-    for (const [view, content] of [['world', '#worldPicker'], ['player', '#playerManager'], ['inventory', '#inventoryContainer'], ['save', '#saveWorkflowPanel'], ['tools', '#dashboardPanel'], ['mounts', '#mountsPanel']]) {
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      // Use the existing navigation handler even when a layout places the action in its footer.
-      await page.locator(`[data-workflow-view="${view}"]`).first().evaluate(el => el.click());
-      for (const width of [1440, 1181, 1180, 1025, 1024, 1000, 761, 760, 390, 1025, 1440]) {
-        await page.setViewportSize({ width, height: 1000 });
-        await expect(page.locator(content), `${layout}/${view}/${width}`).toBeVisible();
-      }
+    await page.locator(`button[data-workflow-view="${view}"]`).first().click();
+    for (const width of [1440, 1181, 1180, 1025, 1024, 1000, 761, 760, 390, 1025, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await expect(page.locator(content), `studio/${view}/${width}`).toBeVisible();
     }
-  });
-}
+  }
+});
 
 test("compact inventory preserves the chosen editor panel through resizes and navigation", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
   await openDragFixture(page);
-  await page.locator('.btn-toggle[data-panel="right"]').click();
+  await page.locator('.inventory-slot[data-slot="0"]').click();
   await expect(page.locator('.right-panel')).toBeVisible();
   for (const width of [1025, 1024, 390, 1000]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.locator('.right-panel')).toBeVisible();
   }
-  await page.locator('.app-section-nav button[data-workflow-view="player"]').click();
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
   await page.locator('.app-section-nav button[data-workflow-view="inventory"]').click();
   await expect(page.locator('#inventoryContainer')).toBeVisible();
 });
@@ -306,12 +288,12 @@ for (const width of [390, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await openDragFixture(page, { stack_limits: { "minecraft:stone": 64, __default__: 64 } });
     if (width === 1024) await selectSetting(page, 'themeSelect', 'light');
-    await selectLayout(page, 'studio');
     await page.locator('[data-slot="0"]').click();
     await page.locator('#detailCount').fill('12');
-    await page.locator("#detailSlotNum").click();
+    await page.locator("#slotQuickTitle").click();
     await expect(page.locator('body')).toHaveClass(/app-dirty/);
     await page.locator('#detailCustomName').fill('Unapplied slot draft');
+    await expandSlotDetails(page);
     await page.locator('#detailLore').fill('Draft line one\nDraft line two');
     const unexpectedRequests = [];
     page.on('request', request => {
@@ -320,9 +302,9 @@ for (const width of [390, 1024, 1440]) {
     const initial = await page.evaluate(() => ({
       inventory: JSON.stringify(inventory), player: currentPlayerKey, world: worldPath,
     }));
-    const transitions = ['focus', 'classic', 'studio', 'classic', 'focus', 'studio'];
-    for (const layout of transitions) {
-      await selectLayout(page, layout);
+    const transitions = ['light', 'dark', 'system'];
+    for (const theme of transitions) {
+      await selectSetting(page, 'themeSelect', theme);
       await expect(page.locator('#detailEditorPanel')).toBeVisible();
       await expect(page.locator('#detailCustomName')).toHaveValue('Unapplied slot draft');
       await expect(page.locator('#detailLore')).toHaveValue('Draft line one\nDraft line two');
@@ -335,9 +317,10 @@ for (const width of [390, 1024, 1440]) {
     await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
     await page.locator('#statHealth').fill('13');
     await page.locator('[data-tab-dash="dashEffects"]').click();
+    await expandAbilities(page);
     await page.locator('#abMovementSpeed').fill('0.17');
-    for (const layout of transitions) {
-      await selectLayout(page, layout);
+    for (const theme of transitions) {
+      await selectSetting(page, 'themeSelect', theme);
       await expect(page.locator('#dashboardPanel')).toBeVisible();
       await expect(page.locator('#dashEffects')).toBeVisible();
       await expect(page.locator('#abMovementSpeed')).toHaveValue('0.17');
@@ -352,72 +335,66 @@ for (const width of [390, 1024, 1440]) {
   });
 }
 
-for (const layout of ['classic', 'studio', 'focus']) {
-  test(`conversion can be reverted before applying and globally undone after applying (${layout})`, async ({ page }) => {
-    await openDragFixture(page, { stats: { pos: [94.41, 71.62, 93.52], dimension_id: 0, health: 20, xp_level: 0, xp_progress: 0, food_level: 20, food_saturation: 5, gamemode: 0 } });
-    await selectLayout(page, layout);
-    await page.locator(`.app-workflow-nav [data-workflow-view="${layout === 'classic' ? 'player' : 'player-edit'}"]`).click();
-    const convert = page.locator('#btnConvertOverworldNether');
-    await convert.click();
-    await expect(page.locator('#statPosX')).toHaveValue('11.80125');
-    await expect(convert).toHaveText('Umrechnung zurücknehmen');
-    await expect(page.locator('#btnUndo')).toBeDisabled();
-    await page.locator('#statPosY').fill('75');
-    await convert.click();
-    await expect(page.locator('#statPosX')).toHaveValue('94.41');
-    await expect(page.locator('#statPosZ')).toHaveValue('93.52');
-    await expect(page.locator('#statPosY')).toHaveValue('75');
-    await expect(page.locator('#statDimensionId')).toHaveValue('0');
-    await convert.click();
-    await page.locator('#btnApplyStats').click();
-    await expect(convert).toHaveText('Zur Oberwelt umrechnen (X/Z × 8)');
-    await page.locator('#btnUndo').click();
-    await expect(page.locator('#statDimensionId')).toHaveValue('0');
-    await expect(page.locator('#statPosX')).toHaveValue('94.41');
-    await page.locator('#btnRedo').click();
-    await expect(page.locator('#statDimensionId')).toHaveValue('1');
-    await expect(page.locator('#statPosX')).toHaveValue('11.80');
-    expect(await page.evaluate(() => playerStats.pos[0])).toBe(11.80125);
-    await page.locator('#statDimensionId').selectOption('0');
-    await convert.click();
-    await expect(page.locator('#statPosX')).toHaveValue('94.41');
-    await convert.click();
-    await expect(page.locator('#statPosX')).toHaveValue('11.80');
-  });
-}
+test(`conversion can be reverted before applying and globally undone after applying (studio)`, async ({ page }) => {
+  await openDragFixture(page, { stats: { pos: [94.41, 71.62, 93.52], dimension_id: 0, health: 20, xp_level: 0, xp_progress: 0, food_level: 20, food_saturation: 5, gamemode: 0 } });
+  await page.locator(`.app-workflow-nav [data-workflow-view="player-edit"]`).click();
+  const convert = page.locator('#btnConvertOverworldNether');
+  await convert.click();
+  await expect(page.locator('#statPosX')).toHaveValue('11.80125');
+  await expect(convert).toHaveText('Umrechnung zurücknehmen');
+  await expect(page.locator('#btnUndo')).toBeDisabled();
+  await page.locator('#statPosY').fill('75');
+  await convert.click();
+  await expect(page.locator('#statPosX')).toHaveValue('94.41');
+  await expect(page.locator('#statPosZ')).toHaveValue('93.52');
+  await expect(page.locator('#statPosY')).toHaveValue('75');
+  await expect(page.locator('#statDimensionId')).toHaveValue('0');
+  await convert.click();
+  await page.locator('#btnApplyStats').click();
+  await expect(convert).toHaveText('Zur Oberwelt umrechnen (X/Z × 8)');
+  await page.locator('#btnUndo').click();
+  await expect(page.locator('#statDimensionId')).toHaveValue('0');
+  await expect(page.locator('#statPosX')).toHaveValue('94.41');
+  await page.locator('#btnRedo').click();
+  await expect(page.locator('#statDimensionId')).toHaveValue('1');
+  await expect(page.locator('#statPosX')).toHaveValue('11.80');
+  expect(await page.evaluate(() => playerStats.pos[0])).toBe(11.80125);
+  await page.locator('#statDimensionId').selectOption('0');
+  await convert.click();
+  await expect(page.locator('#statPosX')).toHaveValue('94.41');
+  await convert.click();
+  await expect(page.locator('#statPosX')).toHaveValue('11.80');
+});
 
 test('effect cards use one to three columns based on available width in every design', async ({ page }) => {
   await openDragFixture(page, {
     effects: [1, 2, 3, 4].map(id => ({ id, amplifier: 0, duration: 600, show_particles: true })),
     effects_db: {1: ['Tempo', 'Speed'], 2: ['Langsamkeit', 'Slowness'], 3: ['Eile', 'Haste'], 4: ['Abbaulähmung', 'Mining Fatigue']},
   });
-  for (const layout of ['classic', 'studio', 'focus']) {
-    await selectLayout(page, layout);
-    await page.locator(`.app-workflow-nav [data-workflow-view="${layout === 'classic' ? 'player' : 'player-edit'}"]`).click();
-    await page.locator('[data-tab-dash="dashEffects"]').click();
-    for (const theme of ['dark', 'light']) {
-      await selectSetting(page, 'themeSelect', theme);
-      for (const width of [390, 1024, 1830, 2560]) {
-        await page.setViewportSize({width, height: 1000});
-        const grid = page.locator('#effectsContainer');
-        await expect(grid).toBeVisible();
-        const geometry = await grid.evaluate(el => {
-          const style = getComputedStyle(el);
-          return { columns: style.gridTemplateColumns.split(' ').length, width: el.clientWidth,
-            overflow: document.documentElement.scrollWidth - innerWidth };
-        });
-        const min = 23 * await page.locator('html').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
-        const expected = Math.min(3, Math.max(1, Math.floor((geometry.width + 12) / (min + 12))));
-        expect(geometry.columns, `${layout}/${theme}/${width}`).toBe(expected);
-        expect(geometry.overflow).toBeLessThanOrEqual(1);
-      }
+  await page.locator(`.app-workflow-nav [data-workflow-view="player-edit"]`).click();
+  await page.locator('[data-tab-dash="dashEffects"]').click();
+  await expandAbilities(page);
+  for (const theme of ['dark', 'light']) {
+    await selectSetting(page, 'themeSelect', theme);
+    for (const width of [390, 1024, 1830, 2560]) {
+      await page.setViewportSize({width, height: 1000});
+      const grid = page.locator('#effectsContainer');
+      await expect(grid).toBeVisible();
+      const geometry = await grid.evaluate(el => {
+        const style = getComputedStyle(el);
+        return { columns: style.gridTemplateColumns.split(' ').length, width: el.clientWidth,
+          overflow: document.documentElement.scrollWidth - innerWidth };
+      });
+      const min = 23 * await page.locator('html').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+      const expected = Math.min(3, Math.max(1, Math.floor((geometry.width + 12) / (min + 12))));
+      expect(geometry.columns, `studio/${theme}/${width}`).toBe(expected);
+      expect(geometry.overflow).toBeLessThanOrEqual(1);
     }
   }
 });
 
-test('Focus header status labels share a font size at desktop and mobile widths', async ({ page }) => {
+test('Studio header status labels share a font size at desktop and mobile widths', async ({ page }) => {
   await openDragFixture(page);
-  await selectLayout(page, 'focus');
   for (const width of [390, 1440]) {
     await page.setViewportSize({width, height: 900});
     const fonts = await page.evaluate(() => {
@@ -426,7 +403,7 @@ test('Focus header status labels share a font size at desktop and mobile widths'
       return {status: status.fontSize, messages: messages.fontSize, statusWeight: status.fontWeight, messageWeight: messages.fontWeight};
     });
     expect(fonts.status).toBe(fonts.messages);
-    console.log(`Focus header ${width}px: ${JSON.stringify(fonts)}`);
+    console.log(`Studio header ${width}px: ${JSON.stringify(fonts)}`);
   }
 });
 

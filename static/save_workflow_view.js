@@ -24,23 +24,73 @@
         return result;
     }
 
-    function changeRows(summary, changeKindLabel = kind => kind) {
-        if (!summary || summary.total === 0) return `<div class="save-workflow-empty">${t("Keine ungespeicherten Änderungen.")}</div>`;
-        return summary.shown.map(change => {
-            const cls = change.kind === "added" ? "added" : change.kind === "removed" ? "removed" : "changed";
-            return `<div class="save-workflow-change ${cls}"><span>${escapeHtml(changeKindLabel(change.kind))}</span><p>${escapeHtml(change.label)}</p></div>`;
-        }).join("") + (summary.hidden > 0 ? `<div class="save-change-more">+ ${summary.hidden === 1 ? t("1 weitere Änderung") : t("{count} weitere Änderungen", { count: summary.hidden })}</div>` : "");
+    const RESIDENTS_PER_PAGE = 50;
+
+    function villagerRangePicker(total, selectedPage) {
+        if (total <= RESIDENTS_PER_PAGE) return "";
+        const options = [];
+        for (let start = 0; start < total; start += RESIDENTS_PER_PAGE) {
+            const page = start / RESIDENTS_PER_PAGE;
+            const label = t("{first}–{last} von {total}", {
+                first: start + 1, last: Math.min(start + RESIDENTS_PER_PAGE, total), total,
+            });
+            options.push(`<option value="${page}"${page === selectedPage ? " selected" : ""}>${escapeHtml(label)}</option>`);
+        }
+        return `<label class="save-resident-range">${t("Dorfbewohner")}
+            <select id="saveResidentPage" aria-controls="saveComparedValues">${options.join("")}</select>
+        </label>`;
     }
 
-    function sectionPills(labels = []) {
-        const items = labels.length ? labels : [t("Nichts zu schreiben")];
-        return items.map(label => `<span>${escapeHtml(label)}</span>`).join("");
+    function reviewGroups(summary, playerLabel, residentPage = 0) {
+        const player = [], mounts = [], villagers = [];
+        for (const change of summary.shown || []) {
+            if (change.type === "villager") {
+                if (Math.floor((change.residentIndex || 0) / RESIDENTS_PER_PAGE) === residentPage) villagers.push(change);
+            } else if (change.type === "mount") mounts.push(change);
+            else player.push(change);
+        }
+        const count = summary.villagerCount || 0;
+        return [
+            { title: t("Spieler"), name: playerLabel, changes: player },
+            { title: t("Reittiere"), name: playerLabel, changes: mounts },
+            { title: count === 1 ? t("1 Dorfbewohner") : t("{count} Dorfbewohner", { count }), changes: villagers },
+        ].filter(group => group.changes.length);
+    }
+
+    function groupLabel(group) {
+        return escapeHtml(group.title) + (group.name ? ` <strong>${escapeHtml(group.name)}</strong>` : "");
+    }
+
+    function changeRows(summary, groups = reviewGroups(summary || {}, "")) {
+        if (!summary?.total) return `<div class="save-workflow-empty">${t("Keine ungespeicherten Änderungen.")}</div>`;
+        const count = summary.total === 1 ? t("1 Änderung") : t("{count} Änderungen", { count: summary.total });
+        const bodies = groups.map(group => {
+            const heading = groups.length > 1
+                ? `<tr><th scope="rowgroup" colspan="3">${groupLabel(group)}</th></tr>` : "";
+            const rows = group.changes.map(change => {
+                if (!change.field) return `<tr><td colspan="3">${escapeHtml(change.label)}</td></tr>`;
+                const note = change.detail ? `<small>${escapeHtml(change.detail)}</small>` : "";
+                return `<tr>
+                    <th scope="row">${escapeHtml(change.field)}</th>
+                    <td>${escapeHtml(change.previous)}</td>
+                    <td>${escapeHtml(change.next)}${note}</td>
+                </tr>`;
+            }).join("");
+            return `<tbody>${heading}${rows}</tbody>`;
+        }).join("");
+        const more = summary.hidden > 0 ? `<div class="save-change-more">+ ${summary.hidden === 1
+            ? t("1 weitere Änderung") : t("{count} weitere Änderungen", { count: summary.hidden })}</div>` : "";
+        const scroll = summary.shown.length > 8 ? ` tabindex="0" role="region" aria-label="${escapeHtml(count)}"` : "";
+        return `<div id="saveComparedValues" class="save-comparison-wrap"${scroll}><table class="save-comparison">
+            <thead><tr><th scope="col">${escapeHtml(count)}</th><th scope="col">${t("Vorher")}</th><th scope="col">${t("Nachher")}</th></tr></thead>
+            ${bodies}
+        </table></div>${more}`;
     }
 
     function validationLabel(validation = {}) {
         if (validation.errors > 0) return t("{count} Fehler blockieren das Speichern", { count: validation.errors });
         if (validation.warnings > 0) return validation.warnings === 1 ? t("1 Warnung") : t("{count} Warnungen", { count: validation.warnings });
-        return t("Keine blockierenden Probleme");
+        return t("Eingaben gültig");
     }
 
     function validationRows(validation = {}) {
@@ -50,26 +100,27 @@
         }).join("");
     }
 
-    function workflowSummaryHtml({ summary = {}, validation = {}, isDirty = false, playerLabel = "", sectionLabels = [], changeKindLabel = kind => kind } = {}) {
+    function workflowSummaryHtml({ summary = {}, validation = {}, playerLabel = "", worldLabel = "", unstagedVillagers = false, residentPage = 0 } = {}) {
         const validationClass = validation.errors > 0 ? "error" : validation.warnings > 0 ? "warning" : "ok";
         const rows = validationRows(validation);
-        const cleanText = isDirty ? t("Ungespeicherte Änderungen vorhanden") : t("Keine ungespeicherten Änderungen");
+        const groups = reviewGroups(summary, playerLabel, residentPage);
+        const range = villagerRangePicker(summary.villagerCount || 0, residentPage);
+        const subject = groups.length === 1 && !range ? `<span>${groupLabel(groups[0])}</span>` : "";
         return `
-        <div class="save-workflow-status-grid">
-            <div><span>Status</span><strong>${escapeHtml(cleanText)}</strong><small>${escapeHtml(playerLabel)}</small></div>
-            <div><span>${t("Schreibbereiche")}</span><strong>${escapeHtml(summary.total ?? 0)}</strong></div>
-            <div><span>${t("Prüfung")}</span><strong class="${validationClass}">${escapeHtml(validationLabel(validation))}</strong></div>
+        <div class="save-workflow-overview">
+            <div class="save-workflow-target">
+                <span>${t("Welt")} <strong>${escapeHtml(worldLabel)}</strong></span>
+                ${subject}${range}
+            </div>
+            ${summary.total || validationClass !== "ok" ? `<span class="save-workflow-check ${validationClass}">${escapeHtml(validationLabel(validation))}</span>` : ""}
         </div>
-        <div class="save-workflow-pills">${sectionPills(sectionLabels)}</div>
-        <div class="save-review-section">
-            <h4>${t("Änderungen")}</h4>
-            ${changeRows(summary, changeKindLabel)}
-        </div>
-        <div class="save-review-section">
-            <h4>${t("Speicherprüfung")}</h4>
-            ${rows || `<div class="save-validation-status ok">${t("Keine Probleme erkannt.")}</div>`}
+        ${changeRows(summary, groups)}
+        ${range ? `<small class="save-range-note">${t("Gespeichert werden alle {count} Änderungen.", { count: summary.total })}</small>` : ""}
+        ${unstagedVillagers ? `<p class="save-draft-warning">${t("Offene Eingaben bei Dorfbewohnern werden erst gespeichert, wenn du sie vormerkst.")}</p>` : ""}
+        ${rows || validation.hidden > 0 ? `<div class="save-review-section">
+            ${rows}
             ${validation.hidden > 0 ? `<div class="save-change-more">+ ${validation.hidden === 1 ? t("1 weitere Prüfmeldung") : t("{count} weitere Prüfmeldungen", { count: validation.hidden })}</div>` : ""}
-        </div>
+        </div>` : ""}
     `;
     }
 
@@ -91,6 +142,14 @@
     `).join("");
     }
 
+    // A server-status refresh must not reset a scrolled review or its keyboard focus.
+    const renderedSections = new WeakMap();
+    function renderSection(element, html = "") {
+        if (!element || renderedSections.get(element) === html) return;
+        element.innerHTML = html;
+        renderedSections.set(element, html);
+    }
+
     function applyWorkflowPanelModel(elements = {}, model = {}) {
         const {
             summary = null,
@@ -98,8 +157,8 @@
             copyButton = null,
             runButton = null,
         } = elements;
-        if (summary) summary.innerHTML = model.summaryHtml || "";
-        if (decisionLog) decisionLog.innerHTML = model.decisionLogHtml || "";
+        renderSection(summary, model.summaryHtml);
+        renderSection(decisionLog, model.decisionLogHtml);
         if (copyButton) copyButton.disabled = Boolean(model.copyDisabled);
         if (runButton) runButton.disabled = Boolean(model.runDisabled);
     }
@@ -108,17 +167,13 @@
 
     function createSaveWorkflowController({
         elements = {},
-        getCleanSnapshot = () => null,
-        getPendingMounts = () => [],
-        getPendingVillagers = () => [],
-        takeSnapshot = () => ({}),
-        sectionChanged = () => false,
         workflowStateContext = () => ({}),
+        getWorldLabel = () => "",
         buildChangeSummary = () => ({ total: 0, shown: [], hidden: 0 }),
         buildChangeSummaryText = () => "",
         validateInventoryState = () => ({ errors: 0, warnings: 0, shown: [], hidden: 0 }),
         currentPlayerLabel = () => t("Spieler"),
-        changeKindLabel = kind => kind,
+        hasVillagerDrafts = () => false,
         collectEditorDecisionDetails = () => [],
         getIsDirty = () => false,
         writeBlocked = () => false,
@@ -133,22 +188,6 @@
             copyButton = null,
             runButton = null,
         } = elements;
-
-        function sectionLabels() {
-            const cleanSnapshot = getCleanSnapshot();
-            const villagers = getPendingVillagers().length ? [t("Dorfbewohner")] : [];
-            if (!window.MCBEWorkflowState.hasLoadedEditablePlayer(workflowStateContext())) return villagers;
-            if (!cleanSnapshot) return [t("Spieler neu geladen"), ...villagers];
-            const current = takeSnapshot();
-            const labels = [];
-            if (sectionChanged(cleanSnapshot.inv, current.inv)) labels.push(t("Inventar"));
-            if (sectionChanged(cleanSnapshot.ec, current.ec)) labels.push(t("Enderchest"));
-            if (sectionChanged(cleanSnapshot.stats, current.stats)) labels.push(t("Stats/Position"));
-            if (sectionChanged(cleanSnapshot.effects, current.effects)) labels.push(t("Effekte"));
-            if (sectionChanged(cleanSnapshot.abilities, current.abilities)) labels.push(t("Fähigkeiten"));
-            if (getPendingMounts().length) labels.push("Mounts");
-            return [...labels, ...villagers];
-        }
 
         function render() {
             if (!panel || !summary) return;
@@ -167,8 +206,10 @@
                 });
                 return;
             }
-            const changeSummary = buildChangeSummary({ limit: 30, includeSections: true });
+            const changeSummary = buildChangeSummary({ limit: Infinity, includeSections: true });
             const validation = validateInventoryState({ limit: 16 });
+            const page = Number(summary.querySelector?.("#saveResidentPage")?.value || 0);
+            const residentPage = page * RESIDENTS_PER_PAGE < changeSummary.villagerCount ? page : 0;
             applyWorkflowPanelModel({
                 summary,
                 decisionLog,
@@ -178,13 +219,13 @@
                 summaryHtml: workflowSummaryHtml({
                     summary: changeSummary,
                     validation,
-                    isDirty: getIsDirty(),
-                    playerLabel: hasPlayer ? currentPlayerLabel() : t("Weltänderungen ohne Spieler"),
-                    sectionLabels: sectionLabels(),
-                    changeKindLabel,
+                    worldLabel: getWorldLabel(),
+                    playerLabel: hasPlayer ? currentPlayerLabel() : "",
+                    unstagedVillagers: hasVillagerDrafts(),
+                    residentPage,
                 }),
                 decisionLogHtml: decisionLogHtml(collectEditorDecisionDetails(changeSummary, validation)),
-                copyDisabled: false,
+                copyDisabled: !changeSummary.total && !validation.shown?.length,
                 runDisabled: !getIsDirty() || writeBlocked() || validation.errors > 0,
             });
         }
@@ -192,7 +233,7 @@
         function copySummary() {
             copyTextToClipboard(
                 buildChangeSummaryText(
-                    buildChangeSummary({ limit: 100, includeSections: true }),
+                    buildChangeSummary({ limit: Infinity, includeSections: true }),
                     validateInventoryState({ limit: 100 }),
                 ),
                 t("Änderungsübersicht kopiert."),
@@ -200,6 +241,11 @@
         }
 
         function wire() {
+            summary?.addEventListener?.("change", event => {
+                if (event.target.id !== "saveResidentPage") return;
+                render();
+                summary.querySelector("#saveResidentPage")?.focus({ preventScroll: true });
+            });
             refreshButton?.addEventListener("click", render);
             copyButton?.addEventListener("click", copySummary);
             runButton?.addEventListener("click", () => saveCurrentPlayer({ skipReview: true }));
@@ -208,7 +254,6 @@
         return {
             copySummary,
             render,
-            sectionLabels,
             wire,
         };
     }
@@ -359,7 +404,6 @@
         emptyDecisionLogHtml,
         emptyWorkflowHtml,
         normalizeDiscardActionButtons,
-        sectionPills,
         workflowSummaryHtml,
     };
 }());

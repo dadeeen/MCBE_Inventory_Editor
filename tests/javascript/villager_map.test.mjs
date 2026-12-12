@@ -39,6 +39,22 @@ test("camera fits every point with padding and uses the same scale on both axes"
     assert.equal(swapped.z, camera.x);
 });
 
+test("portrait and wide maps fit all residents and zoom around the same world point", () => {
+    const rows = [position(-500, -120), position(250, 400)];
+    for (const aspect of [0.65, 2.4]) {
+        const view = fitCamera(rows, aspect);
+        for (const { position: p } of rows) {
+            assert.ok(Math.abs((p.x - view.x) / (view.span * aspect)) <= .420001);
+            assert.ok(Math.abs((p.z - view.z) / view.span) <= .420001);
+        }
+        const anchor = { x: .23, z: .8 };
+        const zoomed = zoomCamera(view, 2, anchor, undefined, aspect);
+        const pointX = camera => camera.x + (anchor.x - .5) * camera.span * aspect;
+        close(pointX(view), pointX(zoomed));
+        close(worldAt(view, anchor).z, worldAt(zoomed, anchor).z);
+    }
+});
+
 test("opposite supported coordinate extremes remain finite and fit in view", () => {
     const extent = 2 ** 35;
     const camera = fitCamera([position(-extent, extent), position(extent, -extent)]);

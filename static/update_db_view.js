@@ -350,7 +350,7 @@
                 : current && currentResult.verificationRequired
                 ? currentResultMessage(true, only)
                 : current
-                    ? t("Keine Änderungen bei der letzten Prüfung. Für einen neuen Abgleich „Änderungen prüfen“ wählen.")
+                    ? t("Keine Änderungen bei der letzten Prüfung. Für einen neuen Abgleich „Update-Vorschau“ wählen.")
                     : t("Prüfe zuerst die Vorschau. Erst „Update anwenden“ übernimmt Änderungen an der Item-Datenbank.");
         }
 
@@ -578,7 +578,7 @@
                     t("Bereich: {scope}", {scope: selectedScopeText(onlySelect, only)}) + "\n\n" +
                     (matchingReview
                         ? t("Angewendet werden die zuvor geprüften Quellen (Mojang {release}).", { release: matchingReview.release })
-                        : t("Empfohlen: Zuerst „Änderungen prüfen“ wählen und die Vorschau kontrollieren."))
+                        : t("Empfohlen: Zuerst „Update-Vorschau“ wählen und die Vorschau kontrollieren."))
                 );
                 if (ok && canWriteAppState() && !isApplyUnnecessary(only)) await run(false, true, {only});
             } finally {

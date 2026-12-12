@@ -53,7 +53,7 @@ def snapshot(page):
       const visible = s => getComputedStyle(document.querySelector(s)).display !== 'none';
       const lore = document.getElementById('detailLore');
       const css = getComputedStyle(lore);
-      const header = box('.app-header'), intro = box('.layout-intro'), world = box('#worldSection');
+      const header = box('.app-header'), world = box('#worldSection');
       const workspace = box('.workspace'), grid = box('.main-inventory-grid');
       const editor = box('#detailEditorPanel'), sidebar = box('.right-panel');
       const input = box('#detailLore');
@@ -65,7 +65,7 @@ def snapshot(page):
         slotWidth: box('.main-inventory-grid .inventory-slot').width,
         inspectorX: sidebar.x,
         workRight: workspace.right, worldSummaryVisible: visible('#selectedWorldBar'),
-        headRight: header.right, introRight: intro.right,
+        headRight: header.right,
         gap: sidebar.x-grid.right,
         textareaResize: css.resize,
         textareaOverflowY: css.overflowY,
@@ -117,17 +117,16 @@ def run():
             page = chromium.new_page(viewport={"width": width, "height": height}, locale="de-DE")
             prepare_page(page)
             setup_controller(page)
-            for theme in ("dark", "light", "minecraft", "system"):
+            for theme in ("dark", "light"):
                 page.evaluate("(theme)=>{document.documentElement.dataset.theme=theme}", theme)
                 before = snapshot(page)
                 assert (before["standby"], before["single"], before["multi"]) == (True, False, False), (width, theme, before)
                 assert before["pageOverflow"] <= 1 and before["gap"] <= 80, (width, theme, before)
-                assert (
-                    max(before[k] for k in ("workRight", "headRight", "introRight")) - min(before[k] for k in ("workRight", "headRight", "introRight")) < 1
-                ), (width, theme, before)
+                assert max(before[k] for k in ("workRight", "headRight")) - min(before[k] for k in ("workRight", "headRight")) < 1, (width, theme, before)
                 assert not before["worldSummaryVisible"], (width, theme, before)
                 checks += 1
                 page.evaluate("""() => window.studioTestController.handleSlotClick({ctrlKey:false,metaKey:false},15)""")
+                page.locator("#slotAdvanced").evaluate("node => node.open = true")
                 one = snapshot(page)
                 assert (one["standby"], one["single"], one["multi"]) == (False, True, False), (width, theme, one)
                 assert one["activeSlot"] == 1, (width, theme, one)

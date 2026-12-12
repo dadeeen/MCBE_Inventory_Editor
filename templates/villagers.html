@@ -1,7 +1,15 @@
 <section id="villagersPanel" class="glass-card villagers-panel" aria-labelledby="villagersTitle">
     <header class="villager-heading">
         <div><h2 id="villagersTitle" data-view-landing="villagers" tabindex="-1">{{ t("Dorfbewohner") }}</h2><p id="villagerWorldLabel" class="villager-world-label"></p></div>
-        <div class="villager-actions"><span id="villagerDraftStatus" class="villager-draft-status" role="status" hidden></span><button type="button" id="villagerScan" class="btn btn-secondary btn-sm">{{ t("Dorfbewohner suchen") }}</button><button type="button" id="villagerCancelScan" class="btn btn-secondary btn-sm" hidden>{{ t("Suche abbrechen") }}</button></div>
+        <div class="villager-actions">
+            <span id="villagerDraftStatus" class="villager-draft-status" role="status" hidden></span>
+            <button type="button" id="villagerMapToggle" class="btn btn-sm villager-map-toggle" aria-controls="villagerMapPanel" aria-expanded="false" hidden>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15M15 6v15"/></svg>
+                <span id="villagerMapToggleLabel">{{ t("Karte anzeigen") }}</span>
+            </button>
+            <button type="button" id="villagerScan" class="btn btn-secondary btn-sm">{{ t("Dorfbewohner suchen") }}</button>
+            <button type="button" id="villagerCancelScan" class="btn btn-secondary btn-sm" hidden>{{ t("Suche abbrechen") }}</button>
+        </div>
     </header>
     <div id="villagerScanProgress" class="villager-progress" hidden><progress aria-label="{{ t('Dorfbewohner suchen') }}"></progress><span id="villagerProgressText" role="status" aria-live="polite"></span></div>
     <div id="villagerStatus" class="villager-notice" role="status" aria-live="polite" hidden></div>
@@ -14,6 +22,10 @@
     <div id="villagerStale" class="villager-notice warning" role="alert" hidden></div>
     <p id="villagerWriteGate" class="villager-notice warning" hidden></p>
     <div id="villagerEmpty" class="villager-empty"><h3>{{ t("Alle Bewohner deiner Welt im Blick") }}</h3><p>{{ t("Der Scan liest gespeicherte Dorfbewohner aller Dimensionen. Ein Namensschild oder eine manuelle Registrierung ist nicht nötig.") }}</p></div>
+    <div id="villagerNone" class="villager-empty" role="status" hidden>
+        <h3>{{ t("Keine gespeicherten Dorfbewohner gefunden.") }}</h3>
+        <p>{{ t("Prüfe die gewählte Welt oder starte den Scan erneut.") }}</p>
+    </div>
     <div id="villagerResults" hidden>
         <div class="villager-filters">
             <div class="villager-main-filters">
@@ -35,50 +47,80 @@
                 <button type="button" id="villagerResetFilters" class="btn-text" hidden>{{ t("Zurücksetzen") }}</button>
             </div>
         </div>
-        <div class="villager-list-toolbar">
-            <p id="villagerResultInfo" class="villager-result-info" role="status"><span id="villagerTotal">0</span> {{ t("Bewohner") }}</p>
-            <div class="villager-list-tools">
-                <button type="button" id="villagerMapToggle" class="btn-text villager-tool-toggle" aria-controls="villagerMapPanel" aria-expanded="false">{{ t("Karte") }}</button>
-                <button type="button" id="villagerRegionsToggle" class="btn-text villager-tool-toggle" aria-controls="villagerRegionsPanel" aria-expanded="false">{{ t("Regionen") }}<span id="villagerRegionDraftMark" class="villager-draft-dot" hidden aria-label="{{ t('Ungespeicherte Eingaben') }}">•</span></button>
-                <div class="villager-sort-controls"><label for="villagerSort" class="visually-hidden">{{ t("Sortieren") }}</label><select id="villagerSort" aria-label="{{ t('Sortieren') }}"><option value="name">{{ t("Name") }}</option><option value="profession">{{ t("Beruf") }}</option><option value="tier">{{ t("Handelsstufe") }}</option><option value="health">{{ t("Gesundheit") }}</option><option value="region">{{ t("Region") }}</option><option value="dimension">{{ t("Dimension") }}</option></select><button type="button" id="villagerSortDirection" class="btn-text" aria-label="{{ t('Absteigend sortieren') }}">↑</button></div>
-            </div>
-        </div>
         <section id="villagerMapPanel" class="villager-tool-panel" aria-labelledby="villagerMapToggle" hidden>
             <div class="villager-map-layout">
                 <div class="villager-map-toolbar">
                     <div class="villager-map-options">
-                        <label>{{ t("Kartendimension") }}<select id="villagerMapDimension"><option value="0">{{ t("Oberwelt") }}</option><option value="1">{{ t("Nether") }}</option><option value="2">{{ t("Ende") }}</option></select></label>
-                        <label>{{ t("Spieler auf der Karte") }}<select id="villagerMapPlayers"><option value="selected">{{ t("Ausgewählter Spieler") }}</option><option value="all">{{ t("Alle Spieler") }}</option><option value="none">{{ t("Keine Spieler") }}</option></select></label>
+                        <label>{{ t("Dimension") }}<select id="villagerMapDimension"><option value="0">{{ t("Oberwelt") }}</option><option value="1">{{ t("Nether") }}</option><option value="2">{{ t("Ende") }}</option></select></label>
+                        <label>{{ t("Spieler auf der Karte") }}<select id="villagerMapPlayers"><option value="selected">{{ t("Aktiver Spieler") }}</option><option value="all">{{ t("Alle Spieler") }}</option><option value="none">{{ t("Keine Spieler") }}</option></select></label>
                     </div>
-                    <details class="villager-map-help"><summary>{{ t("Kartenbedienung") }}</summary><p class="hint-text">{{ t("Die Karte zeigt die gefilterte Liste. Ein Punkt öffnet den zugehörigen Bewohner.") }}</p><p id="villagerMapHelp" class="hint-text">{{ t("Mausrad: zoomen · Ziehen: verschieben · Touch: mit zwei Fingern zoomen und verschieben. Tastatur: + / −, Pfeiltasten, Pos1.") }}</p><p class="hint-text">{{ t("Bereich auswählen: Rechteck ziehen oder zwei Ecken anklicken. Das ersetzt die bisherige Auswahl. Esc bricht ab. Einzelne Bewohner lassen sich auch in der Liste markieren.") }}</p></details>
-                    <p class="hint-text">{{ t("Grün: Dorfbewohner · Orange: verletzt · Blaue Rauten: Spieler") }}</p>
+                    <div class="villager-map-controls" role="group" aria-label="{{ t('Kartenausschnitt') }}">
+                        <button type="button" id="villagerMapSelectArea" class="btn btn-secondary btn-sm villager-map-select" aria-label="{{ t('Bereich auswählen') }}" title="{{ t('Bereich auswählen') }}" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="1" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3" /></svg><span class="map-select-long">{{ t("Bereich auswählen") }}</span><span class="map-select-short">{{ t("Auswahl") }}</span></button>
+                        <div class="villager-map-jumps"><button type="button" id="villagerMapFocusPlayer" class="btn btn-secondary btn-sm" hidden>{{ t("Zum Spieler") }}</button><button type="button" id="villagerMapFit" class="btn btn-secondary btn-sm">{{ t("Alle anzeigen") }}</button></div>
+                    </div>
+                </div>
+                <div id="villagerMapConflict" class="villager-map-conflict" hidden>
+                    <span id="villagerMapConflictText" role="status"></span>
+                    <button id="villagerMapResetDimension" type="button" class="btn-text">{{ t("Dimensionsfilter zurücksetzen") }}</button>
+                </div>
+                <div class="villager-map-canvas">
+                    <div class="villager-map-zoom" role="group" aria-label="{{ t('Kartenzoom') }}">
+                        <button type="button" id="villagerMapZoomIn" class="btn btn-secondary btn-sm" aria-label="{{ t('Vergrößern') }}">+</button>
+                        <output id="villagerMapZoom" aria-label="{{ t('Kartenzoom') }}">100 %</output>
+                        <button type="button" id="villagerMapZoomOut" class="btn btn-secondary btn-sm" aria-label="{{ t('Verkleinern') }}">−</button>
+                    </div>
+                    <button id="villagerMapClose" type="button" class="btn btn-secondary btn-sm villager-map-close" aria-label="{{ t('Karte ausblenden') }}" title="{{ t('Karte ausblenden') }}">×</button>
+                    <div id="villagerMap" class="villager-map" role="group" tabindex="0" aria-label="{{ t('Dorfbewohner auf der X/Z-Ebene') }}" aria-describedby="villagerMapHelp">
+                        <div id="villagerMapMarkers" class="villager-map-markers"></div>
+                        <div id="villagerMapCursor" class="villager-map-cursor" aria-hidden="true" hidden></div>
+                        <div id="villagerMapSelection" class="villager-map-selection" hidden></div>
+                        <div id="villagerMapPlayerTooltip" class="villager-map-player-tooltip" aria-hidden="true" hidden></div>
+                        <p id="villagerMapEmpty" class="villager-map-empty" hidden>{{ t("Keine passenden Koordinaten in dieser Dimension.") }}</p>
+                        <span class="villager-map-axis x" aria-hidden="true">X →</span><span class="villager-map-axis z" aria-hidden="true">Z ↓</span>
+                    </div>
+                </div>
+                <div class="villager-map-footer">
+                    <p id="villagerMapCaption" class="hint-text"></p>
+                    <p id="villagerMapInstruction" class="hint-text" role="status" hidden></p>
+                    <div class="villager-map-legend">
+                        <span>{{ t("Dorfbewohner") }}</span>
+                        <span class="injured">{{ t("Verletzt") }}</span>
+                        <span class="player">{{ t("Spieler") }}</span>
+                    </div>
+                    <span id="villagerMapScale" class="villager-map-scale"></span>
+                </div>
+                <div class="villager-map-notes">
+                    <button id="villagerMapToList" type="button" class="btn-text">{{ t("Zur Liste") }}</button>
+                    <details class="villager-map-help">
+                        <summary>{{ t("Kartenbedienung") }}</summary>
+                        <p class="hint-text">{{ t("Die Karte zeigt die gefilterte Liste. Bei überlappenden Punkten wählst du den Namen aus.") }}</p>
+                        <p id="villagerMapHelp" class="hint-text">{{ t("Mit Mausrad oder + / − zoomen, durch Ziehen oder mit Pfeiltasten verschieben. Pos1 zeigt alle. Bild ↑ / ↓ wechselt den Punkt, Enter öffnet ihn. Mit einem Finger die Seite scrollen, mit zwei Fingern die Karte bewegen und zoomen.") }}</p>
+                        <p class="hint-text">{{ t("Für einen Bereich ein Rechteck ziehen oder zwei Ecken anklicken. Mit Pfeiltasten das Fadenkreuz bewegen, mit Umschalt feiner steuern und jede Ecke mit Enter setzen. Die neue Auswahl ersetzt die bisherige. Esc bricht ab.") }}</p>
+                        <p id="villagerMapCoordinates" class="hint-text villager-map-coordinates"></p>
+                    </details>
                     <div class="villager-map-feedback">
                         <p id="villagerMapPlayerHint" class="hint-text"></p>
                         <p id="villagerMapPlayerStatus" class="hint-text" role="status" aria-live="polite" hidden></p>
                         <button type="button" id="villagerMapPlayersRetry" class="btn-text" hidden>{{ t("Erneut laden") }}</button>
                     </div>
-                    <p id="villagerMapCaption" class="hint-text"></p>
-                </div>
-                <div class="villager-map-canvas">
-                    <div class="villager-map-controls" role="group" aria-label="{{ t('Kartenausschnitt') }}">
-                        <button type="button" id="villagerMapZoomIn" class="btn btn-secondary btn-sm" aria-label="{{ t('Vergrößern') }}">+</button>
-                        <button type="button" id="villagerMapZoomOut" class="btn btn-secondary btn-sm" aria-label="{{ t('Verkleinern') }}">−</button>
-                        <button type="button" id="villagerMapSelectArea" class="btn btn-secondary btn-sm villager-map-select" aria-label="{{ t('Bereich auswählen') }}" title="{{ t('Bereich auswählen') }}" aria-pressed="false"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="1" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3" /></svg></button>
-                        <output id="villagerMapZoom" aria-label="{{ t('Kartenzoom') }}">100 %</output>
-                        <div class="villager-map-jumps"><button type="button" id="villagerMapFocusPlayer" class="btn btn-secondary btn-sm" hidden>{{ t("Zum Spieler") }}</button><button type="button" id="villagerMapFit" class="btn btn-secondary btn-sm">{{ t("Alle anzeigen") }}</button></div>
-                    </div>
-                    <div id="villagerMap" class="villager-map" role="group" tabindex="0" aria-label="{{ t('Dorfbewohner auf der X/Z-Ebene') }}" aria-describedby="villagerMapHelp">
-                        <div id="villagerMapMarkers" class="villager-map-markers"></div>
-                        <div id="villagerMapSelection" class="villager-map-selection" hidden></div>
-                        <div id="villagerMapPlayerTooltip" class="villager-map-player-tooltip" aria-hidden="true" hidden></div>
-                        <p id="villagerMapEmpty" class="villager-map-empty" hidden>{{ t("Keine passenden Koordinaten in dieser Dimension.") }}</p>
-                        <span class="villager-map-axis x" aria-hidden="true">X →</span><span class="villager-map-axis z" aria-hidden="true">Z ↓</span>
-                        <span id="villagerMapScale" class="villager-map-scale"></span>
-                    </div>
-                    <p id="villagerMapCoordinates" class="hint-text villager-map-coordinates"></p>
                 </div>
             </div>
+            <dialog id="villagerMapChoices" class="villager-preview-dialog villager-map-choices" aria-labelledby="villagerMapChoicesTitle">
+                <div class="villager-heading">
+                    <h2 id="villagerMapChoicesTitle">{{ t("Punkt auswählen") }}</h2>
+                    <button id="villagerMapChoicesClose" type="button" class="btn btn-secondary btn-sm" aria-label="{{ t('Schließen') }}">×</button>
+                </div>
+                <div id="villagerMapChoicesList"></div>
+                <button id="villagerMapChoicesMore" type="button" class="btn-text" hidden>{{ t("Weitere anzeigen") }}</button>
+            </dialog>
         </section>
+        <div class="villager-list-toolbar">
+            <p id="villagerResultInfo" class="villager-result-info" role="status"><span id="villagerTotal">0</span> {{ t("Bewohner") }}</p>
+            <div class="villager-list-tools">
+                <button type="button" id="villagerRegionsToggle" class="btn-text villager-tool-toggle" aria-controls="villagerRegionsPanel" aria-expanded="false">{{ t("Regionen") }}<span id="villagerRegionDraftMark" class="villager-draft-dot" hidden aria-label="{{ t('Ungespeicherte Eingaben') }}">•</span></button>
+                <div class="villager-sort-controls"><label for="villagerSort" class="visually-hidden">{{ t("Sortieren") }}</label><select id="villagerSort" aria-label="{{ t('Sortieren') }}"><option value="name">{{ t("Name") }}</option><option value="profession">{{ t("Beruf") }}</option><option value="tier">{{ t("Handelsstufe") }}</option><option value="health">{{ t("Gesundheit") }}</option><option value="region">{{ t("Region") }}</option><option value="dimension">{{ t("Dimension") }}</option></select><button type="button" id="villagerSortDirection" class="btn-text" aria-label="{{ t('Absteigend sortieren') }}">↑</button></div>
+            </div>
+        </div>
         <section id="villagerRegionsPanel" class="villager-tool-panel" aria-labelledby="villagerRegionsToggle" hidden>
             <ul id="villagerRegionList" class="villager-region-list"></ul>
             <form id="villagerRegionForm" class="villager-region-form">

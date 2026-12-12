@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openDragFixture, openSpecialFixture, openPlayerSwitchFixture, collectBrowserErrors } from "./fixtures/app.mjs";
+import { expandAbilities, expandSlotDetails, openDragFixture, openSpecialFixture, openPlayerSwitchFixture, collectBrowserErrors } from "./fixtures/app.mjs";
 
 const precisePlayerFields = {
   abilities: { movement_speed: 0.1, walk_speed: 0.1, fly_speed: 0.123456789, vertical_fly_speed: 1 },
@@ -9,8 +9,9 @@ const precisePlayerFields = {
 };
 
 async function showEffects(page) {
-  await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   await page.locator('[data-tab-dash="dashEffects"]').click();
+  await expandAbilities(page);
 }
 
 for (const action of ["clear", "count"]) {
@@ -19,7 +20,7 @@ for (const action of ["clear", "count"]) {
     await openDragFixture(page, { stack_limits: { __default__: 64, "minecraft:stone": 64, "minecraft:carrot": 64 } });
     await page.locator('[data-slot="0"]').click();
     await page.locator("#detailCount").fill("2");
-    await page.locator("#detailSlotNum").click();
+    await page.locator("#slotQuickTitle").click();
     await page.locator("#btnUndo").click();
     const before = await page.evaluate(() => inventory);
     const selectPair = async (first, second) => {
@@ -71,7 +72,7 @@ test("fractional speed values remain editable and do not block saving other chan
   await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
   await page.locator('[data-slot="0"]').dragTo(page.locator('[data-slot="1"]'));
   await page.keyboard.press("Control+s");
-  await expect(page.locator("#saveReviewOverlay")).toBeVisible();
+  await expect(page.locator("#saveWorkflowPanel")).toBeVisible();
 });
 
 for (const kind of ["ability", "effect"]) {
@@ -98,16 +99,23 @@ for (const kind of ["ability", "effect"]) {
     await showEffects(page);
     const field = page.locator(kind === "ability" ? "#abFlySpeed" : ".eff-duration");
     await field.fill("");
-    await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
+    await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
     const otherPlayer = page.locator(".player-row").filter({ hasText: "Spieler B" });
     await otherPlayer.click();
-    await expect(page.locator("#confirmOverlay")).toBeVisible();
+    await expect(page.locator("#confirmMessage")).toContainText("offene Eingaben");
     await page.locator("#confirmCancel").click();
     await expect(field).toHaveValue("");
     expect(await page.evaluate(() => currentPlayerKey)).toBe("a");
     await otherPlayer.click();
-    const request = page.waitForRequest("**/api/player/load");
     await page.locator("#confirmOk").click();
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue("");
+    await expect(page.locator("#saveWorkflowPanel")).toBeHidden();
+    expect(await page.evaluate(() => currentPlayerKey)).toBe("a");
+    await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
+    await otherPlayer.click();
+    const request = page.waitForRequest("**/api/player/load");
+    await page.locator("#confirmDiscard").click();
     await request;
     await fixture.finishLoad(true);
     await expect(page.locator("#loadingOverlay")).toBeHidden();
@@ -155,11 +163,12 @@ test("reverting displayed name and lore preserves their original stored represen
     display_name: "First\nSecond", lore: ["First\r\nSecond", "Third\rFourth"] } });
   await page.locator('[data-slot="0"]').click();
   const original = await page.evaluate(() => JSON.stringify(inventory[0]));
+  await expandSlotDetails(page);
   for (const field of [page.locator("#detailCustomName"), page.locator("#detailLore")]) {
     const displayed = await field.inputValue();
     await field.fill("Temporary");
     await field.fill(displayed);
-    await page.locator("#detailSlotNum").click();
+    await page.locator("#slotQuickTitle").click();
     expect(await page.evaluate(() => JSON.stringify(inventory[0]))).toBe(original);
     expect(await page.evaluate(() => isDirty)).toBe(false);
     await expect(page.locator("#btnUndo")).toBeDisabled();
@@ -183,8 +192,9 @@ for (const kind of ["ability", "effect"]) {
       protected_nbt: { has_inventory_tag: true, has_ender_chest_tag: true, has_abilities_tag: true, has_active_effects_tag: true },
     });
     await page.locator('[data-slot="0"]').dragTo(page.locator('[data-slot="1"]'));
-    await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+    await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
     await page.locator('[data-tab-dash="dashEffects"]').click();
+    await expandAbilities(page);
     const original = await page.evaluate(() => ({ abilities: playerAbilities, effects: playerEffects }));
     const field = page.locator(kind === "ability" ? "#abFlySpeed" : ".eff-duration");
     const displayed = await field.inputValue();
@@ -209,8 +219,9 @@ test("confirming unchanged player fields and correcting an empty default create 
     effects_db: { 1: ["Tempo", "Speed"] },
     protected_nbt: { has_inventory_tag: true, has_ender_chest_tag: true, has_abilities_tag: true, has_active_effects_tag: true },
   });
-  await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   await page.locator('[data-tab-dash="dashEffects"]').click();
+  await expandAbilities(page);
   await page.locator("#btnApplyEffects").click();
   await expect(page.locator("#btnUndo")).toBeDisabled();
   await page.locator("#abFlySpeed").fill("");
@@ -231,8 +242,9 @@ for (const kind of ["ability", "effect"]) {
       protected_nbt: { has_inventory_tag: true, has_ender_chest_tag: true, has_abilities_tag: true, has_active_effects_tag: true },
     });
     await page.locator('[data-slot="0"]').dragTo(page.locator('[data-slot="1"]'));
-    await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+    await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
     await page.locator('[data-tab-dash="dashEffects"]').click();
+    await expandAbilities(page);
     const original = await page.evaluate(() => ({ abilities: playerAbilities, effects: playerEffects }));
     const field = page.locator(kind === "ability" ? "#abFlySpeed" : ".eff-duration");
     const displayed = await field.inputValue();
@@ -240,8 +252,9 @@ for (const kind of ["ability", "effect"]) {
     expect(await page.evaluate(() => ({ abilities: playerAbilities, effects: playerEffects }))).toEqual(original);
     expect(await page.evaluate(() => hasUnsavedChanges())).toBe(true);
     await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
-    await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+    await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
     await page.locator('[data-tab-dash="dashEffects"]').click();
+    await expandAbilities(page);
     await expect(field).toHaveValue("");
     await page.keyboard.press("Control+s");
     await expect(page.locator("#saveReviewOverlay")).toBeHidden();
@@ -267,16 +280,18 @@ for (const kind of ["ability", "effect"]) {
       effects_db: { 1: ["Tempo", "Speed"] },
       protected_nbt: { has_inventory_tag: true, has_ender_chest_tag: true, has_abilities_tag: true, has_active_effects_tag: true },
     });
-    await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+    await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
     await page.locator('[data-tab-dash="dashEffects"]').click();
+    await expandAbilities(page);
     const field = page.locator(kind === "ability" ? "#abFlySpeed" : ".eff-duration");
     const first = kind === "ability" ? "0.3" : "60";
     const second = kind === "ability" ? "0.4" : "90";
     await field.fill(first);
     await field.fill("");
     await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
-    await page.locator('.app-workflow-nav [data-workflow-view="player"]').click();
+    await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
     await page.locator('[data-tab-dash="dashEffects"]').click();
+    await expandAbilities(page);
     await expect(field).toHaveValue("");
     await field.fill(first);
     await page.locator("#btnUndo").click();
@@ -288,8 +303,8 @@ for (const kind of ["ability", "effect"]) {
     await page.locator("#btnRedo").click();
     await expect(field).toHaveValue(second);
     await page.keyboard.press("Control+s");
-    await expect(page.locator("#saveReviewOverlay")).toBeVisible();
-    await page.locator("#btnSaveReviewConfirm").click();
+    await expect(page.locator("#saveWorkflowPanel")).toBeVisible();
+    await page.locator("#btnSaveWorkflowRun").click();
     await expect.poll(() => requests.length).toBe(1);
     await expect.poll(() => page.evaluate(() => getSaveAppController().isSaving())).toBe(false);
     expect(kind === "ability" ? requests[0].abilities.fly_speed : requests[0].effects[0].duration)

@@ -12,10 +12,6 @@ function inspectDisk() {
 
 test("the picker follows the selected Bedrock version and world experiments", async ({ page }) => {
   test.setTimeout(60_000);
-  await page.addInitScript(() => {
-    localStorage.setItem("mcbe-inventory-editor:storageSchema", "v3-dark-session-history");
-    localStorage.setItem("mcbe-inventory-editor:workspace", JSON.stringify({ first_run_setup_dismissed: true }));
-  });
   await page.goto(diskUrl);
   await page.locator("#username").fill("browser-test");
   await page.locator("#password").fill("synthetic-browser-test-only");
@@ -45,7 +41,7 @@ test("the picker follows the selected Bedrock version and world experiments", as
     if (released) await expect(stone).toBeVisible();
     else await expect(stone).toHaveCount(0);
     await page.locator("#btnBrowserClose").click();
-    if (enabled) await page.locator('.app-section-nav button[data-workflow-view="world"]').click();
+    if (enabled) await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
   }
   const left = page.waitForResponse(response => response.url().endsWith("/api/world/presence/leave"));
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
@@ -86,10 +82,6 @@ test("real browser authenticates, saves with backup, rejects stale/CSRF writes a
   const before = inspectDisk();
   expect(before.count).toBe(1);
   expect(before.backups).toEqual({});
-  await page.addInitScript(() => {
-    localStorage.setItem("mcbe-inventory-editor:storageSchema", "v3-dark-session-history");
-    localStorage.setItem("mcbe-inventory-editor:workspace", JSON.stringify({ first_run_setup_dismissed: true }));
-  });
   await page.goto(diskUrl);
   await expect(page).toHaveURL(/\/login/);
   const loginCsrf = await page.locator('meta[name="csrf-token"]').getAttribute("content");
@@ -128,9 +120,9 @@ test("real browser authenticates, saves with backup, rejects stale/CSRF writes a
   expect(await page.evaluate(() => inventory[0].count)).toBe(7);
   expect(inspectDisk()).toEqual(before);
   await page.keyboard.press("Control+s");
-  await expect(page.locator("#saveReviewOverlay")).toBeVisible();
+  await expect(page.locator("#saveWorkflowPanel")).toBeVisible();
   const savedPromise = page.waitForResponse(response => response.url().endsWith("/api/player/save") && response.status() === 200);
-  await page.locator("#btnSaveReviewConfirm").click();
+  await page.locator("#btnSaveWorkflowRun").click();
   const saved = await finishWrite(page, savedPromise);
   expect(saved.backup_file).toBeTruthy();
   const after = inspectDisk();
@@ -154,9 +146,9 @@ test("real browser authenticates, saves with backup, rejects stale/CSRF writes a
   await page.locator("#btnRedo").click();
   expect(await page.evaluate(() => inventory[0].count)).toBe(9);
   await page.keyboard.press("Control+s");
-  await expect(page.locator("#saveReviewOverlay")).toBeVisible();
+  await expect(page.locator("#saveWorkflowPanel")).toBeVisible();
   const savedAgainPromise = page.waitForResponse(response => response.url().endsWith("/api/player/save") && response.status() === 200);
-  await page.locator("#btnSaveReviewConfirm").click();
+  await page.locator("#btnSaveWorkflowRun").click();
   const savedAgain = await finishWrite(page, savedAgainPromise);
   expect(savedAgain.player_revision).not.toBe(saved.player_revision);
   const afterSecondSave = inspectDisk();

@@ -42,11 +42,11 @@ def test_frontend_theme_controller_normalizes_persists_and_applies_theme() -> No
             });
 
             assert.strictEqual(controller.getTheme(), "light");
-            assert.strictEqual(controller.applyTheme("minecraft"), "minecraft");
-            assert.strictEqual(controller.getTheme(), "minecraft");
-            assert.strictEqual(documentElement.dataset.theme, "minecraft");
-            assert.strictEqual(themeSelect.value, "minecraft");
-            assert.strictEqual(stored.get("theme"), "minecraft");
+            assert.strictEqual(controller.applyTheme("minecraft"), "dark");
+            assert.strictEqual(controller.getTheme(), "dark");
+            assert.strictEqual(documentElement.dataset.theme, "dark");
+            assert.strictEqual(themeSelect.value, "dark");
+            assert.strictEqual(stored.get("theme"), "dark");
 
             assert.strictEqual(controller.applyTheme("unknown"), "dark");
             assert.strictEqual(documentElement.dataset.theme, "dark");
@@ -61,10 +61,10 @@ def test_frontend_theme_controller_normalizes_persists_and_applies_theme() -> No
             systemThemeQuery.change();
             assert.strictEqual(documentElement.dataset.theme, "dark");
             assert.strictEqual(controller.getTheme(), "system");
-            controller.applyTheme("minecraft");
+            controller.applyTheme("dark");
             systemThemeQuery.matches = true;
             systemThemeQuery.change();
-            assert.strictEqual(documentElement.dataset.theme, "minecraft");
+            assert.strictEqual(documentElement.dataset.theme, "dark");
             """
         )
     )

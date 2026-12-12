@@ -3,7 +3,7 @@ import textwrap
 from tests.node_runner import run_node
 
 
-def test_frontend_presence_view_world_presence_model_and_applier() -> None:
+def test_frontend_presence_view_distinguishes_open_and_edited_sessions() -> None:
     run_node(
         textwrap.dedent(
             r"""
@@ -18,7 +18,7 @@ def test_frontend_presence_view_world_presence_model_and_applier() -> None:
             const view = context.window.MCBEPresenceView;
             const hidden = view.worldPresenceModel({ other_sessions: 0 }, { worldPath: "C:/World" });
             assert.strictEqual(hidden.visible, false);
-            assert.strictEqual(hidden.className, "presence-warning");
+            assert.strictEqual(hidden.text, "");
 
             const model = view.worldPresenceModel({
                 other_sessions: 2,
@@ -27,21 +27,12 @@ def test_frontend_presence_view_world_presence_model_and_applier() -> None:
                 same_player_dirty_sessions: 1,
             }, { worldPath: "C:/World", playerLabel: "Alex" });
             assert.strictEqual(model.visible, true);
-            assert.strictEqual(model.className, "presence-warning strong");
-            assert.strictEqual(model.alertKey, "2:1:1:1");
-            assert.ok(model.text.includes("denselben Spieler (Alex)"));
-            assert.ok(model.text.includes("2 weiterer Browser-Sitzungen"));
-
-            const element = { className: "", textContent: "", style: { display: "" } };
-            view.applyWorldPresenceModel(element, model);
-            assert.strictEqual(element.className, "presence-warning strong");
-            assert.strictEqual(element.textContent, model.text);
-            assert.strictEqual(element.style.display, "block");
-
-            view.applyWorldPresenceModel(element, hidden);
-            assert.strictEqual(element.className, "presence-warning");
-            assert.strictEqual(element.textContent, "");
-            assert.strictEqual(element.style.display, "none");
+            assert.strictEqual(model.conflict, true);
+            assert.ok(model.text.includes("„Alex“"));
+            assert.ok(model.text.includes("2 weitere Sitzungen"));
+            const reading = view.worldPresenceModel({ other_sessions: 1, same_player_sessions: 1 }, { worldPath: "C:/World" });
+            assert.strictEqual(reading.conflict, false);
+            assert.ok(reading.text.includes("Eine weitere Sitzung"));
             """
         )
     )
@@ -358,7 +349,6 @@ def test_frontend_presence_controller_ignores_a_poll_that_answers_late() -> None
             const toasts = [];
             const notices = new Map();
             const storage = {};
-            const banner = { className: "", textContent: "", style: { display: "none" } };
             const controller = view.createWorldPresenceController({
                 win: {
                     crypto: null,
@@ -367,7 +357,6 @@ def test_frontend_presence_controller_ignores_a_poll_that_answers_late() -> None
                     setInterval: () => 1,
                 },
                 sessionKey: "presence-test",
-                elements: { banner },
                 withCsrf: () => ({}),
                 parseJsonResponse: async response => response,
                 getWorldPath: () => state.world,
@@ -418,7 +407,7 @@ def test_frontend_presence_controller_ignores_a_poll_that_answers_late() -> None
                     delayed.answer({ success: true, other_sessions: 1, same_player_sessions: 1,
                         other_dirty_sessions: 1, same_player_dirty_sessions: 1 });
                     assert.strictEqual(await previous, null);
-                    assert.strictEqual(banner.style.display, "none");
+                    assert.ok(!notices.has("world-presence"));
                     assert.strictEqual(toasts.length, toastCount);
                 }
             })().catch(error => {

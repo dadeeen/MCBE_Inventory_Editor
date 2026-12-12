@@ -46,7 +46,7 @@
     function effectRowHtml(model) {
         const disabledAttrs = model.isProtectedEffect ? `disabled title="${t("Effekt ist read-only und wird unverändert erhalten")}"` : "";
         const removeLabel = model.isProtectedEffect ? t("Geschützter Effekt wird vom Editor nicht gelöscht") : t("Effekt entfernen");
-        const removeDisabledAttrs = `${model.isProtectedEffect ? "disabled " : ""}title="${removeLabel}" aria-label="${removeLabel}"`;
+        const removeDisabledAttrs = `${model.isProtectedEffect ? "disabled " : ""}title="${removeLabel}" aria-label="${escapeHtml(model.isProtectedEffect ? model.nameDe + " · " + removeLabel : t("{effect} entfernen", { effect: model.nameDe }))}"`;
         return `
             <button class="effect-remove" data-index="${model.index}" ${removeDisabledAttrs}>✕</button>
             <div class="effect-name" title="${escapeHtml(model.nameEn)}${model.desc ? " - " + escapeHtml(model.desc) : ""}">${escapeHtml(model.nameDe)}</div>
@@ -71,6 +71,8 @@
     function effectRowElement(model, doc = document) {
         const row = doc.createElement("div");
         row.className = model.className;
+        row.setAttribute?.("role", "group");
+        row.setAttribute?.("aria-label", model.nameDe);
         row.dataset.index = String(model.index);
         row.innerHTML = effectRowHtml(model);
         return row;

@@ -246,6 +246,12 @@
             if (!el("villagerMap")) return;
             mapView ||= window.MCBEVillagerMap.createVillagerMap({ doc });
             mapView.render(state, info);
+            const filter = state.filters.dimension;
+            const conflict = !!filter && String(filter) !== String(state.mapDimension);
+            show("villagerMapConflict", conflict);
+            text("villagerMapConflictText", conflict ? t("Der Listenfilter „{dimension}“ blendet die Bewohner dieser Karte aus.", {
+                dimension: el("villagerDimension")?.selectedOptions?.[0]?.textContent || filter,
+            }) : "");
             const playerStatus = state.mapPlayersLoading ? t("Spielerpositionen werden geladen …") : state.mapPlayersError;
             show("villagerMapPlayerHint", !playerStatus && !!el("villagerMapPlayerHint")?.textContent);
             text("villagerMapPlayerStatus", playerStatus || "");
@@ -351,7 +357,10 @@
             html("villagerPendingRows", (state.pending || []).map((entry, index) => `<div class="villager-pending-row"><span>${esc(t("{count} Änderungen vorgemerkt", { count: entry.rows.length }))}: ${esc(entry.rows.map(row => row.label || row.name || row.id).join(", "))}</span><button type="button" class="btn btn-secondary btn-sm" data-remove-pending="${index}">${esc(t("Vormerkung entfernen"))}</button></div>`).join(""));
             text("villagerWorldLabel", state.worldLabel || state.worldPath);
             show("villagerEmpty", !state.loaded && !state.scanning);
+            const emptyWorld = state.loaded && !state.rows.length;
+            show("villagerNone", emptyWorld && !state.scanning);
             show("villagerResults", state.loaded);
+            el("villagerResults")?.classList.toggle("no-villagers", Boolean(emptyWorld));
             show("villagerScanProgress", state.scanning);
             show("villagerCancelScan", state.scanning);
             disable("villagerScan", !state.worldPath || state.scanning || state.busy || state.preferencesBusy);
@@ -419,6 +428,8 @@
                 text("villagerDetailRegion", names);
                 show("villagerDetailRegion", !!names);
             }
+            show("villagerMapToggle", state.loaded);
+            text("villagerMapToggleLabel", state.mapOpen ? t("Karte ausblenden") : t("Karte anzeigen"));
             show("villagerMapPanel", state.mapOpen);
             show("villagerRegionsPanel", state.regionsOpen);
             el("villagerMapToggle")?.setAttribute("aria-expanded", String(!!state.mapOpen));

@@ -113,11 +113,6 @@ FIXTURE = r"""() => {
   document.getElementById('mountsPanel').style.display='flex';
   document.getElementById('emptyState').style.display='none';
   document.getElementById('playerManager').style.display='none';
-  const responsive=window.MCBEWorkflowState.createResponsivePanelController({
-    leftPanel:document.querySelector('.left-panel'),rightPanel:document.querySelector('.right-panel'),
-    panelToggles:document.querySelectorAll('.btn-toggle[data-panel]'),
-  });
-  responsive.wire();responsive.activateForWorkflow('mounts');
   window.mountTestController.refresh();
 }"""
 
@@ -229,25 +224,25 @@ def assert_technical_dialog(page, context):
 def capture(browser, root, output):
     output.mkdir(parents=True, exist_ok=True)
     observations = []
-    for layout in ("studio", "focus"):
-        for width, height in ((1440, 960), (390, 900)):
-            page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
-            create_mount_page(page, root=root, layout=layout)
-            page.screenshot(path=str(output / f"{layout}_mount_idle_{width}.png"), full_page=True)
-            observations.append({"layout": layout, "width": width, "state": "idle", **mount_metrics(page)})
-            page.locator("#btnMountPreview").click()
-            page.wait_for_selector(".mount-map-point")
-            page.evaluate("window.scrollTo(0,0)")
-            page.screenshot(path=str(output / f"{layout}_mount_ready_{width}.png"), full_page=True)
-            observations.append({"layout": layout, "width": width, "state": "ready", **mount_metrics(page)})
-            page.locator("#mountHorseProfileMode").select_option("custom")
-            page.evaluate("window.scrollTo(0,0)")
-            page.screenshot(path=str(output / f"{layout}_mount_custom_{width}.png"), full_page=True)
-            page.locator("#btnMountCreate").click()
-            observations.append({"layout": layout, "width": width, "state": "queued", **mount_metrics(page)})
-            page.evaluate("window.scrollTo(0,0)")
-            page.screenshot(path=str(output / f"{layout}_mount_queued_{width}.png"), full_page=True)
-            page.close()
+    layout = "studio"
+    for width, height in ((1440, 960), (390, 900)):
+        page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
+        create_mount_page(page, root=root, layout=layout)
+        page.screenshot(path=str(output / f"{layout}_mount_idle_{width}.png"), full_page=True)
+        observations.append({"layout": layout, "width": width, "state": "idle", **mount_metrics(page)})
+        page.locator("#btnMountPreview").click()
+        page.wait_for_selector(".mount-map-point")
+        page.evaluate("window.scrollTo(0,0)")
+        page.screenshot(path=str(output / f"{layout}_mount_ready_{width}.png"), full_page=True)
+        observations.append({"layout": layout, "width": width, "state": "ready", **mount_metrics(page)})
+        page.locator("#mountHorseProfileMode").select_option("custom")
+        page.evaluate("window.scrollTo(0,0)")
+        page.screenshot(path=str(output / f"{layout}_mount_custom_{width}.png"), full_page=True)
+        page.locator("#btnMountCreate").click()
+        observations.append({"layout": layout, "width": width, "state": "queued", **mount_metrics(page)})
+        page.evaluate("window.scrollTo(0,0)")
+        page.screenshot(path=str(output / f"{layout}_mount_queued_{width}.png"), full_page=True)
+        page.close()
     (output / "metrics.json").write_text(json.dumps(observations, indent=2), "utf-8")
     print(f"Screenshots: {output}", flush=True)
 
@@ -255,75 +250,74 @@ def capture(browser, root, output):
 def run_layout_checks(browser, root):
     checks = 0
     for locale in ("de", "en"):
-        for layout in ("classic", "studio", "focus"):
-            for width in (1440, 390):
-                page = browser.new_page(viewport={"width": width, "height": 960}, reduced_motion="reduce")
-                errors = []
-                page.on("pageerror", lambda error, errors=errors: errors.append(str(error)))
-                create_mount_page(page, root=root, locale=locale, layout=layout)
-                context = (locale, layout, width)
-                assert_queue_unavailable(page, (context, "idle stage"))
-                assert_contained_controls(page, context)
-                page.locator("#mountHorseProfileMode").focus()
-                page.locator("#mountHorseProfileMode").select_option("custom")
-                assert page.evaluate("document.activeElement.id") == "mountHorseProfileMode", (context, "profile focus lost")
-                default_model = page.locator("#mountModelPreview .mount-model-svg").inner_html()
-                page.locator("#mountHorseColorSelect").select_option("4")
-                colored_model = page.locator("#mountModelPreview .mount-model-svg").inner_html()
-                assert colored_model != default_model, (context, "color not reflected")
-                page.locator("#mountHorseMarkSelect").select_option("3")
-                assert page.locator("#mountModelPreview .mount-model-svg").inner_html() != colored_model, (context, "marking not reflected")
-                assert page.locator("#mountHorseColorSelect").input_value() == "4"
-                assert page.evaluate("window.mountTestState.previews.length") == 0
-                rotated = assert_model_interactions(page, context)
-                assert_contained_controls(page, context)
-                page.locator("#btnMountPreview").click()
-                page.wait_for_selector(".mount-map-point")
-                assert page.locator("#btnMountCreate").is_enabled(), context
-                assert page.evaluate("document.activeElement.id") == "btnMountPreview", (context, "scan button focus lost")
-                assert page.locator("#mountModelPreview .mount-model-stage").get_attribute("data-yaw") == rotated
-                assert page.locator('[data-candidate-id="links_4"]').is_disabled()
-                page.locator('[data-candidate-id="rechts_4"]').focus()
-                page.keyboard.press("Enter")
-                assert page.locator('[data-candidate-id="rechts_4"]').evaluate("node=>node.classList.contains('active')")
-                assert page.evaluate("document.activeElement.dataset.candidateId") == "rechts_4", (context, "candidate focus lost")
-                assert page.locator("#mountModelPreview .mount-model-stage").get_attribute("data-yaw") == rotated
-                assert page.locator("#mountHorseColorSelect").input_value() == "4"
-                assert_technical_dialog(page, context)
-                assert_contained_controls(page, context)
-                page.locator("#btnMountCreate").click()
-                pending = page.evaluate("window.mountTestController.getPendingMounts()")
-                assert len(pending) == 1 and pending[0]["horseProfile"]["color"] == 4 and pending[0]["horseProfile"]["mark_variant"] == 3
-                assert page.evaluate("window.mountTestState.logs.at(-1).status") == "info", (context, "staging is informative, not a committed write")
-                assert not page.locator("#mountCreateStatus").inner_text(), (context, "staging repeats the queue and toast")
-                assert page.locator(".pending-mount-safety.warning").count() == 0, (context, "safe queue has an unnecessary warning")
-                assert pending[0]["preferredOffset"] == {"x": 4, "y": 0, "z": 0}
-                assert page.locator("[data-remove-pending-mount]").count() == 1, (context, "invisible queue")
-                card = page.locator(".pending-mount-card").bounding_box()
-                copy = page.locator(".pending-mount-copy").bounding_box()
-                assert card and copy and copy["width"] >= min(160, card["width"] * 0.55), (context, "pending copy squeezed", card, copy)
-                page.locator("#btnMountReviewPending").click()
-                assert page.evaluate("window.mountTestState.review") == 1
-                page.locator("[data-remove-pending-mount]").focus()
-                page.keyboard.press("Enter")
-                assert page.evaluate("window.mountTestController.getPendingMounts().length") == 0
-                assert page.locator("[data-remove-pending-mount]").count() == 0
-                assert page.evaluate("document.activeElement.id") == "btnMountCreate", (context, "last removal focus lost")
-                for theme in ("dark", "light", "minecraft"):
-                    page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
-                    assert_contained_controls(page, (context, theme))
-                if layout in ("studio", "focus"):
-                    page.evaluate("""() => {
-                      const presence=document.getElementById('worldPresenceBanner');
-                      presence.style.display='flex';presence.textContent='World presence warning';
-                      const error=document.getElementById('loadErrorPanel');
-                      error.style.display='block';error.textContent='World load warning';
-                    }""")
-                    assert page.locator("#worldPresenceBanner").is_visible() and page.locator("#loadErrorPanel").is_visible(), context
-                assert page.evaluate("window.mountTestState.writes") == 0
-                assert not errors, (context, errors)
-                checks += 1
-                page.close()
+        layout = "studio"
+        for width in (1440, 390):
+            page = browser.new_page(viewport={"width": width, "height": 960}, reduced_motion="reduce")
+            errors = []
+            page.on("pageerror", lambda error, errors=errors: errors.append(str(error)))
+            create_mount_page(page, root=root, locale=locale, layout=layout)
+            context = (locale, layout, width)
+            assert_queue_unavailable(page, (context, "idle stage"))
+            assert_contained_controls(page, context)
+            page.locator("#mountHorseProfileMode").focus()
+            page.locator("#mountHorseProfileMode").select_option("custom")
+            assert page.evaluate("document.activeElement.id") == "mountHorseProfileMode", (context, "profile focus lost")
+            default_model = page.locator("#mountModelPreview .mount-model-svg").inner_html()
+            page.locator("#mountHorseColorSelect").select_option("4")
+            colored_model = page.locator("#mountModelPreview .mount-model-svg").inner_html()
+            assert colored_model != default_model, (context, "color not reflected")
+            page.locator("#mountHorseMarkSelect").select_option("3")
+            assert page.locator("#mountModelPreview .mount-model-svg").inner_html() != colored_model, (context, "marking not reflected")
+            assert page.locator("#mountHorseColorSelect").input_value() == "4"
+            assert page.evaluate("window.mountTestState.previews.length") == 0
+            rotated = assert_model_interactions(page, context)
+            assert_contained_controls(page, context)
+            page.locator("#btnMountPreview").click()
+            page.wait_for_selector(".mount-map-point")
+            assert page.locator("#btnMountCreate").is_enabled(), context
+            assert page.evaluate("document.activeElement.id") == "btnMountPreview", (context, "scan button focus lost")
+            assert page.locator("#mountModelPreview .mount-model-stage").get_attribute("data-yaw") == rotated
+            assert page.locator('[data-candidate-id="links_4"]').is_disabled()
+            page.locator('[data-candidate-id="rechts_4"]').focus()
+            page.keyboard.press("Enter")
+            assert page.locator('[data-candidate-id="rechts_4"]').evaluate("node=>node.classList.contains('active')")
+            assert page.evaluate("document.activeElement.dataset.candidateId") == "rechts_4", (context, "candidate focus lost")
+            assert page.locator("#mountModelPreview .mount-model-stage").get_attribute("data-yaw") == rotated
+            assert page.locator("#mountHorseColorSelect").input_value() == "4"
+            assert_technical_dialog(page, context)
+            assert_contained_controls(page, context)
+            page.locator("#btnMountCreate").click()
+            pending = page.evaluate("window.mountTestController.getPendingMounts()")
+            assert len(pending) == 1 and pending[0]["horseProfile"]["color"] == 4 and pending[0]["horseProfile"]["mark_variant"] == 3
+            assert page.evaluate("window.mountTestState.logs.at(-1).status") == "info", (context, "staging is informative, not a committed write")
+            assert not page.locator("#mountCreateStatus").inner_text(), (context, "staging repeats the queue and toast")
+            assert page.locator(".pending-mount-safety.warning").count() == 0, (context, "safe queue has an unnecessary warning")
+            assert pending[0]["preferredOffset"] == {"x": 4, "y": 0, "z": 0}
+            assert page.locator("[data-remove-pending-mount]").count() == 1, (context, "invisible queue")
+            card = page.locator(".pending-mount-card").bounding_box()
+            copy = page.locator(".pending-mount-copy").bounding_box()
+            assert card and copy and copy["width"] >= min(160, card["width"] * 0.55), (context, "pending copy squeezed", card, copy)
+            page.locator("#btnMountReviewPending").click()
+            assert page.evaluate("window.mountTestState.review") == 1
+            page.locator("[data-remove-pending-mount]").focus()
+            page.keyboard.press("Enter")
+            assert page.evaluate("window.mountTestController.getPendingMounts().length") == 0
+            assert page.locator("[data-remove-pending-mount]").count() == 0
+            assert page.evaluate("document.activeElement.id") == "btnMountCreate", (context, "last removal focus lost")
+            for theme in ("dark", "light"):
+                page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+                assert_contained_controls(page, (context, theme))
+            if layout == "studio":
+                page.evaluate("""() => {
+                  window.polishShowPresence();
+                  const error=document.getElementById('loadErrorPanel');
+                  error.style.display='block';error.textContent='World load warning';
+                }""")
+                assert page.locator("#statusStackButton.warning").is_visible() and page.locator("#loadErrorPanel").is_visible(), context
+            assert page.evaluate("window.mountTestState.writes") == 0
+            assert not errors, (context, errors)
+            checks += 1
+            page.close()
     print(f"Mount form, live model, keyboard, modal and queue: {checks} layout/locale/viewport scenarios passed", flush=True)
     return checks
 
@@ -454,27 +448,27 @@ def run_state_checks(browser, root):
 
     # Narrow reflow and the medium breakpoint previously hid oversized form
     # controls even while document.scrollWidth incorrectly looked healthy.
-    for layout in ("classic", "studio", "focus"):
-        for width in (320, 920):
-            page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
-            create_mount_page(page, root=root, locale="en", layout=layout, loaded=True)
-            page.locator("#mountHorseProfileMode").select_option("custom")
-            assert_contained_controls(page, ("narrow/medium", layout, width))
-            if layout == "studio" and width == 920:
-                stage = page.locator("#mountModelPreview .mount-model-stage")
-                stage.scroll_into_view_if_needed()
-                rect = stage.bounding_box()
-                assert rect is not None
-                before = stage.get_attribute("data-yaw")
-                edge, middle = rect["x"] + rect["width"] - 2, rect["y"] + rect["height"] / 2
-                page.mouse.move(edge, middle)
-                page.mouse.down()
-                page.mouse.move(edge + 4, middle)
-                page.mouse.up()
-                page.mouse.move(rect["x"] + rect["width"] / 2, middle)
-                assert stage.get_attribute("data-yaw") == before, "Model rotates after releasing outside its boundary"
-            page.close()
-            checks += 1
+    layout = "studio"
+    for width in (320, 920):
+        page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
+        create_mount_page(page, root=root, locale="en", layout=layout, loaded=True)
+        page.locator("#mountHorseProfileMode").select_option("custom")
+        assert_contained_controls(page, ("narrow/medium", layout, width))
+        if width == 920:
+            stage = page.locator("#mountModelPreview .mount-model-stage")
+            stage.scroll_into_view_if_needed()
+            rect = stage.bounding_box()
+            assert rect is not None
+            before = stage.get_attribute("data-yaw")
+            edge, middle = rect["x"] + rect["width"] - 2, rect["y"] + rect["height"] / 2
+            page.mouse.move(edge, middle)
+            page.mouse.down()
+            page.mouse.move(edge + 4, middle)
+            page.mouse.up()
+            page.mouse.move(rect["x"] + rect["width"] / 2, middle)
+            assert stage.get_attribute("data-yaw") == before, "Model rotates after releasing outside its boundary"
+        page.close()
+        checks += 1
 
     # Genuine Chromium touch input reaches the model's pointer handlers. The
     # stage keeps vertical page scrolling available through touch-action: pan-y.
@@ -503,42 +497,42 @@ def run_queue_checks(browser, root):
     # Final queue polish: readable narrow cards, keyboard disclosures, and focus
     # following the next removable card or the main action after the last one.
     checks = 0
-    for layout in ("classic", "studio", "focus"):
-        for width in (320, 390, 1440):
-            locale = "en" if width == 320 else "de"
-            context = (layout, width, locale)
-            page = browser.new_page(viewport={"width": width, "height": 960}, reduced_motion="reduce")
-            create_mount_page(page, root=root, layout=layout, locale=locale, loaded=True)
-            page.locator("#mountHorseProfileMode").select_option("custom")
-            page.locator("#btnMountCreate").click()
-            page.locator("#btnMountCreate").click()
-            cards = page.locator(".pending-mount-card")
-            assert cards.count() == 2, context
-            card = cards.first.bounding_box()
-            copy = cards.first.locator(".pending-mount-copy").bounding_box()
-            assert card and copy and copy["width"] >= min(160, card["width"] * 0.55), (context, card, copy)
-            details = cards.first.locator("details")
-            assert details.count() == 1, context
-            assert not details.evaluate("node=>node.open"), context
-            details.locator("summary").focus()
-            page.keyboard.press("Enter")
-            assert details.evaluate("node=>node.open"), context
-            assert_contained_controls(page, context)
-            page.locator("[data-remove-pending-mount]").first.focus()
-            page.keyboard.press("Enter")
-            assert page.locator("[data-remove-pending-mount]").count() == 1, context
-            assert page.locator("[data-remove-pending-mount]").evaluate("node=>node===document.activeElement"), context
-            page.keyboard.press("Enter")
-            assert page.locator("[data-remove-pending-mount]").count() == 0, context
-            assert page.evaluate("document.activeElement.id") == "btnMountCreate", context
-            page.locator("#btnMountCreate").click()
-            page.locator("#btnMountDiscardPending").focus()
-            page.keyboard.press("Enter")
-            assert page.evaluate("document.activeElement.id") == "btnMountCreate", context
-            assert not page.evaluate("window.mountTestController.getPendingMounts().length"), context
-            assert not page.evaluate("window.mountTestState.writes"), context
-            page.close()
-            checks += 1
+    layout = "studio"
+    for width in (320, 390, 1440):
+        locale = "en" if width == 320 else "de"
+        context = (layout, width, locale)
+        page = browser.new_page(viewport={"width": width, "height": 960}, reduced_motion="reduce")
+        create_mount_page(page, root=root, layout=layout, locale=locale, loaded=True)
+        page.locator("#mountHorseProfileMode").select_option("custom")
+        page.locator("#btnMountCreate").click()
+        page.locator("#btnMountCreate").click()
+        cards = page.locator(".pending-mount-card")
+        assert cards.count() == 2, context
+        card = cards.first.bounding_box()
+        copy = cards.first.locator(".pending-mount-copy").bounding_box()
+        assert card and copy and copy["width"] >= min(160, card["width"] * 0.55), (context, card, copy)
+        details = cards.first.locator("details")
+        assert details.count() == 1, context
+        assert not details.evaluate("node=>node.open"), context
+        details.locator("summary").focus()
+        page.keyboard.press("Enter")
+        assert details.evaluate("node=>node.open"), context
+        assert_contained_controls(page, context)
+        page.locator("[data-remove-pending-mount]").first.focus()
+        page.keyboard.press("Enter")
+        assert page.locator("[data-remove-pending-mount]").count() == 1, context
+        assert page.locator("[data-remove-pending-mount]").evaluate("node=>node===document.activeElement"), context
+        page.keyboard.press("Enter")
+        assert page.locator("[data-remove-pending-mount]").count() == 0, context
+        assert page.evaluate("document.activeElement.id") == "btnMountCreate", context
+        page.locator("#btnMountCreate").click()
+        page.locator("#btnMountDiscardPending").focus()
+        page.keyboard.press("Enter")
+        assert page.evaluate("document.activeElement.id") == "btnMountCreate", context
+        assert not page.evaluate("window.mountTestController.getPendingMounts().length"), context
+        assert not page.evaluate("window.mountTestState.writes"), context
+        page.close()
+        checks += 1
     print(f"Queue layout, disclosures and removal/discard focus: {checks} scenarios passed", flush=True)
     return checks
 
@@ -546,64 +540,64 @@ def run_queue_checks(browser, root):
 def run_value_checks(browser, root):
     checks = 0
     fields = {"Health": 30, "Movement": 0.3375, "Jump": 1, "Temper": 99}
-    for layout in ("classic", "studio", "focus"):
-        for width, locale in ((1440, "de"), (390, "en")):
-            for theme in ("dark", "light"):
-                context = (layout, width, locale, theme)
-                page = browser.new_page(viewport={"width": width, "height": 960}, reduced_motion="reduce")
-                create_mount_page(page, root=root, layout=layout, locale=locale, loaded=True)
-                page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
-                page.locator("#mountHorseProfileMode").select_option("custom")
-                details = page.locator('details[data-disclosure="horse-stats"]')
-                assert details.evaluate("node=>node.open"), context
-                for field in fields:
-                    page.locator(f"#mountHorse{field}Input").fill("100")
-                assert page.locator('[aria-invalid="true"]').count() == 4, context
-                assert page.locator(".mount-field-error").count() == 4, context
-                movement_hint = page.locator("#mountHorseMovementHint").inner_text()
-                assert ("0,1125" if locale == "de" else "0.1125") in movement_hint, (context, movement_hint)
-                assert "≈" not in page.locator("#mountHorseJumpHint").inner_text(), context
-                assert_contained_controls(page, context)
-                # Selecting a new location recreates the controls. Invalid
-                # drafts must remain visible and must never be silently clamped.
-                page.locator('[data-candidate-id="rechts_4"]').click()
-                for field in fields:
-                    assert page.locator(f"#mountHorse{field}Input").input_value() == "100", context
-                page.evaluate("window.mountTestController.loadPreview()")
-                details = page.locator('details[data-disclosure="horse-stats"]')
-                details.evaluate("node=>node.open=false")
-                page.locator("#btnMountCreate").click()
-                assert details.evaluate("node=>node.open"), context
-                assert page.evaluate("document.activeElement.id") == "mountHorseHealthInput", context
-                assert not page.evaluate("window.mountTestState.pending.length || window.mountTestState.undo.length"), context
-                for field, value in fields.items():
-                    page.locator(f"#mountHorse{field}Input").fill(str(value))
-                page.locator("#mountHorseTemperInput").fill("5.5")
-                assert page.locator("#mountHorseTemperInput").get_attribute("aria-invalid") == "true", context
-                page.locator("#btnMountCreate").click()
-                assert not page.evaluate("window.mountTestState.pending.length"), context
-                page.locator("#mountHorseTemperInput").fill("99")
-                page.locator("#mountHorseHealthInput").fill("")
-                page.evaluate("window.mountTestController.loadPreview()")
-                assert page.locator("#mountHorseHealthInput").input_value() == "", context
-                page.locator("#btnMountCreate").click()
-                assert not page.evaluate("window.mountTestState.pending.length"), context
-                page.locator("#mountHorseHealthInput").fill("30")
-                assert page.locator('[aria-invalid="true"]').count() == 0, context
-                assert "≈" in page.locator("#mountHorseMovementHint").inner_text(), context
-                # The same button must still work after rejected clicks.
-                page.locator("#btnMountCreate").click()
-                pending = page.evaluate("window.mountTestController.getPendingMounts()")
-                assert len(pending) == 1, context
-                assert {key: pending[0]["horseProfile"][key] for key in ("health", "movement", "jump_strength", "temper")} == {
-                    "health": 30,
-                    "movement": 0.3375,
-                    "jump_strength": 1,
-                    "temper": 99,
-                }, context
-                assert not page.evaluate("window.mountTestState.writes"), context
-                page.close()
-                checks += 1
+    layout = "studio"
+    for width, locale in ((1440, "de"), (390, "en")):
+        for theme in ("dark", "light"):
+            context = (layout, width, locale, theme)
+            page = browser.new_page(viewport={"width": width, "height": 960}, reduced_motion="reduce")
+            create_mount_page(page, root=root, layout=layout, locale=locale, loaded=True)
+            page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+            page.locator("#mountHorseProfileMode").select_option("custom")
+            details = page.locator('details[data-disclosure="horse-stats"]')
+            assert details.evaluate("node=>node.open"), context
+            for field in fields:
+                page.locator(f"#mountHorse{field}Input").fill("100")
+            assert page.locator('[aria-invalid="true"]').count() == 4, context
+            assert page.locator(".mount-field-error").count() == 4, context
+            movement_hint = page.locator("#mountHorseMovementHint").inner_text()
+            assert ("0,1125" if locale == "de" else "0.1125") in movement_hint, (context, movement_hint)
+            assert "≈" not in page.locator("#mountHorseJumpHint").inner_text(), context
+            assert_contained_controls(page, context)
+            # Selecting a new location recreates the controls. Invalid
+            # drafts must remain visible and must never be silently clamped.
+            page.locator('[data-candidate-id="rechts_4"]').click()
+            for field in fields:
+                assert page.locator(f"#mountHorse{field}Input").input_value() == "100", context
+            page.evaluate("window.mountTestController.loadPreview()")
+            details = page.locator('details[data-disclosure="horse-stats"]')
+            details.evaluate("node=>node.open=false")
+            page.locator("#btnMountCreate").click()
+            assert details.evaluate("node=>node.open"), context
+            assert page.evaluate("document.activeElement.id") == "mountHorseHealthInput", context
+            assert not page.evaluate("window.mountTestState.pending.length || window.mountTestState.undo.length"), context
+            for field, value in fields.items():
+                page.locator(f"#mountHorse{field}Input").fill(str(value))
+            page.locator("#mountHorseTemperInput").fill("5.5")
+            assert page.locator("#mountHorseTemperInput").get_attribute("aria-invalid") == "true", context
+            page.locator("#btnMountCreate").click()
+            assert not page.evaluate("window.mountTestState.pending.length"), context
+            page.locator("#mountHorseTemperInput").fill("99")
+            page.locator("#mountHorseHealthInput").fill("")
+            page.evaluate("window.mountTestController.loadPreview()")
+            assert page.locator("#mountHorseHealthInput").input_value() == "", context
+            page.locator("#btnMountCreate").click()
+            assert not page.evaluate("window.mountTestState.pending.length"), context
+            page.locator("#mountHorseHealthInput").fill("30")
+            assert page.locator('[aria-invalid="true"]').count() == 0, context
+            assert "≈" in page.locator("#mountHorseMovementHint").inner_text(), context
+            # The same button must still work after rejected clicks.
+            page.locator("#btnMountCreate").click()
+            pending = page.evaluate("window.mountTestController.getPendingMounts()")
+            assert len(pending) == 1, context
+            assert {key: pending[0]["horseProfile"][key] for key in ("health", "movement", "jump_strength", "temper")} == {
+                "health": 30,
+                "movement": 0.3375,
+                "jump_strength": 1,
+                "temper": 99,
+            }, context
+            assert not page.evaluate("window.mountTestState.writes"), context
+            page.close()
+            checks += 1
 
     page = browser.new_page(viewport={"width": 1440, "height": 960}, reduced_motion="reduce")
     create_mount_page(page, root=root, loaded=True)

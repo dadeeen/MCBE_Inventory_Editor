@@ -7,24 +7,18 @@
     --m-grid-line: color-mix(in srgb, var(--border-color) 38%, transparent);
 }
 
-/* The context selectors already identify the world in Studio and Focus.
-   Keep live error/presence notices in document order above the editor. */
-:root:is([data-layout="studio"], [data-layout="focus"]) body.app-world-loaded[data-workflow-view="mounts"] .workspace {
+/* Keep load errors above the editor. Session notices live in the header. */
+:root[data-layout="studio"] body.app-world-loaded[data-workflow-view="mounts"] .workspace {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
 }
-:root[data-layout="focus"] body.app-world-loaded[data-workflow-view="mounts"] .workspace {
-    padding: 0;
-    border: 0;
-    background: transparent;
-}
-:root:is([data-layout="studio"], [data-layout="focus"]) body.app-world-loaded[data-workflow-view="mounts"] :is(.left-panel, .right-panel, #worldSection) {
+:root[data-layout="studio"] body.app-world-loaded[data-workflow-view="mounts"] :is(.left-panel, .right-panel, #worldSection) {
     display: contents !important;
 }
-:root:is([data-layout="studio"], [data-layout="focus"]) body.app-world-loaded[data-workflow-view="mounts"] #worldSection > :not(#loadErrorPanel):not(#worldPresenceBanner) {
+:root[data-layout="studio"] body.app-world-loaded[data-workflow-view="mounts"] #worldSection > :not(#loadErrorPanel) {
     display: none !important;
 }
-:root:is([data-layout="studio"], [data-layout="focus"]) body.app-world-loaded[data-workflow-view="mounts"] :is(#mountsPanel, #loadErrorPanel, #worldPresenceBanner) {
+:root[data-layout="studio"] body.app-world-loaded[data-workflow-view="mounts"] :is(#mountsPanel, #loadErrorPanel) {
     grid-column: 1 / -1;
     grid-row: auto;
 }
@@ -307,4 +301,11 @@
     .mount-queue-actions .btn { width: 100%; }
     .pending-mount-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: start; }
     .pending-mount-remove { grid-column: 2; margin-left: 0; justify-self: start; }
+}
+
+.mount-options-card .mount-placement-toolbar { margin: 0; gap: 8px; flex-wrap: wrap; }
+.mount-options-card .mount-scan-controls { flex-wrap: wrap; width: 100%; }
+.mount-options-card .mount-radius-field { flex: 1 1 9rem; }
+@container mount-workspace (max-width: 380px) {
+    .mount-options-card .mount-radius-field { flex-basis: auto; }
 }

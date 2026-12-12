@@ -357,9 +357,15 @@ def test_stats_apply_rejects_incomplete_scalar_inputs_without_resetting_values()
             for (const badInput of [false, true]) {
                 const input = () => ({ value: "", validity: { badInput: false }, listeners: {},
                     addEventListener(name, callback) { this.listeners[name] = callback; },
+                    insertAdjacentElement(where, notice) {
+                        assert.equal(where, "afterend"); notice.previousElementSibling = this;
+                    },
+                    setAttribute(attr, value) { this[attr] = value; },
+                    removeAttribute(attr) { delete this[attr]; },
                     focus() { this.focused = true; } });
                 const fields = Object.fromEntries(["dimensionId", "posX", "posY", "posZ", ...Object.keys(scalars)]
                     .map(name => [name, input()]));
+                fields.error = { id: "statsFormError", hidden: true };
                 const button = input();
                 let stats = { dimension_id: 0, pos: [1, 70, 2], health: 7, xp_level: 42,
                     xp_progress: 0.5, food_level: 6, food_saturation: 3 };
@@ -390,9 +396,15 @@ def test_stats_apply_rejects_incomplete_scalar_inputs_without_resetting_values()
                 assert.equal(form.hasPendingChanges(), true);
                 assert.equal(fields[key].value, "");
                 assert.equal(fields[key].focused, true);
-                assert.ok(messages.some(message => message.includes("gültige Zahl")));
+                assert.equal(fields.error.previousElementSibling, fields[key]);
+                assert.equal(fields.error.hidden, false);
+                assert.match(fields.error.textContent, /gültige Zahl/);
+                assert.equal(fields[key]["aria-errormessage"], fields.error.id);
+                assert.equal(messages.length, 0);
                 fields[key].validity.badInput = false;
                 fields[key].value = "1e1"; fields[key].listeners.input();
+                assert.equal(fields.error.hidden, true);
+                assert.equal(fields[key]["aria-errormessage"], undefined);
                 button.listeners.click();
                 assert.equal(stats[field], field === "xp_progress" ? 0.1 : 10);
                 assert.equal(applied, 1); assert.equal(undo, 1);

@@ -39,9 +39,9 @@
             return `<div class="save-validation-status error">${t("{count} Fehler blockieren das Speichern. Bitte korrigieren oder verwerfen.", { count: validation.errors })}</div>`;
         }
         if (validation.warnings > 0) {
-            return `<div class="save-validation-status warning">${validation.warnings === 1 ? t("1 Warnung") : t("{count} Warnungen", { count: validation.warnings })}. ${t("Speichern ist möglich, prüfe die Hinweise bewusst.")}</div>`;
+            return `<div class="save-validation-status warning">${validation.warnings === 1 ? t("1 Warnung") : t("{count} Warnungen", { count: validation.warnings })}. ${t("Prüfe die Hinweise vor dem Speichern.")}</div>`;
         }
-        return `<div class="save-validation-status ok">${t("Keine blockierenden Probleme erkannt.")}</div>`;
+        return `<div class="save-validation-status ok">${t("Keine Eingabefehler gefunden.")}</div>`;
     }
 
     function saveReviewHtml({ summary = {}, validation = {}, playerLabel = "", worldLabel = "", changeKindLabel = kind => kind } = {}) {
@@ -56,7 +56,7 @@
             ${changeRows(summary, changeKindLabel)}
         </div>
         <div class="save-review-section">
-            <h4>${t("Speicherprüfung")}</h4>
+            <h4>${t("Eingabeprüfung")}</h4>
             ${validationStatus(validation)}
             ${validationRows(validation) || ""}${validationHidden}
         </div>

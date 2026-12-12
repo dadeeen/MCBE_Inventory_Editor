@@ -11,7 +11,7 @@
         playerRowModel,
     } = playerViewModels;
 
-    const PLAYER_WORKFLOW_VIEWS = new Set(["player", "player-edit", "inventory", "mounts", "save", "tools"]);
+    const PLAYER_WORKFLOW_VIEWS = new Set(["player-edit", "inventory", "mounts", "save", "tools"]);
     const PLAYER_LOAD_STATUS_KEY = "player-load";
 
     function readFailure(error, fallback) {
@@ -56,6 +56,10 @@
             getState = () => ({}),
             setState = () => {},
             hasUnsavedChanges = () => getState().isDirty,
+            hasUnsavedPlayerChanges = hasUnsavedChanges,
+            hasStagedVillagers = () => false,
+            getPlayerSwitchInfo,
+            reviewPlayerSwitch,
             discardEditorDrafts = () => {},
             withCsrf = () => ({}),
             parseJsonResponse = async response => response.json(),
@@ -113,6 +117,7 @@
         } = deps;
         const {
             playersList,
+            playerManagerSearch,
             playerManager,
             inventoryContainer,
             btnExportPlayer,
@@ -143,6 +148,7 @@
         let worldLoadAbort = null;
         let playerLoadingOverlayRequestId = null;
         const pendingLoads = new Set();
+        const lastPlayerByWorld = new Map();
         let wasLoading = false;
 
         function isLoading() {
@@ -265,13 +271,13 @@
             updateAppMode();
         }
 
-        async function selectReadOnlyPlayer(player) {
+        async function selectReadOnlyPlayer(player, skipDirtyCheck = false) {
             invalidatePlayerLoad();
             let requestId = playerLoadRequestId;
             const requestedWorldPath = getState().worldPath;
             const isCurrent = () => requestId === playerLoadRequestId && requestedWorldPath === getState().worldPath;
             return whileLoading(isCurrent, async () => {
-                if (hasUnsavedChanges()) {
+                if (!skipDirtyCheck && hasUnsavedPlayerChanges()) {
                     const ok = await showConfirmDialog(t("Es gibt ungespeicherte Änderungen. Fortfahren?"));
                     if (!ok) return false;
                 }
@@ -308,6 +314,46 @@
             return player?.label || playerKey || t("Spieler");
         }
 
+        async function choosePlayer(player, row) {
+            const select = skip => player.editable
+                ? loadPlayer(player.player_key, skip)
+                : selectReadOnlyPlayer(player, skip);
+            const { worldPath, currentPlayerKey, currentPlayer } = getState();
+            if (!currentPlayerKey || currentPlayerKey === player.player_key || !currentPlayer?.editable
+                || !getPlayerSwitchInfo || !reviewPlayerSwitch) return select(false);
+            if (!hasUnsavedPlayerChanges()) return select(true);
+            const info = getPlayerSwitchInfo();
+
+            invalidatePlayerLoad();
+            const request = playerLoadRequestId;
+            const isCurrent = () => {
+                const state = getState();
+                return request === playerLoadRequestId && state.worldPath === worldPath
+                    && state.currentPlayerKey === currentPlayerKey && state.players.includes(player);
+            };
+            const target = player.label || t("Spieler");
+            const message = [
+                info.openInputs || !info.count
+                    ? t("Du hast noch offene Eingaben. Prüfe sie vor dem Wechsel zu „{target}“.", { target })
+                    : info.count === 1
+                        ? t("Vor dem Wechsel zu „{target}“ kannst du eine Änderung prüfen.", { target })
+                        : t("Vor dem Wechsel zu „{target}“ kannst du {count} Änderungen prüfen.", { target, count: info.count }),
+                info.mounts && t("Deine Wahl gilt auch für vorgemerkte Reittiere."),
+                hasStagedVillagers() && t("Vorgemerkte Dorfbewohner werden mitgespeichert. Beim Verwerfen bleiben sie vorgemerkt."),
+            ].filter(Boolean).join("\n\n");
+            const choice = await whileLoading(isCurrent, () => showConfirmDialog(message, {
+                heading: t("Änderungen für „{player}“ speichern?", { player: getCurrentPlayerLabel() }),
+                okLabel: t("Speichern und wechseln"),
+                discardLabel: t("Verwerfen und wechseln"),
+            }));
+            if (!isCurrent()) return false;
+            row.focus?.({ preventScroll: true });
+            if (choice === "discard") return select(true);
+            // End the load lock before the review validates open player fields.
+            if (choice === true) reviewPlayerSwitch({ target, isCurrent, load: () => select(true) });
+            return false;
+        }
+
         function renderPlayersList() {
             const state = getState();
             if (!playersList) return;
@@ -318,11 +364,12 @@
             }
             state.players.forEach(player => {
                 const model = playerRowModel(player, state.currentPlayerKey);
+                if (!state.currentPlayerKey && player.editable && lastPlayerByWorld.get(state.worldPath) === player.player_key) {
+                    model.meta = t("Zuletzt geöffnet") + " · " + model.meta;
+                }
                 const row = playerRowElement(model);
-                if (player.editable) {
-                    row.addEventListener("click", () => loadPlayer(player.player_key));
-                } else if (player.exportable || player.reason) {
-                    row.addEventListener("click", () => selectReadOnlyPlayer(player));
+                if (player.editable || player.exportable || player.reason) {
+                    row.addEventListener("click", () => choosePlayer(player, row));
                 }
                 playersList.appendChild(row);
             });
@@ -334,7 +381,7 @@
             const requestedWorldPath = getState().worldPath;
             const requestedPlayerContextId = playerLoadRequestId;
             if (!requestedWorldPath) return false;
-            if (hasUnsavedChanges()) {
+            if (hasUnsavedPlayerChanges()) {
                 const ok = await showConfirmDialog(t("Es gibt ungespeicherte Änderungen. Fortfahren?"));
                 if (!ok) {
                     logLoadStatus(t("Aktualisierung der Spielerliste abgebrochen."), "warning");
@@ -411,10 +458,20 @@
 
         async function performPlayerLoad(playerKey, skipDirtyCheck, options, requestId, requestedWorldPath) {
             const { showLoadingOverlay = true } = options || {};
-            if (!skipDirtyCheck && hasUnsavedChanges()) {
-                const ok = await showConfirmDialog(t("Es gibt ungespeicherte Änderungen. Spieler trotzdem wechseln?"));
+            if (!skipDirtyCheck && hasUnsavedPlayerChanges()) {
+                const reloading = getState().currentPlayerKey === playerKey;
+                const message = [
+                    reloading
+                        ? t("„{player}“ neu laden? Dabei gehen ungespeicherte Änderungen verloren.", { player: getCurrentPlayerLabel() })
+                        : getState().currentPlayerKey && t("Beim Wechsel gehen ungespeicherte Spieleränderungen und vorgemerkte Reittiere verloren."),
+                    reloading && getPlayerSwitchInfo?.().mounts && t("Auch vorgemerkte Reittiere werden verworfen."),
+                    hasStagedVillagers() && t("Vorgemerkte Änderungen an Dorfbewohnern bleiben erhalten."),
+                    !reloading && t("Spieler trotzdem wechseln?"),
+                ].filter(Boolean).join(" ");
+                const ok = await showConfirmDialog(message, reloading ? { okLabel: t("Verwerfen und neu laden") } : {});
                 if (!ok) {
-                    logLoadStatus(t("Spielerwechsel abgebrochen."), "warning");
+                    if (reloading) logLoadStatus(t("Neuladen abgebrochen."), "info");
+                    else logLoadStatus(t("Spielerwechsel abgebrochen."), "warning");
                     return false;
                 }
                 if (requestId !== playerLoadRequestId || requestedWorldPath !== getState().worldPath) return false;
@@ -468,7 +525,13 @@
                 const nextEnder = data.ender_chest || {};
                 annotateItemOrigins(nextInventory, playerKey, "inventory");
                 annotateItemOrigins(nextEnder, playerKey, "ender_chest");
-                const nextProtectedNbt = data.protected_nbt || {};
+                // A missing numeric tag is not equal to an explicitly entered 0 or 20.
+                // Keep absence in the draft and its undo snapshots, never the display fallback.
+                const { stat_fields_unreadable: unreadable = [], ...nextProtectedNbt } = data.protected_nbt || {};
+                const nextStats = { ...data.stats };
+                for (const field of unreadable) {
+                    if (Object.hasOwn(nextStats, field)) nextStats[field] = null;
+                }
                 const nextHiddenUnknownSlots = data.hidden_unknown_slots || { inventory: 0, ender_chest: 0 };
                 const addableItems = new Set(data.addable_items || []);
 
@@ -504,7 +567,7 @@
                     effectsDb: data.effects_db || {},
                     stackLimits: data.stack_limits || { "__default__": 1 },
                     maxDamage: data.max_damage || { "__default__": defaultMaxDamage },
-                    playerStats: data.stats,
+                    playerStats: nextStats,
                     playerEffects: data.effects || [],
                     playerAbilities: data.abilities || {},
                     hiddenUnknownSlots: nextHiddenUnknownSlots,
@@ -554,6 +617,7 @@
                 renderPlayerInventorySummary();
                 recordAction(t("{player} geladen", { player: getCurrentPlayerLabel() }), "load");
                 updateAppMode();
+                lastPlayerByWorld.set(requestedWorldPath, playerKey);
                 renderPlayersList();
                 renderPlayerToolOptions();
                 renderStatusCenter();
@@ -568,7 +632,6 @@
                 if (loadProtectionMessages.length > 0) {
                     const warning = analysis.playerLoadStatusMessage();
                     logLoadStatus(warning, "warning");
-                    showToast(warning, "warning", 5200);
                 } else {
                     logLoadStatus(t("{player} geladen", { player: getCurrentPlayerLabel() }), "info");
                 }
@@ -669,6 +732,7 @@
                 // new world, including when the following player read fails.
                 resetLoadedPlayerState({ showEmptyState: false });
                 setState({ worldPath: nextWorldPath, players: nextPlayers });
+                if (playerManagerSearch) playerManagerSearch.value = "";
                 // This explicit world read succeeded, including empty worlds.
                 // A reset or a list refresh alone cannot establish that fact.
                 clearLoadedPlayerStaleState();
@@ -682,9 +746,9 @@
                 renderRecentWorlds();
                 renderWorldAnalysis();
 
-                const firstEditable = nextPlayers.find(player => player.editable);
-                if (firstEditable) {
-                    const playerLoaded = await loadPlayer(firstEditable.player_key, true, { showLoadingOverlay: false, worldLoadOverlay: true });
+                const editablePlayers = nextPlayers.filter(player => player.editable);
+                if (editablePlayers.length === 1) {
+                    const playerLoaded = await loadPlayer(editablePlayers[0].player_key, true, { showLoadingOverlay: false, worldLoadOverlay: true });
                     if (requestId !== worldLoadRequestId) return false;
                     if (!playerLoaded) return false;
                 } else {
@@ -694,8 +758,13 @@
                     renderWorldAnalysis();
                     scheduleWorldPresenceUpdate();
                     if (requestId !== worldLoadRequestId) return false;
-                    setWorkflowView("player", { scroll: false });
-                    logLoadStatus(t("Welt geladen, aber keine editierbaren Spieler erkannt. Details stehen in der Spieler-Liste und in der Spieler-Diagnose."), "warning");
+                    updateAppMode();
+                    setWorkflowView("player", { scroll: true });
+                    if (editablePlayers.length) {
+                        logLoadStatus(t("Welt geladen. Wähle einen Spieler aus."), "info");
+                    } else {
+                        logLoadStatus(t("Welt geladen, aber keine editierbaren Spieler erkannt. Details stehen in der Spieler-Liste und in der Spieler-Diagnose."), "warning");
+                    }
                 }
                 return true;
             } catch (e) {
@@ -750,6 +819,7 @@
     function collectPlayerLoadElements(doc = document) {
         return {
             playersList: doc.getElementById("playersList"),
+            playerManagerSearch: doc.getElementById("playerManagerSearch"),
             playerManager: doc.getElementById("playerManager"),
             inventoryContainer: doc.getElementById("inventoryContainer"),
             btnExportPlayer: doc.getElementById("btnExportPlayer"),

@@ -6,11 +6,10 @@ import {
   openDragFixture,
   captureBrowserEvidence,
   selectSetting,
-  selectLayout,
 } from "./fixtures/app.mjs";
 
-for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark', 'light']) for (const language of ['de', 'en']) {
-  test(`database result summary (${layout}/${theme}/${language})`, async ({page}) => {
+for (const theme of ['dark', 'light']) for (const language of ['de', 'en']) {
+  test(`database result summary (studio/${theme}/${language})`, async ({page}) => {
     test.setTimeout(60_000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -47,7 +46,6 @@ for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark'
         ]) : []}},
     }}));
     await openAppWithEmptyWorldScan(page);
-    await selectLayout(page, layout);
     await selectSetting(page, 'themeSelect', theme);
     await page.locator('.app-workflow-nav [data-workflow-view="tools"]').click();
     await page.locator('[data-tab-dash="dashUpdate"]').click();
@@ -68,7 +66,7 @@ for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark'
       await expect(result).toContainText(language === 'en' ? 'No issues found' : 'Keine Auffälligkeiten');
       await expect(result).not.toContainText('minecraft:bed');
       await expect(page.locator('#updateDbOutput')).toBeHidden();
-      await captureBrowserEvidence(page, `db-result-${layout}-${theme}-${language}-${width}`, ".update-db-output-wrapper");
+      await captureBrowserEvidence(page, `db-result-studio-${theme}-${language}-${width}`, ".update-db-output-wrapper");
       await page.locator('#updateDbDetails > summary').click();
       const sources = page.locator('#updateDbAudit .update-db-source-comparison');
       await expect(sources).toBeVisible();
@@ -90,7 +88,7 @@ for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark'
       await expect(page.locator('#updateDbLogDetails details')).toHaveCount(0);
       await expect(page.locator('#updateDbDetails')).toHaveAttribute('open', '');
       await page.locator('#updateDbLogDetails summary').click();
-      await captureBrowserEvidence(page, `db-details-${layout}-${theme}-${language}-${width}`, ".update-db-output-wrapper");
+      await captureBrowserEvidence(page, `db-details-studio-${theme}-${language}-${width}`, ".update-db-output-wrapper");
       await page.locator('#updateDbDetails > summary').click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       for (const id of ['btnUpdateDbDryRun', 'btnUpdateDbApply', 'btnClearUpdateOutput']) {
@@ -110,15 +108,15 @@ for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark'
       await expect(page.locator('#btnUpdateDbDryRun')).toBeEnabled();
       await expect(page.locator('#btnUpdateDbApply')).toHaveAttribute('aria-describedby', 'updateDbActionHint');
       await expect(page.locator('#updateDbActionHint')).toContainText(language === 'en' ? 'No changes in the last check.' : 'Keine Änderungen bei der letzten Prüfung.');
-      await captureBrowserEvidence(page, `db-current-controls-${layout}-${theme}-${language}-${width}`, '#dashUpdate');
+      await captureBrowserEvidence(page, `db-current-controls-studio-${theme}-${language}-${width}`, '#dashUpdate');
       await expect(page.locator('#updateDbAudit')).toBeHidden();
       await expect(page.locator('.update-db-name-list')).toBeHidden();
-      await captureBrowserEvidence(page, `db-current-${layout}-${theme}-${language}-${width}`, '.update-db-output-wrapper');
+      await captureBrowserEvidence(page, `db-current-studio-${theme}-${language}-${width}`, '.update-db-output-wrapper');
       await page.locator('#updateDbLogDetails > summary').click();
       await expect(page.locator('.update-db-name-list')).toBeVisible();
       await expect(page.locator('#updateDbOutput')).toBeVisible();
       await expect(page.locator('#updateDbLogDetails details')).toHaveCount(0);
-      await captureBrowserEvidence(page, `db-current-names-${layout}-${theme}-${language}-${width}`, '.update-db-output-wrapper');
+      await captureBrowserEvidence(page, `db-current-names-studio-${theme}-${language}-${width}`, '.update-db-output-wrapper');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       await page.locator('#updateDbLogDetails > summary').focus();
       await page.keyboard.press('Space');
@@ -184,34 +182,31 @@ test("icon setup and missing-source previews remain usable on narrow screens", a
     await openAppWithEmptyWorldScan(page);
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
     await selectSetting(page, "themeSelect", "light");
-    for (const layout of ["classic", "studio", "focus"]) {
-      await selectLayout(page, layout);
-      await page.locator('.app-workflow-nav [data-workflow-view="tools"]').click();
-      await page.locator('[data-tab-dash="dashIcons"]').click();
-      const panel = page.locator("#dashIcons");
-      for (const width of [1440, 390, 320]) {
-        await page.setViewportSize({ width, height: 900 });
-        await page.locator("#iconManagerPanel [data-icon-details]").evaluate(el => { el.open = true; });
-        await expect(panel.locator(".diagnostic-warning-list")).toContainText(missingPath);
-        await expect(page.locator("#btnFocusIconSource")).toBeVisible();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-        expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth), `${locale}/${layout}/${width}`).toBeLessThanOrEqual(1);
-        if (process.env.MCBE_BROWSER_EVIDENCE_DIR) await panel.screenshot({
-          path: `${process.env.MCBE_BROWSER_EVIDENCE_DIR}/icon-setup-${locale}-${layout}-${width}.png`,
-          animations: "disabled",
-        });
-        await page.locator("#btnFocusIconSource").click();
-        await expect(page.locator("#iconSourceDialog")).toBeVisible();
-        await page.keyboard.press("Escape");
-        await expect(page.locator("#iconSourceDialog")).toBeHidden();
-      }
+    await page.locator('.app-workflow-nav [data-workflow-view="tools"]').click();
+    await page.locator('[data-tab-dash="dashIcons"]').click();
+    const panel = page.locator("#dashIcons");
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.locator("#iconManagerPanel [data-icon-details]").evaluate(el => { el.open = true; });
+      await expect(panel.locator(".diagnostic-warning-list")).toContainText(missingPath);
+      await expect(page.locator("#btnFocusIconSource")).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth), `${locale}/studio/${width}`).toBeLessThanOrEqual(1);
+      if (process.env.MCBE_BROWSER_EVIDENCE_DIR) await panel.screenshot({
+        path: `${process.env.MCBE_BROWSER_EVIDENCE_DIR}/icon-setup-${locale}-studio-${width}.png`,
+        animations: "disabled",
+      });
+      await page.locator("#btnFocusIconSource").click();
+      await expect(page.locator("#iconSourceDialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#iconSourceDialog")).toBeHidden();
     }
   }
   expect(errors).toEqual([]);
 });
 
-for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark', 'light']) {
-  test(`compact asset tools keep actions and diagnostics accessible (${layout}/${theme})`, async ({page}) => {
+for (const theme of ['dark', 'light']) {
+  test(`compact asset tools keep actions and diagnostics accessible (studio/${theme})`, async ({page}) => {
     test.setTimeout(60_000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -239,7 +234,6 @@ for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark'
     await page.route('**/api/icons/pick_pack', route => route.fulfill({json: {success: true, path: 'synthetic/pack.mcpack'}}));
     await page.route('**/api/icons/pick_folder', route => route.fulfill({json: {success: false, error: 'Synthetic picker unavailable'}}));
     await openAppWithEmptyWorldScan(page);
-    await selectLayout(page, layout);
     await selectSetting(page, 'themeSelect', theme);
     await page.locator('.app-workflow-nav [data-workflow-view="tools"]').click();
     for (const width of [390, 1440]) {
@@ -247,7 +241,7 @@ for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark'
       for (const tab of ['dashUpdate', 'dashIcons']) {
         await page.locator(`[data-tab-dash="${tab}"]`).click();
         await expect(page.locator(`#${tab}`)).toBeVisible();
-        await captureBrowserEvidence(page, `compact-tools-${layout}-${theme}-${width}-${tab}`);
+        await captureBrowserEvidence(page, `compact-tools-studio-${theme}-${width}-${tab}`);
         const overflow = await page.evaluate(() => ({width: document.documentElement.scrollWidth - innerWidth,
           elements: [...document.querySelectorAll('body *')].filter(el => el.getBoundingClientRect().right > innerWidth + 1 && el.getBoundingClientRect().width > 0).slice(-12).map(el => [el.id, el.className, el.getBoundingClientRect().width])}));
         expect(overflow.width, JSON.stringify(overflow.elements)).toBeLessThanOrEqual(1);
@@ -260,7 +254,7 @@ for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark'
       await page.locator('#iconSourceDialog summary').click();
       await expect(page.locator('#iconSourcePath')).toBeVisible();
       expect(await page.locator('#iconSourceDialog').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      await captureBrowserEvidence(page, `compact-tools-${layout}-${theme}-${width}-source-dialog`);
+      await captureBrowserEvidence(page, `compact-tools-studio-${theme}-${width}-source-dialog`);
       await page.keyboard.press('Escape');
       await expect(page.locator('#iconSourceDialog')).toBeHidden();
       await expect(page.locator('#btnOpenIconSource')).toBeFocused();
@@ -300,7 +294,7 @@ for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark'
       await expect(history.locator('th').first()).toBeInViewport();
       expect(await history.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       expect(await history.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(300);
-      await captureBrowserEvidence(page, `version-history-${layout}-${theme}-${width}`, '[data-db-details]');
+      await captureBrowserEvidence(page, `version-history-studio-${theme}-${width}`, '[data-db-details]');
       await page.keyboard.press('Control+Home');
       await expect.poll(() => history.evaluate(el => el.scrollTop)).toBe(0);
     }
@@ -331,112 +325,96 @@ for (const layout of ['classic', 'studio', 'focus']) for (const theme of ['dark'
   });
 }
 
-for (const layout of ['classic', 'studio', 'focus']) {
-  for (const theme of ['dark', 'light']) {
-    test(`many-player search and bounded scrolling (${layout}/${theme})`, async ({ page }, testInfo) => {
-      test.setTimeout(60_000);
-      const errors = [];
-      page.on('pageerror', error => errors.push(error.message));
-      await page.route('**/api/world/presence', route => route.fulfill({json: {success: true, other_sessions: []}}));
-      const players = Array.from({length: 150}, (_, i) => ({
-        player_key: i === 0 ? 'drag-player' : `synthetic-key-${i}`,
-        label: i === 0 ? 'Drag Test' : i === 80 ? 'VeryLongSyntheticPlayerName'.repeat(4) : `Testspieler ${i}`,
-        kind: i === 0 ? 'local' : 'remote', editable: i !== 80, exportable: true,
-        has_inventory_tag: true, has_ender_chest_tag: true,
+for (const theme of ['dark', 'light']) {
+  test(`many-player search and bounded scrolling (studio/${theme})`, async ({ page }, testInfo) => {
+    test.setTimeout(60_000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/api/world/presence', route => route.fulfill({json: {success: true, other_sessions: []}}));
+    const players = Array.from({length: 150}, (_, i) => ({
+      player_key: i === 0 ? 'drag-player' : `synthetic-key-${i}`,
+      label: i === 0 ? 'Drag Test' : i === 80 ? 'VeryLongSyntheticPlayerName'.repeat(4) : `Testspieler ${i}`,
+      kind: i === 0 ? 'local' : 'remote', editable: i !== 80, exportable: true,
+      has_inventory_tag: true, has_ender_chest_tag: true,
+    }));
+    await openDragFixture(page, request => ({player: players.find(p => p.player_key === request.player_key)}), players);
+    await selectSetting(page, 'themeSelect', theme);
+    const list = page.locator('#playersList');
+    const rows = list.locator('.player-row');
+    const search = page.locator('#playerManagerSearch');
+    async function openManager() {
+      await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
+      await expect(search).toBeVisible();
+    }
+    async function checkList(width) {
+      await expect(rows).toHaveCount(150);
+      await list.scrollIntoViewIfNeeded();
+      const bounds = await list.evaluate(el => ({
+        height: el.clientHeight, content: el.scrollHeight, overflow: getComputedStyle(el).overflowY,
+        horizontalOverflow: el.scrollWidth - el.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - innerWidth,
+        minRow: Math.min(...Array.from(el.children, row => row.getBoundingClientRect().height)),
       }));
-      await openDragFixture(page, request => ({player: players.find(p => p.player_key === request.player_key)}), players);
-      await selectLayout(page, layout);
-      await selectSetting(page, 'themeSelect', theme);
-      const list = page.locator('#playersList');
-      const rows = list.locator('.player-row');
-      const search = page.locator('#playerManagerSearch');
-      async function openManager(currentLayout = layout) {
-        await page.locator(currentLayout === 'classic'
-          ? '.app-workflow-nav [data-workflow-view="player"]'
-          : '.layout-context-chip[data-workflow-view="player"]').click();
-        await expect(search).toBeVisible();
-      }
-      async function checkList(width, rail = false) {
-        await expect(rows).toHaveCount(150);
-        await list.scrollIntoViewIfNeeded();
-        const bounds = await list.evaluate(el => ({
-          height: el.clientHeight, content: el.scrollHeight, overflow: getComputedStyle(el).overflowY,
-          horizontalOverflow: el.scrollWidth - el.clientWidth,
-          pageOverflow: document.documentElement.scrollWidth - innerWidth,
-          minRow: Math.min(...Array.from(el.children, row => row.getBoundingClientRect().height)),
-        }));
-        expect(bounds.height).toBeGreaterThan(100);
-        expect(bounds.height).toBeLessThanOrEqual(Math.min(rail ? 650 : 420, (rail ? .58 : .52) * page.viewportSize().height) + 1);
-        expect(bounds.content).toBeGreaterThan(bounds.height * 5);
-        expect(bounds.overflow).toBe('auto');
-        expect(bounds.minRow).toBeGreaterThanOrEqual(44);
-        expect(bounds.horizontalOverflow).toBeLessThanOrEqual(1);
-        expect(bounds.pageOverflow).toBeLessThanOrEqual(1);
-        await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
-        const lastReachable = await rows.last().evaluate(el => {
-          const row = el.getBoundingClientRect(), parent = el.parentElement.getBoundingClientRect();
-          return row.top >= parent.top - 1 && row.bottom <= parent.bottom + 1;
-        });
-        expect(lastReachable).toBe(true);
-        await list.evaluate(el => { el.scrollTop = 0; });
-        await testInfo.attach(`${layout}-${theme}-${width}${rail ? '-rail' : ''}`, {
-          body: await page.screenshot(), contentType: 'image/png',
-        });
-        await captureBrowserEvidence(page, `players-${layout}-${theme}-${width}-${await page.locator('body').getAttribute('data-workflow-view')}${rail ? '-rail' : ''}`);
-      }
-      for (const width of [390, 1024, 1830]) {
-        await page.setViewportSize({width, height: width === 390 ? 844 : 1000});
-        await openManager();
-        await search.fill('');
-        await checkList(width);
-        await search.fill('TESTSPIELER 149');
-        await expect(list.locator('.player-row:visible')).toHaveCount(1);
-        await expect(page.locator('#playerManagerCount')).toHaveText('1 / 150');
-        await search.fill('synthetic-KEY-80');
-        await expect(list.locator('.player-row:visible')).toHaveCount(1);
-        await expect(list.locator('.player-row:visible .player-name')).toHaveText(players[80].label);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-        await search.fill('no matching synthetic player');
-        await expect(list.locator('.player-row:visible')).toHaveCount(0);
-        await expect(page.locator('#playerManagerSearchEmpty')).toBeVisible();
-        await search.fill('');
-        await expect(page.locator('#playerManagerSearchEmpty')).toBeHidden();
-        await expect(list.locator('.player-row:visible')).toHaveCount(150);
-        // Refresh recreates the rows; the query must still filter the new DOM.
-        await search.fill('Testspieler 149');
-        await page.locator('#btnRefreshPlayers').click();
-        await expect(list.locator('.player-row:visible')).toHaveCount(1);
-        await expect(list.locator('.player-row:visible')).toContainText('Testspieler 149');
-        await list.locator('.player-row:visible').click();
-        await expect.poll(() => page.evaluate(() => currentPlayerKey)).toBe('synthetic-key-149');
-        await openManager();
-        await search.fill('');
-        await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
-        if (layout === 'focus' && width > 760) {
-          await checkList(width, true);
-          await page.locator('#focusPlayerSearch').fill('Testspieler 149');
-          await expect(list.locator('.player-row:visible')).toHaveCount(1);
-          await openManager();
-          await expect(search).toHaveValue('Testspieler 149');
-          await search.fill('');
-        } else if (layout === 'classic') {
-          if (width <= 1024) await page.locator('.btn-toggle[data-panel="right"]').click();
-          await expect(search).toBeVisible();
-          await checkList(width);
-        }
-      }
+      expect(bounds.height).toBeGreaterThan(100);
+      expect(bounds.height).toBeLessThanOrEqual(Math.min(420, .52 * page.viewportSize().height) + 1);
+      expect(bounds.content).toBeGreaterThan(bounds.height * 5);
+      expect(bounds.overflow).toBe('auto');
+      expect(bounds.minRow).toBeGreaterThanOrEqual(44);
+      expect(bounds.horizontalOverflow).toBeLessThanOrEqual(1);
+      expect(bounds.pageOverflow).toBeLessThanOrEqual(1);
+      await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      const lastReachable = await rows.last().evaluate(el => {
+        const row = el.getBoundingClientRect(), parent = el.parentElement.getBoundingClientRect();
+        return row.top >= parent.top - 1 && row.bottom <= parent.bottom + 1;
+      });
+      expect(lastReachable).toBe(true);
+      await list.evaluate(el => { el.scrollTop = 0; });
+      await testInfo.attach(`studio-${theme}-${width}`, {
+        body: await page.screenshot(), contentType: 'image/png',
+      });
+      await captureBrowserEvidence(page, `players-studio-${theme}-${width}-${await page.locator('body').getAttribute('data-workflow-view')}`);
+    }
+    for (const width of [390, 1024, 1830]) {
+      await page.setViewportSize({width, height: width === 390 ? 844 : 1000});
       await openManager();
+      await search.fill('');
+      await checkList(width);
+      await search.fill('TESTSPIELER 149');
+      await expect(list.locator('.player-row:visible')).toHaveCount(1);
+      await expect(page.locator('#playerManagerCount')).toHaveText('1 / 150');
+      await search.fill('synthetic-KEY-80');
+      await expect(list.locator('.player-row:visible')).toHaveCount(1);
+      await expect(list.locator('.player-row:visible .player-name')).toHaveText(players[80].label);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      await search.fill('no matching synthetic player');
+      await expect(list.locator('.player-row:visible')).toHaveCount(0);
+      await expect(page.locator('#playerManagerSearchEmpty')).toBeVisible();
+      await search.fill('');
+      await expect(page.locator('#playerManagerSearchEmpty')).toBeHidden();
+      await expect(list.locator('.player-row:visible')).toHaveCount(150);
+      // Refresh recreates the rows; the query must still filter the new DOM.
       await search.fill('Testspieler 149');
-      for (const nextLayout of ['classic', 'studio', 'focus']) {
-        await selectLayout(page, nextLayout);
-        await openManager(nextLayout);
-        await expect(search).toHaveValue('Testspieler 149');
-        await expect(list.locator('.player-row:visible')).toHaveCount(1);
-        await expect(page.locator('#playerManagerCount')).toHaveText('1 / 150');
-      }
+      await page.locator('#btnRefreshPlayers').click();
+      await expect(list.locator('.player-row:visible')).toHaveCount(1);
+      await expect(list.locator('.player-row:visible')).toContainText('Testspieler 149');
       await list.locator('.player-row:visible').click();
       await expect.poll(() => page.evaluate(() => currentPlayerKey)).toBe('synthetic-key-149');
-      expect(errors).toEqual([]);
-    });
-  }
+      await openManager();
+      await search.fill('');
+      await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
+      await expect(list).toBeHidden();
+    }
+    await openManager();
+    await search.fill('Testspieler 149');
+    for (const width of [390, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await openManager();
+      await expect(search).toHaveValue('Testspieler 149');
+      await expect(list.locator('.player-row:visible')).toHaveCount(1);
+      await expect(page.locator('#playerManagerCount')).toHaveText('1 / 150');
+    }
+    await list.locator('.player-row:visible').click();
+    await expect.poll(() => page.evaluate(() => currentPlayerKey)).toBe('synthetic-key-149');
+    expect(errors).toEqual([]);
+  });
 }

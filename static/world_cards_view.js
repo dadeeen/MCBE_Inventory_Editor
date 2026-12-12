@@ -22,8 +22,7 @@
         return query
             ? `<strong>${t("Keine Treffer für „{query}“", { query: escapeHtml(query) })}</strong><span>${t("Suche nach Weltname, Ordner, Quelle oder Pfad. Entferne den Filter, um alle Welten zu sehen.")}</span>`
             : `<strong>${t("Keine Welten automatisch gefunden")}</strong>`
-                + `<span>${t("Liegt deine Welt an einem eigenen Ort (verschoben, NAS, OneDrive, Serverkopie)? Dann füge den Ordner als Suchbereich hinzu.")}</span>`
-                + `<button type="button" class="btn btn-primary btn-sm" data-open-scan-paths>${t("Eigenen Ort hinzufügen")}</button>`;
+                + `<span>${t("Liegt deine Welt an einem eigenen Ort (verschoben, NAS, OneDrive, Serverkopie)? Dann füge den Ordner als Suchbereich hinzu.")}</span>`;
     }
 
     function worldSearchStatusHtml(title, message) {
@@ -35,6 +34,7 @@
         tabStopPath = selectedPath,
         dirtyWorldPath = "",
         isDirty = false,
+        groupBySource = true,
         sourceLabelForWorld = () => t("Suchergebnis"),
         formatModified = () => t("unbekannt"),
     } = {}) {
@@ -46,14 +46,20 @@
             const name = world.name || t("Unbenannte Welt");
             nameCounts.set(name, (nameCounts.get(name) || 0) + 1);
         });
+        // Keep the global name/date order across sources. Only the explicit
+        // source sort splits the results into separate groups.
+        const sources = new Map(worlds.map(world => [world, sourceLabelForWorld(world)]));
+        const showSource = !groupBySource && new Set(sources.values()).size > 1;
         const groups = new Map();
         worlds.forEach(world => {
-            const key = sourceLabelForWorld(world);
+            const key = showSource ? t("Gefundene Welten") : sources.get(world);
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push(world);
         });
 
         return Array.from(groups.entries()).map(([source, groupWorlds]) => {
+            const heading = showSource ? t("Welt") : source;
+            const count = groupWorlds.length === 1 ? t("1 Welt") : t("{count} Welten", { count: groupWorlds.length });
             const cards = groupWorlds.map(world => {
                 const isSelected = selectedPath === world.path;
                 const hasUnsavedChanges = Boolean(isDirty && dirtyWorldPath && world.path === dirtyWorldPath);
@@ -64,20 +70,31 @@
                     nameCounts.get(name) > 1 ? world.folder || world.path : "",
                     hasUnsavedChanges ? t("Ungespeichert") : "",
                 ].filter(Boolean).join(" · ");
-                return `<button class="world-card${isSelected ? " selected" : ""}" type="button" role="option" aria-selected="${isSelected}" tabindex="${world.path === focusPath ? "0" : "-1"}" data-world-path="${escapeHtml(world.path || "")}" aria-label="${escapeHtml(accessibleName)}" title="${escapeHtml(world.path || "")}">
-                <span class="world-card-main">
-                    <strong>${escapeHtml(world.name || t("Unbenannte Welt"))}</strong>
-                    <small>${escapeHtml(formatModified(world))}</small>
-                    <code>${escapeHtml(world.folder || world.path || "")}</code>
-                </span>
-                <span class="world-card-badges">
-                    ${isSelected ? `<span class="world-card-action">${t("Ausgewählt")}</span>` : ""}
-                    ${hasUnsavedChanges ? `<span class="world-card-dirty">${t("Ungespeichert")}</span>` : ""}
-                </span>
-            </button>`;
+                const modified = formatModified(world);
+                const sourceName = showSource ? escapeHtml(sources.get(world)) : "";
+                const description = [sourceName, escapeHtml(t("zuletzt geändert {when}", { when: modified }))].filter(Boolean).join(" · ");
+                return `<button class="world-card${isSelected ? " selected" : ""}" type="button" role="option" aria-selected="${isSelected}" tabindex="${world.path === focusPath ? "0" : "-1"}" data-world-path="${escapeHtml(world.path || "")}" aria-label="${escapeHtml(accessibleName)}" aria-description="${description}" title="${escapeHtml(world.path || "")}">
+                    <span class="world-card-main">
+                        <span class="world-card-name">
+                            <strong title="${escapeHtml(name)}">${escapeHtml(name)}</strong>
+                            <span class="world-card-badges">
+                                ${isSelected ? `<span class="world-card-action">${t("Ausgewählt")}</span>` : ""}
+                                ${hasUnsavedChanges ? `<span class="world-card-dirty">${t("Ungespeichert")}</span>` : ""}
+                            </span>
+                        </span>
+                        <code>${escapeHtml(world.folder || world.path || "")}</code>
+                        ${showSource ? `<span class="world-card-source" title="${sourceName}">${sourceName}</span>` : ""}
+                        <small>${escapeHtml(modified)}</small>
+                    </span>
+                </button>`;
             }).join("");
-            return `<section class="world-source-group" role="group" aria-label="${escapeHtml(source)}">
-                <div class="world-source-title">${escapeHtml(source)} · ${groupWorlds.length === 1 ? t("1 Welt") : t("{count} Welten", { count: groupWorlds.length })}</div>
+            return `<section class="world-source-group${showSource ? " has-sources" : ""}" role="group" aria-label="${escapeHtml(source)}">
+                <div class="world-source-title" aria-hidden="true">
+                    <span title="${escapeHtml(heading)}">${escapeHtml(heading)}${groups.size > 1 ? ` · ${count}` : ""}</span>
+                    <span class="world-folder-heading">${t("Ordner")}</span>
+                    ${showSource ? `<span class="world-source-heading">${t("Quelle")}</span>` : ""}
+                    <span>${t("Zuletzt geändert")}</span>
+                </div>
                 ${cards}
             </section>`;
         }).join("");
@@ -113,20 +130,19 @@
         tabStopPath = selectedPath,
         dirtyWorldPath = "",
         isDirty = false,
+        groupBySource = true,
         sourceLabelForWorld = () => t("Suchergebnis"),
         formatModified = () => t("unbekannt"),
     } = {}) {
         if (!worldList) return false;
         worldList.innerHTML = "";
+        // Keep the search and selection controls in place even at zero matches.
+        worldList.toggleAttribute?.("data-has-worlds", allCount > 0);
         if (worldCountHint) worldCountHint.textContent = worldCountText({ visibleCount: worlds.length, allCount, query });
         if (!worlds.length) {
             if (emptyEl) {
                 emptyEl.innerHTML = emptyWorldsHtml(query);
                 emptyEl.style.display = "flex";
-                emptyEl.querySelector?.("[data-open-scan-paths]")?.addEventListener("click", () => {
-                    const doc = emptyEl.ownerDocument || document;
-                    doc.getElementById("btnScanPaths")?.click();
-                });
             }
             return true;
         }
@@ -136,6 +152,7 @@
             tabStopPath,
             dirtyWorldPath,
             isDirty,
+            groupBySource,
             sourceLabelForWorld,
             formatModified,
         });

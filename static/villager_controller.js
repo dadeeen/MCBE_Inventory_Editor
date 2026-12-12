@@ -371,8 +371,12 @@
             }
         }
 
+        function hasWorldDrafts() {
+            return Boolean(state.preview || state.detailDirty || state.nameDirty || state.careerDirty || state.inventoryDirty || state.batchDirty);
+        }
+
         function hasPendingChanges() {
-            return Boolean(state.pending.length || state.preview || state.detailDirty || state.nameDirty || state.careerDirty || state.inventoryDirty || state.batchDirty || state.aliasDirty || state.regionDirty);
+            return Boolean(state.pending.length || hasWorldDrafts() || state.aliasDirty || state.regionDirty);
         }
 
         function reportError(error, fallback) {
@@ -561,7 +565,7 @@
             view.renderDetail(row, state, { loading: true }); render();
             if (getActiveView() === "villagers" && !modalOpen()) {
                 el("villagerDetailTitle")?.focus({ preventScroll: true });
-                if (fromDiagnostics || doc.defaultView?.innerWidth <= 1100) el("villagerDetail")?.scrollIntoView({ behavior: "auto", block: "start" });
+                if (fromMap || fromDiagnostics || doc.defaultView?.innerWidth <= 1100) el("villagerDetail")?.scrollIntoView({ behavior: "auto", block: "start" });
             }
             try {
                 const data = await api.detail({ world_path: worldPath, id, revision: row.revision, world_revision: state.worldRevision }, { signal: request.controller.signal });
@@ -998,9 +1002,39 @@
             on("villagerMap", "villager-map-select", event => {
                 if (!state.scanning) changeSelection(event.detail.ids, true, { replace: true });
             });
+            on("villagerMapResetDimension", "click", () => {
+                removeFilter("dimension");
+                el("villagerMapDimension")?.focus({ preventScroll: true });
+            });
+            on("villagerMapToList", "click", () => {
+                const table = el("villagersPanel")?.querySelector(".villager-table-scroll");
+                table?.focus({ preventScroll: true });
+                table?.scrollIntoView({ block: "start" });
+            });
             on("villagerMapDimension", "change", () => { state.mapDimension = value("villagerMapDimension"); render(); });
             on("villagerMapPlayers", "change", () => { state.mapPlayerMode = value("villagerMapPlayers"); if (state.mapPlayerMode === "none") cancelMapPlayers(); render(); void loadMapPlayers(); });
-            on("villagerMapToggle", "click", () => { state.mapOpen = !state.mapOpen; if (!state.mapOpen) cancelMapPlayers(); render(); void loadMapPlayers(); });
+            on("villagerMapToggle", "click", event => {
+                state.mapOpen = !state.mapOpen;
+                if (!state.mapOpen) cancelMapPlayers();
+                render();
+                if (state.mapOpen) {
+                    const panel = el("villagerMapPanel");
+                    const footer = panel?.querySelector?.(".villager-map-footer");
+                    // Keep the header in place when only the optional map help is below the fold.
+                    if (doc.defaultView?.innerWidth <= 1100 || footer?.getBoundingClientRect?.().bottom > doc.defaultView?.innerHeight) {
+                        if (doc.defaultView?.innerHeight <= 610) {
+                            panel?.scrollIntoView?.({ block: "start" });
+                            panel?.querySelector?.(".villager-map-canvas")?.scrollIntoView?.({ block: "nearest" });
+                        } else panel?.scrollIntoView?.({ block: "nearest" });
+                    }
+                    if (event?.detail === 0) el("villagerMapDimension")?.focus?.();
+                    void loadMapPlayers();
+                }
+            });
+            on("villagerMapClose", "click", () => {
+                if (state.mapOpen) el("villagerMapToggle")?.click();
+                el("villagerMapToggle")?.focus();
+            });
             on("villagerMapPlayersRetry", "click", () => { void loadMapPlayers(); });
             on("villagerMapFocusPlayer", "click", () => {
                 const player = state.mapPlayers.find(row => row.player_key === state.selectedPlayerKey);
@@ -1132,7 +1166,7 @@
         async function activate() { wire(); updateContext(); if (!state.loaded && !state.scanning) await scan(); }
         return { getPendingChanges: () => state.pending, clearPending, removePending, finalizePending, refreshAfterSave, rejectPending, activate, deactivate, updateContext, observeWorldStatus, scan, cancelScan, openDetail, closeDetail, preview, save, savePreferences,
             resetBatch, resetDetail, resetInventory, resetCareer, healDetail,
-            hasPendingChanges, isSaving: () => state.saving, hasScan: () => state.loaded && !state.staleReason,
+            hasPendingChanges, hasWorldDrafts, isSaving: () => state.saving, hasScan: () => state.loaded && !state.staleReason,
             handleKeyboard, wire, getState: () => state };
     }
 

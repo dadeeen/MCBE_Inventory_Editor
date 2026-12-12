@@ -76,7 +76,7 @@ def test_player_load_preserves_an_existing_workflow_view() -> None:
             });
 
             const view = context.window.MCBEPlayerLoadController.workflowViewAfterPlayerLoad;
-            assert.strictEqual(view("player"), "player");
+            assert.strictEqual(view("player"), "inventory");
             assert.strictEqual(view("inventory"), "inventory");
             assert.strictEqual(view("mounts"), "mounts");
             assert.strictEqual(view("save"), "save");

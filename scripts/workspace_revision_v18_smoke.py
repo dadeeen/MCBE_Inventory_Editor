@@ -43,7 +43,6 @@ MODULES = (
 
 FIXTURE = r"""({layout,view}) => {
   const el=id=>document.getElementById(id);
-  localStorage.setItem('mcbe-inventory-editor:layout',layout);
   document.documentElement.dataset.layout=layout;
   document.documentElement.dataset.theme='dark';
   document.body.dataset.workflowView=view;
@@ -125,10 +124,6 @@ FIXTURE = r"""({layout,view}) => {
       loadSingleSlotEditor:(slot,ender)=>{state.editorLoads++;detail.loadSingleSlotEditor(slot,ender);}}});
   window.revisionGrid=grid;window.revisionDetail=detail;
   grid.buildGrids();grid.wireControls();detail.wire();grid.updateGridVisuals();grid.updateSelectionUI();
-  const responsive=MCBEWorkflowState.createResponsivePanelController({doc:document,win:window,
-    leftPanel:document.querySelector('.left-panel'),rightPanel:document.querySelector('.right-panel'),
-    panelToggles:document.querySelectorAll('.btn-toggle')});
-  responsive.wire();responsive.activateForWorkflow(view);
   const selectedElements={bar:el('selectedWorldBar'),kicker:el('selectedWorldKicker'),
     name:el('selectedWorldName'),path:el('selectedWorldPath'),safetyNote:el('selectedWorldSafetyNote'),
     loadButton:el('btnLoad'),copyButton:el('btnCopySelectedWorldPath'),openButton:el('btnOpenSelectedWorld')};
@@ -164,7 +159,7 @@ FIXTURE = r"""({layout,view}) => {
 }"""
 
 
-def create_page(page, root=ROOT, *, layout="focus", view="inventory", locale="de"):
+def create_page(page, root=ROOT, *, layout="studio", view="inventory", locale="de"):
     html = render_template(root, locale)
     page.route(
         "**/*",
@@ -225,7 +220,7 @@ def check_equipment(browser, root, screenshots=None):
         (920, 700, "system", "de"),
         (390, 844, "dark", "de"),
         (320, 568, "light", "en"),
-        (1440, 600, "minecraft", "de"),
+        (1440, 600, "light", "de"),
     ]
     for width, height, theme, locale in scenarios:
         print(f"  Checking equipment: {width}×{height}, {theme}, {locale}", flush=True)
@@ -236,6 +231,7 @@ def check_equipment(browser, root, screenshots=None):
         page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
         context = (width, height, theme, locale)
         assert_equipment(page, context, above=True)
+        page.locator("#slotAdvanced").evaluate("node => node.open = true")
         initial_loads = page.evaluate("revisionState.editorLoads")
         # All equipped items and offhand use the genuine slot click -> selection
         # -> editor -> form -> apply path; no manual editor display toggles.
@@ -246,13 +242,13 @@ def check_equipment(browser, root, screenshots=None):
             assert current["editorLoads"] == initial_loads + offset + 1, (context, current)
             assert page.locator("#detailItemSearch").input_value() == page.evaluate("slot=>revisionInventory[slot].name", slot)
             page.locator("#detailLore").fill(f"Feld {slot}\nZweite Zeile\nDritte Zeile")
-            page.locator("#btnApplySingle").click()
+            page.locator("#slotQuickTitle").click()
             assert page.evaluate("slot=>revisionInventory[slot].lore", slot) == [f"Feld {slot}", "Zweite Zeile", "Dritte Zeile"]
             assert page.evaluate("revisionState.undo") == offset + 1
         checks += 1
         page.locator('.main-inventory-grid [data-slot="9"]').click()
         page.locator("#detailCustomName").fill("Inventar bleibt editierbar")
-        page.locator("#btnApplySingle").click()
+        page.locator("#slotQuickTitle").click()
         assert page.evaluate("revisionInventory[9].display_name") == "Inventar bleibt editierbar"
         page.locator('.inventory-slot[data-slot="103"]').click()
         assert page.locator("#detailLore").input_value() == "Feld 103\nZweite Zeile\nDritte Zeile"
@@ -261,14 +257,11 @@ def check_equipment(browser, root, screenshots=None):
         assert page.locator("#detailLore").evaluate("el=>el.scrollTop>0&&el.scrollHeight>el.clientHeight")
         assert_equipment(page, context, selected=103, above=True)
         checks += 1
-        # Moving the original nodes between layouts must preserve identity,
-        # selection and the exact number of click handlers.
+        # A theme change preserves selection, nodes and click handlers.
         page.evaluate("window.revisionOriginalEquipment=[...document.querySelectorAll('.armor-slot,.offhand-slot')]")
-        for layout in ("classic", "studio", "focus"):
-            page.locator("#layoutSelect").evaluate("(el,layout)=>{el.value=layout;el.dispatchEvent(new Event('change',{bubbles:true}));}", layout)
+        for palette in ("light", "dark", theme):
+            page.evaluate("value => document.documentElement.dataset.theme = value", palette)
             settle(page)
-            if layout == "classic" and width <= 1024:
-                page.locator('.btn-toggle[data-panel="left"]').click()
             before = page.evaluate("revisionState.editorLoads")
             page.locator('.inventory-slot[data-slot="102"]').click()
             settle(page)
@@ -283,12 +276,12 @@ def check_equipment(browser, root, screenshots=None):
         before = page.evaluate("JSON.stringify(revisionInventory)")
         page.locator('.inventory-slot[data-slot="100"]').click()
         settle(page)
-        assert page.locator("#detailLore").is_disabled() and page.locator("#btnApplySingle").is_disabled()
+        assert page.locator("#detailLore").is_disabled()
         page.evaluate("()=>{document.getElementById('detailLore').value='Muss blockiert bleiben';revisionDetail.applyCurrentSingleSlot();}")
         assert page.evaluate("JSON.stringify(revisionInventory)") == before
         assert_equipment(page, context, selected=100, above=True)
         page.evaluate("revisionSetBlocked(false)")
-        assert page.locator("#detailLore").is_enabled() and page.locator("#btnApplySingle").is_enabled()
+        assert page.locator("#detailLore").is_enabled()
         assert not errors, (context, errors)
         checks += 1
         if screenshots and width in (1780, 390):
@@ -298,7 +291,7 @@ def check_equipment(browser, root, screenshots=None):
             )
             page.mouse.move(0, 0)
             settle(page)
-            page.screenshot(path=str(screenshots / f"focus_equipment_{width}.png"), full_page=width == 390)
+            page.screenshot(path=str(screenshots / f"studio_equipment_{width}.png"), full_page=width == 390)
             page.locator('.inventory-slot[data-slot="103"]').click()
             page.locator("#detailLore").fill("Schutz für die nächste Reise\nFür Ausflüge ins Bergdorf\nUnverwechselbar")
             page.mouse.move(0, 0)
@@ -306,7 +299,7 @@ def check_equipment(browser, root, screenshots=None):
             if width > 1279:
                 page.evaluate("scrollTo(0,0)")
             settle(page)
-            page.screenshot(path=str(screenshots / f"focus_editor_{width}.png"), full_page=width == 390)
+            page.screenshot(path=str(screenshots / f"studio_editor_{width}.png"), full_page=width == 390)
         print(f"  Equipment: {width}×{height}, {theme}, {locale} passed", flush=True)
         page.close()
     return checks
@@ -328,11 +321,11 @@ def world_metrics(page):
 def check_worlds(browser, root, screenshots=None):
     checks = 0
     for layout, width, height in (
-        ("classic", 1440, 900),
+        ("studio", 1366, 768),
         ("studio", 1440, 900),
-        ("focus", 1780, 1100),
-        ("focus", 390, 844),
-        ("focus", 320, 568),
+        ("studio", 1780, 1100),
+        ("studio", 390, 844),
+        ("studio", 320, 568),
         ("studio", 920, 700),
     ):
         page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
@@ -343,7 +336,10 @@ def check_worlds(browser, root, screenshots=None):
         before = world_metrics(page)
         assert before["cardCount"] == 100 and before["scrollHeight"] > before["clientHeight"], (context, before)
         assert before["overflowY"] in ("auto", "scroll") and before["pageOverflow"] <= 1, (context, before)
-        assert before["height"] <= max(240, height * 0.6), (context, before)
+        if width >= 1181:
+            assert before["bottom"] <= height and before["loadBottom"] <= before["top"], (context, before)
+        else:
+            assert before["height"] <= max(250, height * 0.6), (context, before)
         assert page.locator("#worldList").get_attribute("role") == "listbox"
         assert page.locator('#worldList [role="option"]').count() == 100
         page.evaluate("revisionShowWorlds(13)")
@@ -418,12 +414,12 @@ def check_worlds(browser, root, screenshots=None):
         assert page.locator("#worldScanEmpty").is_visible()
         assert not errors, (context, errors)
         checks += 1
-        if screenshots and layout == "focus" and width in (1780, 390):
+        if screenshots and width in (1780, 390):
             page.evaluate("revisionShowWorlds(100)")
             page.locator('#worldList [data-world-path="/worlds/0"]').click()
             page.evaluate("scrollTo(0,0)")
             settle(page)
-            page.screenshot(path=str(screenshots / f"focus_worlds_{width}.png"), full_page=width == 390)
+            page.screenshot(path=str(screenshots / f"studio_worlds_{width}.png"), full_page=width == 390)
         print(f"  Worlds: {layout}, {width}×{height} passed", flush=True)
         page.close()
     return checks
@@ -469,33 +465,30 @@ def check_folder(browser, root):
 def check_followup(browser, root, screenshots=None):
     """Specific regressions found in visual QA, without repeating the matrix."""
     checks = 0
-    for layout in ("classic", "studio", "focus"):
-        page = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
-        create_page(page, root, layout=layout)
-        if layout == "classic":
-            page.locator('.btn-toggle[data-panel="left"]').click()
-        page.locator('.inventory-slot[data-slot="103"]').click()
-        if layout == "classic":
-            page.locator('.btn-toggle[data-panel="right"]').click()
-        settle(page)
-        current = equipment_state(page)
-        assert current["editorVisible"] and 0 <= current["quickGap"] <= 24, (layout, current)
-        page.locator("#detailLore").fill("Kompakte Schnellaktionen\nBeschreibung bleibt editierbar")
-        page.locator("#btnApplySingle").click()
-        assert page.evaluate("revisionInventory[103].lore") == ["Kompakte Schnellaktionen", "Beschreibung bleibt editierbar"]
-        if layout == "focus":
-            assert_equipment(page, ("followup", layout), selected=103, above=True)
-            if screenshots:
-                page.mouse.move(0, 0)
-                settle(page)
-                page.evaluate("revisionGrid.hideSlotHover()")
-                page.screenshot(path=str(screenshots / "focus_editor_390.png"), full_page=True)
-        print(f"  Compact mobile quick actions: {layout}, gap {current['quickGap']:.1f}px passed", flush=True)
-        checks += 1
-        page.close()
+    layout = "studio"
+    page = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+    create_page(page, root, layout=layout)
+    page.locator('.inventory-slot[data-slot="103"]').click()
+    settle(page)
+    page.locator("#slotAdvanced").evaluate("node => node.open = true")
+    current = equipment_state(page)
+    assert current["editorVisible"] and 0 <= current["quickGap"] <= 24, (layout, current)
+    page.locator("#detailLore").fill("Kompakte Schnellaktionen\nBeschreibung bleibt editierbar")
+    page.locator("#slotQuickTitle").click()
+    assert page.evaluate("revisionInventory[103].lore") == ["Kompakte Schnellaktionen", "Beschreibung bleibt editierbar"]
+    if layout == "studio":
+        assert_equipment(page, ("followup", layout), selected=103, above=True)
+        if screenshots:
+            page.mouse.move(0, 0)
+            settle(page)
+            page.evaluate("revisionGrid.hideSlotHover()")
+            page.screenshot(path=str(screenshots / "studio_editor_390.png"), full_page=True)
+    print(f"  Compact mobile quick actions: {layout}, gap {current['quickGap']:.1f}px passed", flush=True)
+    checks += 1
+    page.close()
     for width, height in ((1025, 900), (1440, 900), (1780, 1100)):
         page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
-        create_page(page, root, layout="focus", view="world")
+        create_page(page, root, layout="studio", view="world")
         page.evaluate("()=>{revisionSelectWorld(null);revisionShowWorlds(0);}")
         assert not page.locator("#selectedWorldBar").is_visible()
         assert page.locator("#worldScanEmpty").is_visible()
@@ -516,10 +509,10 @@ def check_followup(browser, root, screenshots=None):
             page.locator("#btnLoad").click()
             assert page.evaluate("revisionState.loadedPath") == "/worlds/0"
         assert page.evaluate("revisionState.loads") == 2
-        print(f"  Focus first-world load: {width}×{height}, empty/1/100 results, stable action above list passed", flush=True)
+        print(f"  Studio first-world load: {width}×{height}, empty/1/100 results, stable action above list passed", flush=True)
         if screenshots and width == 1780:
             page.mouse.move(0, 0)
-            page.screenshot(path=str(screenshots / "focus_worlds_1780.png"))
+            page.screenshot(path=str(screenshots / "studio_worlds_1780.png"))
         checks += 1
         page.close()
     return checks
@@ -538,7 +531,7 @@ def main():
         results = {}
         if args.checks in ("all", "equipment"):
             results["equipment"] = check_equipment(browser, args.root, args.screenshots)
-            print(f"Equipment, editor, Lore, layout round trips, read-only: {results['equipment']} passed", flush=True)
+            print(f"Equipment, editor, Lore, theme changes, read-only: {results['equipment']} passed", flush=True)
         if args.checks in ("all", "worlds"):
             results["worlds"] = check_worlds(browser, args.root, args.screenshots)
             print(f"World collection, selection, load, keyboard, filtering: {results['worlds']} passed", flush=True)

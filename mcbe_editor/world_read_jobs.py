@@ -67,7 +67,17 @@ class WorldReadJobs:
         return data
 
     def _write(self, path: Path, data: JsonObject) -> None:
-        atomic_write_private_text(path, json.dumps(data, ensure_ascii=False))
+        # On Windows another handle can briefly block replacement of the progress
+        # file. Retry only this atomic write, never the underlying world operation.
+        payload = json.dumps(data, ensure_ascii=False)
+        for attempt in range(3):
+            try:
+                atomic_write_private_text(path, payload)
+                return
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32) or attempt == 2:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
 
     def _lock(self) -> AbstractContextManager[None]:
         return locked_operation("world-read-jobs", root=self.directory)

@@ -49,7 +49,7 @@ function harness({ holdSource = false, holdPlayer = false } = {}) {
     const hideLoading = () => { feedback.overlay = false; feedback.onCancel = null; };
     const tools = context.window.MCBEPlayerTools.createPlayerToolsController({
         api: createApi(), elements: {
-            comparePlayerSelect: selected, copySourcePlayerSelect: selected, playerToolsPanel: panel,
+            copySourcePlayerSelect: selected, playerToolsPanel: panel,
             copyInventoryArea: { checked: true }, copyEnderArea: { checked: false }, copyStatsArea: { checked: false },
         },
         getWorldPath: () => state.worldPath, getCurrentPlayerKey: () => state.currentPlayerKey,
@@ -198,4 +198,139 @@ test("an aborted copy's late response and finally cannot modify the new player o
     assert.equal(h.state.currentPlayerKey, "next-player");
     assert.equal(h.feedback.overlay, false);
     assert.equal(h.timers.size, 0);
+});
+
+function copyFixture(source, target, overrides = {}) {
+    const context = { window: {}, AbortController };
+    for (const name of ["player_view_models", "player_compare_view", "player_tools", "save_logic", "save_payload_logic", "ability_state"]) {
+        vm.runInNewContext(readFileSync(`static/${name}.js`, "utf8"), context);
+    }
+    const result = { undo: 0, reads: 0, dirty: 0, prompts: [], panel: { innerHTML: "" } };
+    const original = structuredClone(target);
+    const tools = context.window.MCBEPlayerTools.createPlayerToolsController({
+        elements: {
+            copySourcePlayerSelect: { value: "B" }, playerToolsPanel: result.panel,
+            copyInventoryArea: { checked: !!source.inventory }, copyEnderArea: { checked: !!source.ender_chest },
+            copyStatsArea: { checked: !!source.stats },
+        },
+        api: { loadPlayerOrThrow: async () => { result.reads++; return source; } },
+        getPlayers: () => [{ player_key: "B", label: "Quelle" }], getWorldPath: () => "world", getCurrentPlayerKey: () => "A",
+        getProtectedNbt: () => target.protected_nbt || {}, getHiddenUnknownSlots: () => target.hidden_unknown_slots || {},
+        getInventory: () => target.inventory, getEnderChestInventory: () => target.ender_chest, getPlayerStats: () => target.stats,
+        setInventory: next => { target.inventory = next; }, setEnderChestState: next => { target.ender_chest = next.inventory; },
+        setPlayerStats: next => { target.stats = next; }, pushUndo: () => result.undo++, setDirty: () => result.dirty++,
+        annotateItemOrigins: items => Object.values(items).forEach(item => { item.source_player_key = "B"; }),
+        showConfirmDialog: async message => { result.prompts.push(message); return true; }, ...overrides,
+    });
+    const save = context.window.MCBESavePayloadLogic.createSavePayloadLogic({
+        getCleanSnapshot: () => original, getPlayerStats: () => target.stats,
+        removeProtectedStatsFromPayload: payload => context.window.MCBEAbilityState.removeProtectedStatsFromPayload(payload, target.protected_nbt),
+    });
+    return { tools, result, payload: () => JSON.parse(JSON.stringify(save.buildChangedStatsPayload())) };
+}
+
+const sampleStats = { pos: [0, 64, 0], dimension_id: 0, health: 18, xp_level: 17, xp_progress: .2, food_level: 12, food_saturation: 4 };
+
+test("player copy protects the whole location and target scalar fields, while a manual position edit remains possible", async () => {
+    const source = { stats: { ...sampleStats, dimension_id: 1, pos: [800, 70, 900], health: 12, xp_level: 6 } };
+    for (const flag of ["dimension_id_missing", "dimension_id_opaque", "pos_missing", "pos_opaque"]) {
+        const target = { stats: { ...sampleStats }, protected_nbt: { [flag]: true, stat_fields_opaque: { health: "Health" } } };
+        const { tools, result, payload } = copyFixture(source, target);
+        assert.equal(await tools.copyFromSelectedPlayer(), true);
+        assert.match(result.prompts[0], /Dimension und Position/);
+        assert.match(result.prompts[0], /XP-Level · 17 → 6/);
+        assert.equal(target.stats.health, 18);
+        assert.deepEqual(target.stats.pos, sampleStats.pos);
+        assert.equal(target.stats.dimension_id, 0);
+        assert.deepEqual(payload(), { xp_level: 6 });
+        if (flag.startsWith("dimension")) {
+            target.stats.pos = [3, 70, 3];
+            assert.deepEqual(payload().pos, target.stats.pos);
+            target.stats.dimension_id = 1;
+            assert.deepEqual(payload(), { xp_level: 6 });
+        }
+    }
+});
+
+test("protected slots preserve both target contents and origin, while real empty slots clear", async () => {
+    const source = { hidden_unknown_slots: {} }, target = { hidden_unknown_slots: {} };
+    for (const area of ["inventory", "ender_chest"]) {
+        source.hidden_unknown_slots[area + "_protected_known_slots"] = [2];
+        target.hidden_unknown_slots[area + "_protected_known_slots"] = [4];
+        source[area] = { 0: { name: "bread" }, 4: { name: "apple" } };
+        target[area] = { 2: { name: "diamond", source_player_key: "A" }, 3: { name: "stone" } };
+    }
+    const { tools, result } = copyFixture(source, target);
+    await tools.copyFromSelectedPlayer();
+    assert.match(result.prompts[0], /Plätze 3, 5/);
+    for (const area of ["inventory", "ender_chest"]) {
+        assert.deepEqual(target[area][2], { name: "diamond", source_player_key: "A" });
+        assert.equal(target[area][0].source_player_key, "B");
+        assert.equal(target[area][3], undefined);
+        assert.equal(target[area][4], undefined);
+    }
+    assert.equal(result.undo, 1);
+});
+
+test("unreadable containers never offer to erase the target or leave a dirty draft", async () => {
+    for (const extra of [{ protected_nbt: { inventory_opaque: true } }, { hidden_unknown_slots: { inventory_protected_known: 1 } },
+        { hidden_unknown_slots: { inventory: 1 } }, { inventory: [] }]) {
+        const target = { inventory: { 0: { name: "diamond" } } };
+        const { tools, result } = copyFixture({ inventory: {}, ...extra }, target);
+        assert.equal(await tools.copyFromSelectedPlayer(), false);
+        assert.equal(result.prompts.length + result.undo + result.dirty, 0);
+        assert.equal(target.inventory[0].name, "diamond");
+    }
+});
+
+test("comparison separates equipment, shows location, XP progress and saturation, and leaves fallback values unhighlighted", async () => {
+    const inventory = Object.fromEntries([...Array(36).keys(), 100, 101, 102, 103, -106].map(i => [i, { name: "stone" }]));
+    const source = { stats: { ...sampleStats, dimension_id: 1, pos: [800, 70, 900], food_saturation: 5, xp_progress: .8, xp_level: 0 },
+        inventory, ender_chest: {}, protected_nbt: { stat_fields_unreadable: ["xp_level"] } };
+    const { tools, result } = copyFixture(source, { stats: sampleStats, inventory, ender_chest: {} });
+    await tools.compareSelectedPlayer();
+    const html = result.panel.innerHTML;
+    assert.equal((html.match(/class="different"/g) || []).length, 4);
+    for (const value of ["Nether", "800 / 70 / 900", "80 %", "Unbekannt", "36", "5"]) assert.ok(html.includes(`<td>${value}</td>`));
+    assert.ok(!html.includes("<td>41</td>"));
+});
+
+test("pending input blocks comparison and copy, including input appearing during confirmation", async () => {
+    let pending = true;
+    const target = { stats: { ...sampleStats } };
+    const { tools, result } = copyFixture({ stats: { ...sampleStats, xp_level: 6 } }, target, {
+        guardPendingInputs: () => pending, showConfirmDialog: async () => { pending = true; return true; },
+    });
+    await tools.compareSelectedPlayer();
+    await tools.copyFromSelectedPlayer();
+    assert.equal(result.reads, 0);
+    pending = false;
+    assert.equal(await tools.copyFromSelectedPlayer(), false);
+    assert.equal(target.stats.xp_level, 17);
+    assert.equal(result.undo, 0);
+});
+
+test("copy ignores origin-only differences but includes changed item data", async () => {
+    const stone = { slot: 1, name: "minecraft:stone", count: 1, source_item_digest: "A" };
+    const source = { inventory: { 1: { ...stone, source_player_key: "B" } } };
+    const target = { inventory: { 1: { ...stone, source_player_key: "A" } } };
+    const { tools, result } = copyFixture(source, target);
+    assert.equal(await tools.copyFromSelectedPlayer(), false);
+    assert.equal(result.prompts.length + result.undo + result.dirty, 0);
+    source.inventory[2] = { ...stone, slot: 2 };
+    assert.equal(await tools.copyFromSelectedPlayer(), true);
+    assert.equal(target.inventory[1].source_player_key, "A");
+    assert.equal(target.inventory[2].source_player_key, "B");
+    source.inventory[1].source_item_digest = "changed";
+    assert.equal(await tools.copyFromSelectedPlayer(), true);
+    assert.equal(target.inventory[1].source_player_key, "B");
+});
+
+test("copy leaves invalid source stats unchanged and lists them before applying valid edits", async () => {
+    const source = { stats: { ...sampleStats, xp_level: 25000, health: -1, xp_progress: 0.999999999, food_level: 22, food_saturation: 8 } };
+    const target = { stats: { ...sampleStats } };
+    const { tools, result, payload } = copyFixture(source, target);
+    assert.equal(await tools.copyFromSelectedPlayer(), true);
+    assert.match(result.prompts[0], /XP-Level \(außerhalb des gültigen Bereichs\)/);
+    assert.deepEqual(payload(), { food_saturation: 8 });
 });

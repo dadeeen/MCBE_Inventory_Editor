@@ -797,6 +797,15 @@ class NbtSafetyTests(unittest.TestCase):
         self.assertEqual(player["XPLevel"].py_data, "future-xp")
         self.assertEqual(player["PlayerGameType"].py_data, 0)
 
+    def test_attribute_with_unreadable_current_blocks_the_matching_scalar_before_copy(self):
+        attribute = nbt.CompoundTag({"Name": nbt.StringTag("minecraft:player.level"), "Current": nbt.StringTag("future")})
+        player = nbt.CompoundTag({"PlayerLevel": nbt.IntTag(17), "Attributes": nbt.ListTag([attribute])})
+        flags = protected_player_nbt_flags(player)
+        self.assertEqual(flags["stat_fields_opaque"]["xp_level"], "minecraft:player.level.Current")
+        with self.assertRaisesRegex(ValueError, "minecraft:player.level"):
+            apply_player_stats(player, {"xp_level": 6})
+        self.assertEqual(player["PlayerLevel"].py_data, 17)
+
     def test_opaque_scalar_player_stat_write_is_rejected(self):
         player = nbt.CompoundTag({"Health": nbt.StringTag("future-health")})
         with self.assertRaisesRegex(ValueError, "Health.*unbekannten NBT-Typ"):

@@ -19,12 +19,10 @@
 
     function formatModified(world) {
         const ts = Number(world?.modified_ts || 0);
-        if (!Number.isFinite(ts) || ts <= 0) return t("zuletzt geändert unbekannt");
-        try {
-            return t("zuletzt geändert {when}", { when: window.MCBEI18n?.formatDate?.(ts * 1000) || new Date(ts * 1000).toLocaleString() });
-        } catch (_e) {
-            return t("zuletzt geändert unbekannt");
-        }
+        const date = new Date(ts * 1000);
+        if (ts <= 0 || !Number.isFinite(date.getTime())) return t("unbekannt");
+        const options = { dateStyle: "short", timeStyle: "short" };
+        return window.MCBEI18n?.formatDate?.(date, options) || date.toLocaleString(undefined, options);
     }
 
     function worldSearchText(world) {
@@ -199,6 +197,7 @@
                 tabStopPath: focusedPath || selectedWorld?.path || "",
                 dirtyWorldPath: getWorldPath(),
                 isDirty: Boolean(getIsDirty()),
+                groupBySource: sortSelect?.value === "source",
                 sourceLabelForWorld,
                 formatModified,
             });
@@ -419,6 +418,7 @@
                     const expand = !diagnosticsPanel.classList.contains("expanded");
                     diagnosticsPanel.classList.toggle("expanded", expand);
                     diagnosticsPanel.classList.toggle("collapsed", !expand);
+                    diagnosticsToggleButton.setAttribute("aria-expanded", String(expand));
                     diagnosticsToggleButton.textContent = expand ? t("Suchdetails ausblenden") : t("Suchdetails");
                 });
             }

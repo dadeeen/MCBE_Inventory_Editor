@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import {
+  expandSlotDetails,
   openSpecialFixture,
   NORMAL_BASE_URL,
   collectBrowserErrors,
-  selectLayout,
   openSlotSyncFixture,
   dragSlot,
 } from "./fixtures/app.mjs";
@@ -23,8 +23,9 @@ for (const pending of [false, true]) {
       if (pending) {
         await page.locator('#detailCount').fill('');
         await page.locator('#detailCustomName').fill('Pending name');
+        await expandSlotDetails(page);
         await page.locator('#detailLore').fill('Pending lore');
-        await page.locator('#detailSlotNum').click(); // Blur without selecting/resetting the slot.
+        await page.locator('#slotQuickTitle').click(); // Blur without selecting/resetting the slot.
       }
       const before = await page.evaluate(() => JSON.stringify(inventory));
       if (action === 'move' || action === 'swap') await dragSlot(page, slot(9), slot(action === 'move' ? 10 : 11));
@@ -80,6 +81,7 @@ test('slot form synchronization preserves unrelated drafts and rejects a stale s
   await slot(9).click();
   await page.locator('#detailCount').fill('');
   await page.locator('#detailCustomName').fill('Keep this draft');
+  await expandSlotDetails(page);
   await page.locator('#detailLore').fill('Two\nlines');
   await dragSlot(page, slot(11), slot(12));
   expect(await page.evaluate(() => inventory[12]?.count)).toBe(5);
@@ -100,7 +102,7 @@ test('slot form synchronization protects drafts during undo redo and context sel
   const slot = id => page.locator(`.main-inventory-grid [data-slot="${id}"]`);
   await slot(9).click();
   await page.locator('#detailCount').fill('13');
-  await page.locator("#detailSlotNum").click();
+  await page.locator("#slotQuickTitle").click();
   await page.locator('#btnUndo').click();
   expect(await page.evaluate(() => inventory[9].count)).toBe(12);
   await page.locator('#detailCount').fill('');
@@ -142,7 +144,7 @@ for (const locale of ['de', 'en']) {
     const slot = id => page.locator(`.inventory-slot[data-slot="${id}"]`);
     await slot(9).click();
     await page.locator('#detailCount').fill('8');
-    await page.locator("#detailSlotNum").click();
+    await page.locator("#slotQuickTitle").click();
     await page.locator('#detailCount').fill('');
     await page.locator('#detailCustomName').fill('Pending name');
     const before = await page.evaluate(() => JSON.stringify(inventory));
@@ -188,7 +190,7 @@ for (const locale of ['de', 'en']) {
 }
 
 for (const form of ['slot', 'stats']) {
-  test(`pending form guards: save waits for ${form === 'slot' ? 'invalid slot input to be corrected' : 'stats to be applied'}`, async ({ page }) => {
+  test(`pending form guards: save waits for ${form === 'slot' ? 'invalid slot input to be corrected' : 'validated stats to be reviewed'}`, async ({ page }) => {
     await page.route('**/api/server_status', route => route.fulfill({ json: {
       success: true, server_status: { status: 'offline' }, write_gate: { allowed: true, read_allowed: true },
     } }));
@@ -201,17 +203,16 @@ for (const form of ['slot', 'stats']) {
     });
     await page.locator('[data-slot="9"]').click();
     await page.locator('#detailCount').fill('8');
-    await page.locator("#detailSlotNum").click();
+    await page.locator("#slotQuickTitle").click();
     if (form === 'slot') {
       await page.locator('#detailCount').fill('');
       await page.locator('#detailCustomName').fill('Pending name');
     } else {
-      await selectLayout(page, 'studio');
       await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
       await page.locator('#statHealth').fill('13');
     }
     await page.keyboard.press('Control+s');
-    await expect(page.locator('.toast').filter({ hasText: form === 'slot' ? 'Bitte korrigiere oder verwirf zuerst' : 'Bitte übernimm zuerst' }).last()).toBeVisible();
+    if (form === 'slot') await expect(page.locator('.toast').filter({ hasText: 'Bitte korrigiere oder verwirf zuerst' }).last()).toBeVisible();
     await expect(page.locator('#btnSaveReviewConfirm')).toBeHidden();
     expect(saves).toEqual([]);
     await expect(page.locator('#btnUndo')).toBeEnabled();
@@ -222,11 +223,11 @@ for (const form of ['slot', 'stats']) {
       await page.locator('#detailCount').fill('7');
     } else {
       await expect(page.locator('#statHealth')).toHaveValue('13');
-      expect(await page.evaluate(() => playerStats.health)).toBe(20);
-      await page.locator('#btnApplyStats').click();
+      expect(await page.evaluate(() => playerStats.health)).toBe(13);
+      await expect(page.locator('.save-comparison tbody tr').filter({ hasText: 'Lebenspunkte' }).locator('td')).toHaveText(['20', '13']);
     }
     await page.keyboard.press('Control+s');
-    await page.locator('#btnSaveReviewConfirm').click();
+    await page.locator('#btnSaveWorkflowRun').click();
     await expect.poll(() => saves.length).toBe(1);
     await expect.poll(() => page.evaluate(() => getSaveAppController().isSaving())).toBe(false);
     expect(await page.evaluate(() => hasUnsavedChanges())).toBe(false);
@@ -239,8 +240,7 @@ test('pending form guards: undo and redo retain unaccepted player stats', async 
   await openSlotSyncFixture(page);
   await page.locator('[data-slot="9"]').click();
   await page.locator('#detailCount').fill('8');
-  await page.locator("#detailSlotNum").click();
-  await selectLayout(page, 'studio');
+  await page.locator("#slotQuickTitle").click();
   await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   const health = page.locator('#statHealth');
   const original = await health.inputValue();

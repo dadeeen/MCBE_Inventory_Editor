@@ -16,7 +16,7 @@ Dies ist ein inoffizielles Community-Projekt. Es ist weder mit Mojang Studios od
 
 Der Editor ist für die lokale Nutzung und vertrauenswürdige Heimnetze gedacht. Stelle ihn nicht direkt ins öffentliche Internet.
 
-Studio-Layout mit Beispieldaten, englischer Oberfläche und integrierten Ersatzsymbolen:
+Studio mit Beispieldaten, englischer Oberfläche und integrierten Ersatzsymbolen. Über das Zahnrad wählst du die Sprache und die Darstellung aus. Zur Wahl stehen Dunkel (Standard), Hell und System. Speichere oder verwirf offene Änderungen vor einem Sprachwechsel.
 
 [![Weltauswahl und Sicherheitsstatus](docs/assets/editor-overview.png)](docs/assets/editor-overview.png)
 
@@ -34,7 +34,9 @@ Wähle, wie du den Editor starten möchtest:
 
 Alle drei Varianten verwenden denselben Editor. Die Release-ZIPs findest du unter [GitHub Releases](https://github.com/dadeeen/MCBE_Inventory_Editor/releases).
 
-Beim ersten Start zeigt der Einrichtungsdialog, ob bei **Item-DB** oder **Vanilla-Icons** etwas zu tun ist. Wähle aus, welche Daten du laden möchtest. Das geht auch später unter **Werkzeuge**. Der Editor kann den mitgelieferten Item-Stand verwenden und zeigt für fehlende Icons ein Ersatzsymbol.
+### Assistent für Item-Daten und Icons
+
+Du kannst sofort eine Welt öffnen. Der Editor bringt Item-Daten mit und zeigt für fehlende Icons Ersatzsymbole. Wenn eine Prüfung oder ein Download ansteht, findest du unter der Weltenliste den Button **Assistent öffnen**. Du kannst die Daten auch später unter **Werkzeuge** aktualisieren.
 
 ## Warum es dieses Projekt gibt
 
@@ -48,11 +50,11 @@ Ziel war, solche Anpassungen von jedem Gerät im selben Netz aus vornehmen zu k�
 |---|---|
 | Inventar | Hotbar, Rucksack, Rüstung, Schildhand, Verschieben, Kopieren und Sammelaktionen |
 | Endertruhe | Anzeigen und Bearbeiten einschließlich Transfers zwischen sichtbaren Bereichen |
-| Spielerwerte | Gesundheit, Spielmodus, XP, Hunger, Sättigung, Position, Effekte sowie Lauf- und Fluggeschwindigkeit |
+| Spielerwerte | Gesundheit, Nahrung, Erfahrung, Position, Effekte sowie Lauf- und Fluggeschwindigkeit. Der gespeicherte Spielmodus ist schreibgeschützt. |
 | Sicherheit | Backups vor dem Speichern, geprüfte Wiederherstellungen und Schutz vor gleichzeitigen Änderungen |
 | Spielertransfer | Migration lokal ↔ Multiplayer und vollständiger `.mcbe-player.zip`-Import/-Export |
 | Icons | Gemeinsame Vanilla-Icons, aktive Welt-Packs, `.mcpack`, `.zip` und eigene Icon-Ordner |
-| Mounts | Experimentelle Erzeugung von Pferden, Eseln, Maultieren, Skelettpferden und Kamelen |
+| Reittiere | Experimentelle Erzeugung von Pferden, Eseln, Maultieren, Skelettpferden und Kamelen |
 | Dorfbewohner | Weltweiter Scan, Minecraft-Namen, Beruf und Handelsstufe, Einzel-/Sammelbearbeitung der Gesundheit, Vorräte, Regionen, Karte und Handels-/NBT-Details |
 | Diagnose | Weltstatus, Runtime-Prüfungen, Berichte und privater Spieler-Rohdatenexport |
 
@@ -249,8 +251,8 @@ Nicht unterstützte Abkürzungen:
 
 1. Beende Minecraft oder den Bedrock-Server.
 2. Erstelle eine unabhängige Kopie der vollständigen Welt.
-3. Wähle die Welt und für Spieleränderungen einen Spieler im Editor aus.
-4. Nimm die Änderungen vor und prüfe sie.
+3. Lade eine Welt. Bei mehreren bearbeitbaren Spielern wählst du einen Namen aus. Bei nur einem öffnet sich das Inventar direkt. Pro Speichervorgang bearbeitest du einen Spieler. Wähle zum Wechseln über den Spielernamen einen anderen Spieler aus. Bei offenen Änderungen führt **Speichern und wechseln** zur Prüfung. Erst nach erfolgreichem Speichern öffnet sich der nächste Spieler. **Verwerfen und wechseln** verwirft auch vorgemerkte Reittiere. Änderungen an Dorfbewohnern bleiben dabei vorgemerkt.
+4. Wähle einen Slot und suche das Item nach Name oder ID. Lore und NBT-Details findest du unter **Erweitert**. Mit **Änderungen prüfen** oder **Strg+S** kontrollierst du Ziel, Werte und Warnungen. Offene Spielerwerte werden dabei in den Entwurf übernommen.
 5. Speichere. Vor einem tatsächlichen Schreibvorgang wird ein Backup erstellt.
 6. Schließe den Editor, öffne die Welt in Minecraft und prüfe das Ergebnis.
 7. Behalte die unabhängige Kopie bis zum Abschluss der Prüfung.
@@ -258,6 +260,8 @@ Nicht unterstützte Abkürzungen:
 Der Editor beendet oder startet Minecraft beziehungsweise einen Bedrock-Server nicht selbst.
 
 ## Spielermigration und Import
+
+Unter **Spielerdaten → Vergleichen & Übernehmen** ist der geladene Spieler das Ziel. Wähle einen zweiten bearbeitbaren Spieler als Quelle. Übernimm zuerst offene Eingaben. **Vergleich anzeigen** stellt die Spieler nebeneinander. Die Vorschau zeigt vor dem Bestätigen, was ersetzt wird. Geschützte Plätze bleiben erhalten. Die Position wird nur mit ihrer Dimension übernommen, wenn beides bei Quelle und Ziel zuverlässig lesbar und beim Ziel bearbeitbar ist. Die Änderungen bleiben bis zum Speichern im Entwurf.
 
 Die **Migration lokal ↔ Multiplayer** überträgt ausgewählte Spielerdaten und bewahrt die Identität des Zielspielers. Der Multiplayer-Zielspieler muss der Welt bereits einmal beigetreten sein. Der Quellspieler bleibt erhalten; Haustierbesitz wird nicht übertragen.
 
@@ -267,15 +271,15 @@ Spielerexporte enthalten nicht anonymisierte Daten. Behandle sie als privat und 
 
 ## Dorfbewohner
 
-Der Reiter **Dorfbewohner** durchsucht eine geladene Welt über alle Dimensionen, ohne einen ausgewählten Spieler zu benötigen. Finde Bewohner über die Liste oder wähle einen Bereich auf der Karte. Benannte Regionen und Aliase sind Editor-Einstellungen; Spielermarkierungen zeigen gespeicherte Positionen.
+Der Reiter **Dorfbewohner** durchsucht eine geladene Welt über alle Dimensionen, ohne einen ausgewählten Spieler zu benötigen. **Karte anzeigen** öffnet die Karte für die gefilterte Liste. Wähle eine Dimension und öffne einen Punkt per Klick oder mit Bild ↑ / ↓ und Enter. Bei überlappenden Punkten wählst du den Namen aus. Mit **Bereich auswählen** ziehst du ein Rechteck, tippst zwei Ecken an oder setzt beide Ecken mit Pfeiltasten und Enter. Das ersetzt die bisherige Auswahl. Spielermarkierungen zeigen gespeicherte Positionen. Benannte Regionen und Aliase bleiben im Editor.
 
 Bearbeite Minecraft-Namen, Lebenspunkte und Vorräte. Lebenspunkte lassen sich für bis zu **1.000 Bewohner** gemeinsam ändern. Die experimentelle Berufs-/Stufenbearbeitung unterstützt erwachsene Vanilla-Dorfbewohner. Ein Berufswechsel setzt Angebote und Handelserfahrung zurück; ersetze den Arbeitsplatz in Minecraft wie in der Vorschau angegeben. Einzelne Handelsangebote, Ausrüstung und NBT-Rohdaten sind schreibgeschützt.
 
-Prüfe die Änderungen und übernimm sie mit **Änderungen vormerken** in den Reiter **Speichern**. Dort werden sie gemeinsam mit Spieler- und Mount-Änderungen und einem vollständigen Welt-Backup gespeichert. Bei laufendem Server oder veränderter Welt bleibt der letzte Scan lesbar, die Bearbeitung ist gesperrt. Stoppe den Server und scanne erneut, bevor du Änderungen vornimmst.
+Mit **Änderungen vormerken** sammelst du Änderungen für mehrere Dorfbewohner derselben Welt. Beim Spielerwechsel bleiben diese Vormerkungen erhalten. **Änderungen prüfen** zeigt für jeden Bewohner die bisherigen und die neuen Werte. Bei mehr als 50 Bewohnern kannst du den sichtbaren Bereich wechseln. Gespeichert werden immer alle Vormerkungen. Du kannst sie allein oder zusammen mit den Änderungen eines Spielers und seinen Reittieren speichern. Der Editor erstellt dafür ein gemeinsames Welt-Backup. Bei laufendem Server oder veränderter Welt bleibt der letzte Scan lesbar, die Bearbeitung ist gesperrt. Stoppe den Server und scanne erneut, bevor du Änderungen vornimmst.
 
 Prüfe Änderungen auf einer Weltkopie in Minecraft. Die [Engine-Prüfungen](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docs/engine-checks.md#villager-reference) beschreiben getestete Versionen, Prüfumfang und Grenzen.
 
-## Experimentelle Mounts
+## Experimentelle Reittiere
 
 In der Mount-Ansicht kannst du Reittiere nahe dem Spieler in der Oberwelt vormerken. Die Platzierungsprüfung zeigt:
 

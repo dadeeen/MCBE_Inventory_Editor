@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  expandSlotDetails,
   openSpecialProperties,
   openSpecialFixture,
   NORMAL_BASE_URL,
@@ -193,7 +194,7 @@ for (const locale of ["de", "en"]) {
     await expect(page.locator("#detailCustomName")).toHaveValue("Draft name");
     await expect(page.locator("#detailDataVariant")).toBeHidden();
     expect(await page.evaluate(() => inventory[0].display_name)).toBe("Draft name");
-    await page.locator("#detailSlotNum").click();
+    await page.locator("#slotQuickTitle").click();
     await page.locator("#btnSpecialItem").click();
     const dialog = page.locator("#specialItemDialog");
     await expect(dialog.getByLabel(locale === "de" ? "Bannerart" : "Banner type")).toHaveValue("1");
@@ -390,7 +391,7 @@ for (const locale of ["de", "en"]) {
           await custom.fill(`Renamed ${sample.slot}`);
           if (contained) await dialog.locator('[data-special="accept"]').click();
           else {
-            await page.locator("#detailSlotNum").click();
+            await page.locator("#slotQuickTitle").click();
             expect(await page.evaluate(slot => inventory[slot], sample.slot)).toMatchObject({ ...sample, display_name: `Renamed ${sample.slot}` });
           }
         }
@@ -748,7 +749,9 @@ for (const locale of ["de", "en"]) {
     await dialog.locator('footer [data-special="cancel"]').click();
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.locator('.inventory-slot[data-slot="2"]').click();
-    await page.locator("#detailCustomName").fill("Slot draft"); await page.locator("#detailLore").fill("Kept\nTogether");
+    await page.locator("#detailCustomName").fill("Slot draft");
+    await expandSlotDetails(page);
+    await page.locator("#detailLore").fill("Kept\nTogether");
     await page.locator('[data-tab="tabEnchants"]').click();
     await page.locator("#enchantsContainer .ench-add select").selectOption("17");
     await page.locator('#enchantsContainer [data-enchantment-id="9"] .ench-level').selectOption("5");
@@ -812,7 +815,7 @@ for (const clearFirst of [false, true]) {
     if (clearFirst) await page.locator("#btnQuickClearSlot").click();
     else {
       await page.locator("#detailItemSearch").fill("minecraft:diamond");
-      await page.locator("#detailSlotNum").click();
+      await page.locator("#detailEditorTitle").click();
     }
     await page.locator("#detailItemSearch").fill("minecraft:writable_book");
     await page.locator("#btnSpecialItem").click();
@@ -848,7 +851,7 @@ for (const width of [1440, 390]) {
         saved_items: { inventory: { 0: saved }, ender_chest: {} } } });
     });
     await page.locator('.inventory-slot[data-slot="0"]').click();
-    if (width < 600) await page.locator('.btn-toggle[data-panel="right"]').click();
+
     await page.locator("#btnSpecialItem").click();
     const dialog = page.locator("#specialItemDialog");
     await dialog.getByRole("button", { name: "Nach unten", exact: true }).first().click();
@@ -987,7 +990,7 @@ test("special compact item form supports touch editing on mobile", async ({ brow
     const page = await context.newPage();
     await openSpecialFixture(page, { 0: { slot: 0, name: "minecraft:bundle", count: 1, damage: 0 } });
     await page.locator('.inventory-slot[data-slot="0"]').tap();
-    await page.locator('.btn-toggle[data-panel="right"]').tap();
+
     await page.locator("#btnSpecialItem").tap();
     const dialog = page.locator("#specialItemDialog");
     await dialog.locator(".special-slot").tap();
@@ -1040,12 +1043,12 @@ test("item numeric previews agree with the applied numeric values", async ({page
   await page.locator('.inventory-slot[data-slot="0"]').click();
   await page.locator("#detailCount").fill("1e1");
   await expect(page.locator("#detailPreviewMeta")).toContainText("10x");
-  await page.locator("#detailSlotNum").click();
+  await page.locator("#slotQuickTitle").click();
   expect(await page.evaluate(() => inventory[0].count)).toBe(10);
   await page.locator('.inventory-slot[data-slot="1"]').click();
   await page.locator("#detailDamage").fill("1e1");
   await expect(page.locator("#detailPreviewMeta")).toContainText("Abnutzung 10");
-  await page.locator("#detailSlotNum").click();
+  await page.locator("#slotQuickTitle").click();
   expect(await page.evaluate(() => inventory[1].damage)).toBe(10);
 });
 
@@ -1236,7 +1239,7 @@ test("special editors keep unknown formats read only and ordinary edits retain d
   await dialog.getByRole("button", { name: "Seite hinzufügen" }).click();
   await dialog.getByLabel("Seite 1", { exact: true }).fill("Text");
   await dialog.getByRole("button", { name: "Übernehmen", exact: true }).click();
-  await page.locator("#detailCustomName").fill("Neuer Name"); await page.locator("#detailSlotNum").click();
+  await page.locator("#detailCustomName").fill("Neuer Name"); await page.locator("#slotQuickTitle").click();
   expect(await page.evaluate(() => inventory[1])).toMatchObject({ display_name: "Neuer Name", special_edit: { kind: "book", data: { pages: [{ text: "Text" }] } } });
 });
 

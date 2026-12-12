@@ -5,36 +5,22 @@
 
     function worldPresenceModel(data, { worldPath = "", playerLabel = "" } = {}) {
         const otherSessions = Number(data?.other_sessions || 0);
-        if (!worldPath || otherSessions <= 0) {
-            return {
-                visible: false,
-                className: "presence-warning",
-                text: "",
-                alertKey: "",
-            };
-        }
+        if (!worldPath || otherSessions <= 0) return { visible: false, text: "" };
 
         const samePlayer = Number(data.same_player_sessions || 0);
         const dirty = Number(data.other_dirty_sessions || 0);
         const samePlayerDirty = Number(data.same_player_dirty_sessions || 0);
-        const noun = otherSessions === 1 ? t("Browser-Sitzung") : t("Browser-Sitzungen");
-        const details = [];
-        if (samePlayer > 0) details.push(t("{count} davon mit demselben Spieler", { count: samePlayer }));
-        if (dirty > 0) details.push(t("{count} mit ungespeicherten Änderungen", { count: dirty }));
-
-        let text = t("⚠️ Diese Welt ist aktuell in {count} weiterer {noun} geöffnet.", { count: otherSessions, noun });
-        if (details.length) text += ` ${details.join(", ")}.`;
-        text += " " + t("Bitte sprecht euch vor dem Speichern/Restore ab; veraltete Saves werden zusätzlich blockiert.");
+        const details = [otherSessions === 1
+            ? t("Eine weitere Sitzung hat diese Welt geöffnet.")
+            : t("{count} weitere Sitzungen haben diese Welt geöffnet.", { count: otherSessions })];
         if (samePlayerDirty > 0) {
-            text = t("🚧 Achtung: Eine andere Sitzung bearbeitet vermutlich denselben Spieler ({player}) und hat ungespeicherte Änderungen.", { player: playerLabel }) + " " + text;
+            details.push(t("Eine andere Sitzung hat ungespeicherte Änderungen für „{player}“.", { player: playerLabel }));
+        } else {
+            if (samePlayer > 0) details.push(t("Davon mit demselben Spieler: {count}.", { count: samePlayer }));
+            if (dirty > 0) details.push(t("Davon mit ungespeicherten Änderungen: {count}.", { count: dirty }));
         }
-
-        return {
-            visible: true,
-            className: samePlayer > 0 ? "presence-warning strong" : "presence-warning",
-            text,
-            alertKey: `${otherSessions}:${samePlayer}:${dirty}:${samePlayerDirty}`,
-        };
+        details.push(t("Stimmt euch vor dem Speichern oder Wiederherstellen ab."));
+        return { visible: true, conflict: samePlayerDirty > 0, text: details.join(" ") };
     }
 
     function presenceConflictText(data) {
@@ -46,13 +32,6 @@
             .map(s => `• ${t("{player}, seit {seconds}s nicht aktualisiert", { player: s.player_label || t("Spieler"), seconds: s.idle_seconds || 0 })}`)
             .join("\n");
         return `${data.error || t("Es gibt einen Bearbeitungskonflikt.")}\n\n${t("{count} {noun} mit ungespeicherten Änderungen wurde erkannt.", { count: count || t("Mindestens eine"), noun })}${details ? "\n" + details : ""}\n\n${t("Trotzdem fortfahren?")}`;
-    }
-
-    function applyWorldPresenceModel(element, model = {}) {
-        if (!element) return;
-        element.className = model.className || "presence-warning";
-        element.textContent = model.visible ? (model.text || "") : "";
-        element.style.display = model.visible ? "block" : "none";
     }
 
     // Watches the loaded player for changes made outside this page, e.g. in
@@ -91,7 +70,6 @@
     }
 
     window.MCBEPresenceView = {
-        applyWorldPresenceModel,
         nextPlayerWatch,
         playerWatchRequest,
         worldPresenceModel,
@@ -112,7 +90,6 @@
         sessionKey,
         intervalMs = 10000,
         readTimeoutMs = 15000,
-        elements = {},
         withCsrf,
         parseJsonResponse,
         getWorldPath,
@@ -131,7 +108,7 @@
         showConfirmDialog,
     } = {}) {
         let timer = null;
-        let lastAlertKey = "";
+        let lastPresenceText = "";
         let cachedSessionId = "";
         let leaveSent = false;
         let playerWatch = null;
@@ -165,20 +142,16 @@
         }
 
         function render(data) {
-            const banner = elements.banner;
-            if (!banner) return;
             const model = view.worldPresenceModel(data, {
                 worldPath: getWorldPath?.() || "",
                 playerLabel: getCurrentPlayerLabel?.() || t("Spieler"),
             });
-            view.applyWorldPresenceModel(banner, model);
-            if (!model.visible) {
-                lastAlertKey = model.alertKey;
-                return;
-            }
-            if (model.alertKey !== lastAlertKey) {
-                lastAlertKey = model.alertKey;
-                showToast?.(model.text, "warning", 7000);
+            if (model.text === lastPresenceText) return;
+            lastPresenceText = model.text;
+            if (model.visible) {
+                logStatus?.(model.text, model.conflict ? "error" : "warning", { key: "world-presence", active: true });
+            } else {
+                clearStatus?.("world-presence");
             }
         }
 
@@ -378,9 +351,6 @@
             win,
             sessionKey,
             intervalMs,
-            elements: {
-                banner: doc.getElementById("worldPresenceBanner"),
-            },
             withCsrf: api.withCsrf,
             parseJsonResponse: api.parseJsonResponse,
             getWorldPath: state.getWorldPath,

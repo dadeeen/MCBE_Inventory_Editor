@@ -160,6 +160,9 @@ def test_release_builder_uses_stable_root_and_excludes_coverage_artifacts(tmp_pa
     assert should_include(ROOT / ".playwright-cli" / "page.yml") is False
     assert should_include(ROOT / ".claude" / "launch.json") is False
     assert should_include(ROOT / ".agents" / "notes.md") is False
+    for name in ("AGENTS.md", "AGENTS.override.md"):
+        assert not should_include(ROOT / name)
+        assert not should_include(ROOT / "static" / name)
     assert should_include(ROOT / ".codex" / "state.json") is False
     assert should_include(ROOT / "playwright-report" / "index.html") is False
     assert should_include(ROOT / "server.log") is False

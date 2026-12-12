@@ -3,7 +3,6 @@ import {
   prepareBannerTextures,
   NORMAL_BASE_URL,
   collectBrowserErrors,
-  dismissFirstRunSetup,
   openAppWithEmptyWorldScan,
   captureBrowserEvidence,
 } from "./fixtures/app.mjs";
@@ -93,7 +92,6 @@ test("fresh browser storage does not turn unavailable data statuses into setup w
 
 test("regular tools update refreshes the dismissed setup banner and resolves releases automatically", async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
-  await dismissFirstRunSetup(page);
   // This flow exercises asset updates; server polling is covered separately
   // and must not consume the shared read budget of the smoke-test process.
   await page.route("**/api/server_status", route => route.fulfill({ json: {
@@ -187,7 +185,7 @@ test("regular tools update refreshes the dismissed setup banner and resolves rel
   await page.locator('.tab-btn-dash[data-tab-dash="dashIcons"]').click();
   await expect(page.locator("#dashIcons")).toContainText(/Gültige Bilder bleiben erhalten|Valid images are kept/);
 
-  await page.locator('.app-section-nav button[data-workflow-view="world"]').click();
+  await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
   await expect(banner).toBeHidden();
   expect(browserErrors, `unexpected browser errors: ${JSON.stringify(browserErrors)}`).toEqual([]);
 });
@@ -247,7 +245,11 @@ test("first-run setup overlay guides through item DB and icons, then hands over 
   await page.goto(NORMAL_BASE_URL + "/");
 
   const overlay = page.locator("#firstRunSetupOverlay");
+  await expect(overlay).toBeHidden();
+  await expect(page.locator("#setupTodoBanner strong")).toHaveText(/^(Item-Daten und Icons|Item data and icons)$/);
+  await page.getByRole("button", { name: /^(Assistent öffnen|Open wizard)$/ }).click();
   await expect(overlay).toBeVisible();
+  await expect(overlay.locator("#firstRunSetupTitle")).toHaveText(/^(Assistent für Item-Daten und Icons|Item data and icons wizard)$/);
   await expect(overlay.locator("[data-first-run-todo='item_db'] [data-role='mark']")).toHaveText("○");
   await expect(overlay.locator("[data-first-run-todo='icons'] [data-role='mark']")).toHaveText("○");
 

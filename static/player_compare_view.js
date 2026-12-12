@@ -12,17 +12,23 @@
             .replaceAll("'", "&#039;");
     }
 
-    function comparisonCard(label, summary = {}) {
-        return `<div class="compare-card"><h4>${escapeHtml(label)}</h4><p>${t("Inventar")}: ${escapeHtml(summary.inv)}</p><p>${t("Enderchest")}: ${escapeHtml(summary.ec)}</p><p>${t("Beschädigt")}: ${escapeHtml(summary.damaged)}</p><p>XP: ${escapeHtml(summary.xp)}</p><p>${t("Leben/Hunger")}: ${escapeHtml(summary.health)} / ${escapeHtml(summary.food)}</p></div>`;
-    }
-
-    function comparisonHtml({ currentLabel = "", current = {}, otherLabel = "", other = {} } = {}) {
-        return `
-        <div class="compare-grid">
-            ${comparisonCard(currentLabel, current)}
-            ${comparisonCard(otherLabel, other)}
-        </div>
-    `;
+    function comparisonHtml({ currentLabel = "", current = {}, otherLabel = "", other = {}, skipped = [] } = {}) {
+        const rows = [
+            [t("Inventar (belegt)"), "inv"], [t("Ausrüstung"), "equipment"],
+            [t("Enderchest (belegt)"), "ec"], [t("Beschädigte Items"), "damaged"],
+            ...window.MCBEPlayerViewModels.comparisonFields().map(([key, label]) => [label, key]),
+        ];
+        return `<table class="player-comparison">
+            <thead><tr>
+                <th scope="col">${t("Vergleich")}</th>
+                <th scope="col">${escapeHtml(otherLabel)}</th>
+                <th scope="col">${escapeHtml(currentLabel)}</th>
+            </tr></thead>
+            <tbody>${rows.map(([label, key]) => `<tr${current[key] != null && other[key] != null && current[key] !== other[key] ? ' class="different"' : ""}>
+                <th scope="row">${label}</th>
+                <td>${escapeHtml(other[key] ?? t("Unbekannt"))}</td><td>${escapeHtml(current[key] ?? t("Unbekannt"))}</td>
+            </tr>`).join("")}</tbody>
+        </table>${skipped.length ? `<p class="comparison-note">${escapeHtml(t("Bei der Übernahme ausgelassen · {fields}", { fields: skipped.join(", ") }))}</p>` : ""}`;
     }
 
     function comparisonLoadingHtml() {

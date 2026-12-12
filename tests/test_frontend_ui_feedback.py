@@ -614,7 +614,7 @@ def test_dialogs_return_the_focus_to_the_element_that_opened_them() -> None:
                 const discard = element("discard");
                 discard.focus();
                 const first = feedback.showConfirmDialog("Verwerfen?");
-                assert.strictEqual(document.activeElement, ok);
+                assert.strictEqual(document.activeElement, cancel);
                 cancel.onclick();
                 assert.strictEqual(await first, false);
                 assert.strictEqual(document.activeElement, discard);
@@ -623,7 +623,7 @@ def test_dialogs_return_the_focus_to_the_element_that_opened_them() -> None:
                 const second = feedback.showConfirmDialog("Erste Frage");
                 const third = feedback.showConfirmDialog("Zweite Frage");
                 assert.strictEqual(await second, false);
-                assert.strictEqual(document.activeElement, ok);
+                assert.strictEqual(document.activeElement, cancel);
                 ok.onclick();
                 assert.strictEqual(await third, true);
                 assert.strictEqual(document.activeElement, discard);
@@ -638,6 +638,7 @@ def test_dialogs_return_the_focus_to_the_element_that_opened_them() -> None:
                 assert.strictEqual(document.activeElement, other);
                 discard.focus();
                 const fifth = feedback.showConfirmDialog("Frage");
+                ok.focus();
                 discard.disabled = true;
                 ok.onclick();
                 await fifth;

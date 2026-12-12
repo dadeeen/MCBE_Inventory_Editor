@@ -21,7 +21,7 @@ test("container search opens nested current drafts and retains cancel undo and f
   const before = await page.evaluate(() => JSON.stringify(enderChestInventory[0]));
   const search = page.locator("#gridSearch");
   const results = page.locator("#gridSearchResults");
-  const hit = results.locator("button");
+  const hit = results.locator(".inventory-search-match");
   const dialog = page.locator("#specialItemDialog");
   await expect(results).toBeHidden();
   for (const query of ["Diamant", "diamond", "mein fund"]) {
@@ -78,7 +78,7 @@ test("container search reports display limits protected branches and read only r
   const search = page.locator("#gridSearch");
   const results = page.locator("#gridSearchResults");
   await search.fill("diamond");
-  await expect(results.locator("button")).toHaveCount(100);
+  await expect(results.locator(".inventory-search-match")).toHaveCount(100);
   await expect(results.getByRole("status")).toContainText("Treffer in Behältern: 104");
   await expect(results.getByRole("status")).toContainText("Die ersten 100 Treffer");
   await expect(results.getByRole("status")).toContainText("nicht vollständig durchsucht");
@@ -86,10 +86,10 @@ test("container search reports display limits protected branches and read only r
   expect(await results.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   if (process.env.MCBE_QA_SPECIAL_DIR) await results.screenshot({ path: `${process.env.MCBE_QA_SPECIAL_DIR}/container-search-mobile.png` });
   await page.evaluate(() => { appConfig.read_only = true; updateGridVisuals(); });
-  await expect(results.locator("button").first()).toBeDisabled();
-  await expect(results.locator("button").first()).toHaveAttribute("title", "Bearbeitung ist aktuell gesperrt.");
+  await expect(results.locator(".inventory-search-match").first()).toBeDisabled();
+  await expect(results.locator(".inventory-search-match").first()).toHaveAttribute("title", "Bearbeitung ist aktuell gesperrt.");
   await search.fill("no such item");
-  await expect(results.locator("button")).toHaveCount(0);
+  await expect(results.locator(".inventory-search-match")).toHaveCount(0);
   await expect(results.getByRole("status")).toContainText("nicht vollständig durchsucht");
   await search.fill("");
   await expect(results).toBeHidden();

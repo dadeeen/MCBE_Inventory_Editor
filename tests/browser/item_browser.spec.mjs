@@ -221,7 +221,7 @@ test("item browser shows restrained availability labels including potion variant
   await page.locator("#detailDataVariant").selectOption("0");
   await expect(page.locator("#detailPreviewAvailability")).toBeHidden();
   expect(await page.evaluate(() => inventory[0].name)).toBe("minecraft:potion");
-  await page.locator("#detailSlotNum").click();
+  await page.locator("#slotQuickTitle").click();
   expect(await page.evaluate(() => inventory[0].name)).toBe("minecraft:potion");
 
   await page.locator("#btnBrowserDetail").click();
@@ -237,7 +237,6 @@ test("item browser shows restrained availability labels including potion variant
 
   await page.locator("#btnBrowserClose").click();
   await page.locator('[data-slot="0"]').click();
-  await page.locator('[data-panel="right"]').click();
   await expect(page.locator("#detailItemSearch")).toBeVisible();
   await page.locator("#detailItemSearch").fill("ender_dragon");
   const mobileAutocomplete = page.locator("#detailItemAutocomplete");
@@ -393,7 +392,7 @@ test("slot editor suggestions rank exact names first and close after Enter", asy
   await expect(autocomplete).toBeHidden();
 
   expect(await page.evaluate(() => inventory[0].name)).toBe("minecraft:dark_oak_fence");
-  await page.locator("#detailSlotNum").click();
+  await page.locator("#slotQuickTitle").click();
   expect(await page.evaluate(() => inventory[0].name)).toBe("minecraft:dark_oak_fence");
 
   await page.locator("#detailItemSearch").fill("Zaun");
@@ -432,11 +431,10 @@ test("slot editor suggestions rank exact names first and close after Enter", asy
 
   // The popup must remain readable and fit its input in every theme, including
   // narrow layouts. The old fixed dark background obscured light-theme text.
-  for (const theme of ["dark", "light", "minecraft"]) {
+  for (const theme of ["dark", "light"]) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      if (width < 700) await page.locator('[data-panel="right"]').click();
       await page.locator("#detailItemSearch").fill("Zaun");
       const popup = await autocomplete.evaluate(element => ({
         background: getComputedStyle(element).backgroundColor,
@@ -502,7 +500,7 @@ test("light item browser keeps readable colors and a stable width while scrollin
     const navStyle = getComputedStyle(document.querySelector(".app-section-nav"));
     const tooltipStyle = getComputedStyle(document.querySelector('[data-testid="light-tooltip"]'));
     const worldPickerStyle = getComputedStyle(document.querySelector(".world-picker"));
-    const inventoryWellStyle = getComputedStyle(document.querySelector(".mc-grid"));
+    const inventoryCardStyle = getComputedStyle(document.querySelector("#inventoryContainer"));
     return {
       controlsWidth: controls.getBoundingClientRect().width,
       gridWidth: grid.getBoundingClientRect().width,
@@ -515,7 +513,7 @@ test("light item browser keeps readable colors and a stable width while scrollin
       tooltipBackground: tooltipStyle.backgroundColor,
       tooltipColor: tooltipStyle.color,
       worldPickerBackground: worldPickerStyle.backgroundColor,
-      inventoryWellBackground: inventoryWellStyle.backgroundColor,
+      inventoryCardBackground: inventoryCardStyle.backgroundColor,
     };
   });
 
@@ -530,7 +528,7 @@ test("light item browser keeps readable colors and a stable width while scrollin
     expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
   }
   expect(colorComponents(before.worldPickerBackground).a).toBe(1);
-  expect(colorComponents(before.inventoryWellBackground).a).toBe(1);
+  expect(colorComponents(before.inventoryCardBackground).a).toBe(1);
 
   const afterWidth = await page.evaluate(() => {
     const grid = document.querySelector(".browser-grid");

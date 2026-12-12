@@ -159,7 +159,8 @@
         };
     }
 
-    function statsFormModel(stats = {}) {
+    function statsFormModel(stats = {}, protection = {}) {
+        const unknown = field => stats[field] == null || Object.hasOwn(protection.stat_fields_opaque || {}, field);
         const rawXpPercent = Number(stats.xp_progress) * 100;
         const displayXpPercent = Number(stats.xp_progress) >= 0 && Number(stats.xp_progress) < 1
             ? Math.min(rawXpPercent, 99.99)
@@ -179,13 +180,13 @@
                 posX: formatPositionForDisplay(stats.pos?.[0] ?? 0),
                 posY: formatPositionForDisplay(stats.pos?.[1] ?? 70),
                 posZ: formatPositionForDisplay(stats.pos?.[2] ?? 0),
-                health: stats.health.toFixed(1),
-                xpLevel: stats.xp_level,
-                xpProgress: Number(displayXpPercent.toFixed(2)).toString(),
-                foodLevel: stats.food_level,
-                foodSaturation: stats.food_saturation.toFixed(1),
+                health: unknown("health") ? "" : stats.health.toFixed(1),
+                xpLevel: unknown("xp_level") ? "" : stats.xp_level,
+                xpProgress: unknown("xp_progress") ? "" : Number(displayXpPercent.toFixed(2)).toString(),
+                foodLevel: unknown("food_level") ? "" : stats.food_level,
+                foodSaturation: unknown("food_saturation") ? "" : stats.food_saturation.toFixed(1),
             },
-            gamemode: gamemodeDisplayModel(stats.gamemode),
+            gamemode: gamemodeDisplayModel(unknown("gamemode") ? null : stats.gamemode),
         };
     }
 
@@ -247,8 +248,12 @@
             const element = elements[key];
             if (!element) return;
             element.value = value;
+            if (["health", "xpLevel", "xpProgress", "foodLevel", "foodSaturation"].includes(key)) {
+                element.placeholder = value === "" ? t("Unbekannt") : "";
+            }
         });
         if (elements.gamemode && model.gamemode) {
+            if (elements.gamemodeSummary) elements.gamemodeSummary.textContent = model.gamemode.summaryLabel;
             elements.gamemode.value = model.gamemode.value || "";
             elements.gamemode.readOnly = Boolean(model.gamemode.readOnly);
             elements.gamemode.title = model.gamemode.title || "";
@@ -294,7 +299,9 @@
         // has to be rendered as visible text next to it.
         let note = "";
         if (blocked) {
-            note = t("Dimension oder Position sind für diese Welt gesperrt.");
+            note = source === null
+                ? t("Die Dimension ist unbekannt. Die Koordinaten lassen sich deshalb nicht umrechnen.")
+                : t("Dimension oder Position sind für diese Welt gesperrt.");
         } else if (converted) {
             note = "";
         } else if (source === null) {

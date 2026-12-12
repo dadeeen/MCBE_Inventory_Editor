@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  expandAbilities,
   NORMAL_BASE_URL,
   VIEWER_BASE_URL,
   collectBrowserErrors,
@@ -37,7 +38,7 @@ test("import preview stays stable when clicking the new-player checkbox after ty
   });
   await openDragFixture(page);
   await expect(page.locator("#loadingOverlay")).toBeHidden();
-  await page.locator('.app-section-nav [data-workflow-view="player"]').click();
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.locator('[data-player-tool="playerImportDialog"]').click();
@@ -93,10 +94,16 @@ test("copy keeps target stats and asks to create the target ender chest", async 
   await openAppWithSmokeWorldScan(page);
   await page.locator(".world-card").click();
   await page.locator("#btnLoad").click();
+  await page.locator('.player-row[data-player-key="target"]').click();
   await expect(page.locator("#inventoryContainer")).toBeVisible();
-  await page.locator('.app-section-nav button[data-workflow-view="player"]').click();
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   await page.locator('.tab-btn-dash[data-tab-dash="dashPlayerTools"]').click();
-  await page.locator("#copySourcePlayerSelect").selectOption("source");
+  await expect(page.locator("#copySourcePlayerSelect")).toHaveValue("source");
+  await expect(page.locator('#copySourcePlayerSelect option[value="target"]')).toBeDisabled();
+  await expect(page.locator("#playerToolsTarget")).toHaveText("Zielspieler");
+  await page.locator("#btnComparePlayer").click();
+  await expect(page.locator(".player-comparison thead th")).toHaveText(["Vergleich", "Quellspieler", "Zielspieler"]);
+  await expect(page.locator(".player-comparison .different").filter({ hasText: "XP-Level" }).locator("td")).toHaveText(["9", "2"]);
   await page.locator("#copyInventoryArea").uncheck();
   await page.locator("#copyEnderArea").check();
   await page.locator("#copyStatsArea").check();
@@ -104,6 +111,8 @@ test("copy keeps target stats and asks to create the target ender chest", async 
   await expect(page.locator("#confirmOverlay")).toBeVisible();
   await expect(page.locator("#confirmMessage")).toContainText("Quellspieler");
   await expect(page.locator("#confirmMessage")).toContainText("Zielspieler");
+  await expect(page.locator("#confirmMessage")).toContainText("Dimension und Position");
+  await expect(page.locator("#confirmMessage")).toContainText("XP-Level · 2 → 9");
   await page.locator("#confirmCancel").click();
   await expect(page.locator("#confirmOverlay")).toBeHidden();
   expect(savedPayload).toBeUndefined();
@@ -112,10 +121,12 @@ test("copy keeps target stats and asks to create the target ender chest", async 
   await expect(page.locator("#confirmOverlay")).toBeVisible();
   await page.locator("#confirmOk").click();
   await expect(page.locator("#confirmOverlay")).toBeHidden();
+  await expect(page.locator(".player-comparison")).toHaveCount(0);
+  expect(await page.evaluate(() => getAnalysisLogic().buildWorldAnalysis().has_ender_chest)).toBe(false);
   for (const [id, value] of [["statHealth", 7], ["statPosX", 120], ["statPosY", 80], ["statPosZ", -95]]) {
     await expect.poll(async () => Number(await page.locator(`#${id}`).inputValue())).toBe(value);
   }
-  await page.locator('.app-section-nav button[data-workflow-view="save"]').click();
+  await page.locator('#layoutSaveAction').click();
   await page.locator("#btnSaveWorkflowRun").click();
   await expect(page.locator("#confirmMessage")).toContainText("keinen EnderChestInventory-Tag");
   expect(savedPayload).toBeUndefined();
@@ -134,9 +145,11 @@ test("diagnostic player selection preserves edits until discard is confirmed", a
   await copyPlayerFixtureItem(page);
   await page.keyboard.press("Control+Shift+v");
   await expect(page.locator("#btnUndo")).toBeEnabled();
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
   await page.locator(".player-row").filter({ hasText: "Diagnose-Spieler" }).click();
   await expect(page.locator("#confirmOverlay")).toBeVisible();
-  await expect(page.locator("#confirmMessage")).toContainText("ungespeicherte Änderungen");
+  await expect(page.locator("#confirmHeading")).toContainText("Spieler A");
+  await expect(page.locator("#confirmMessage")).toContainText("Diagnose-Spieler");
   await captureBrowserEvidence(page, "diagnostic-discard-confirmation");
   await page.locator("#confirmCancel").click();
   expect(await page.evaluate(() => ({ key: currentPlayerKey, dirty: isDirty, item: inventory[1]?.name })))
@@ -149,7 +162,7 @@ test("diagnostic player selection preserves edits until discard is confirmed", a
   expect(await page.evaluate(() => isDirty)).toBe(true);
   await page.locator(".player-row").filter({ hasText: "Diagnose-Spieler" }).click();
   await expect(page.locator("#confirmOverlay")).toBeVisible();
-  await page.locator("#confirmOk").click();
+  await page.locator("#confirmDiscard").click();
   await expect(page.locator("#confirmOverlay")).toBeHidden();
   await expect(page.locator("#inventoryContainer")).toBeHidden();
   expect(await page.evaluate(() => ({ key: currentPlayerKey, dirty: isDirty, items: Object.keys(inventory).length })))
@@ -166,6 +179,7 @@ for (const protectedFields of [true, false]) {
       await expect(page.locator(selector)).toHaveJSProperty("disabled", !protectedFields);
     }
     const request = page.waitForRequest("**/api/player/load");
+    await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
     await page.locator(".player-row").filter({ hasText: "Spieler B" }).click();
     await request;
     await fixture.finishLoad(true);
@@ -200,10 +214,11 @@ for (const success of [true, false]) {
     }
     const before = await page.evaluate(() => JSON.stringify(inventory));
     const request = page.waitForRequest("**/api/player/load");
+    await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
     await page.locator(".player-row").filter({ hasText: "Spieler B" }).click();
     if (!success) {
       await expect(page.locator("#confirmOverlay")).toBeVisible();
-      await page.locator("#confirmOk").click();
+      await page.locator("#confirmDiscard").click();
     }
     await request;
     await expect(page.locator("#loadingOverlay")).toBeVisible();
@@ -257,8 +272,9 @@ test("editing an effect preserves protected durations and unknown effect rows", 
     protected_nbt: { has_inventory_tag: true, has_ender_chest_tag: true, has_active_effects_tag: true, active_effect_entries_opaque: 1 },
   });
   await expect(page).toHaveURL(NORMAL_BASE_URL + "/");
-  await page.locator('.app-section-nav button[data-workflow-view="player"]').click();
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   await page.locator('.tab-btn-dash[data-tab-dash="dashEffects"]').click();
+  await expandAbilities(page);
   const rows = page.locator("#effectsContainer .effect-row");
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0).locator(".eff-duration")).toBeDisabled();
@@ -269,7 +285,7 @@ test("editing an effect preserves protected durations and unknown effect rows", 
     await rows.nth(0).evaluate(element => element.scrollIntoView({ block: "start" }));
     await page.screenshot({ path: process.env.MCBE_QA_EFFECTS_SCREENSHOT, fullPage: false });
   }
-  await page.locator('.app-section-nav button[data-workflow-view="save"]').click();
+  await page.locator('#layoutSaveAction').click();
   await page.locator("#btnSaveWorkflowRun").click();
   await expect.poll(() => savedPayload).toBeTruthy();
   expect(savedPayload.effects.slice(0, 2)).toEqual(effects.slice(0, 2));
@@ -317,7 +333,7 @@ test("unverified stack limits preserve amounts and disable maximum actions", asy
     await page.locator("#detailEditorPanel").screenshot({ path: process.env.MCBE_QA_STACK_SCREENSHOT });
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('#panelToggle [data-panel="right"]').click();
+
   await expect(page.locator("#slotQuickSubtitle")).toBeVisible();
   await page.locator("#slotQuickActions").scrollIntoViewIfNeeded();
   expect(await page.locator("#slotQuickActions").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -567,6 +583,9 @@ test("safe local-to-multiplayer migration is directly accessible and writes afte
   await openAppAndWaitForScan(page);
   await page.locator(".world-card").click();
   await page.locator("#btnLoad").click();
+  await expect(page.locator("#playerManager")).toBeVisible();
+  await expect(page.locator("#inventoryContainer")).toBeHidden();
+  await page.locator('.player-row[data-player-key="local"]').click();
   await expect(page.locator("#inventoryContainer")).toBeVisible();
   if (process.env.MCBE_QA_INVENTORY_SCREENSHOT) {
     const dismissIconHint = page.locator("#btnIconHintDismiss");
@@ -581,15 +600,16 @@ test("safe local-to-multiplayer migration is directly accessible and writes afte
     await page.screenshot({ path: process.env.MCBE_QA_INVENTORY_SCREENSHOT, fullPage: false });
   }
 
-  await page.locator('.app-section-nav button[data-workflow-view="player"]').click();
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
   await page.locator(".player-row").filter({ hasText: "Multiplayer-Spieler" }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-workflow-view", "player");
-  await expect(page.locator("#dashboardPanel")).toBeVisible();
-  await expect(page.locator("#inventoryContainer")).toBeHidden();
+  await expect(page.locator("#inventoryContainer")).toBeVisible();
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
   await page.locator(".player-row").filter({ hasText: "Lokaler Spieler" }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-workflow-view", "player");
+  await expect(page.locator("#inventoryContainer")).toBeVisible();
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   await selectSetting(page, "themeSelect", "light");
   await page.locator('.tab-btn-dash[data-tab-dash="dashEffects"]').click();
+  await expandAbilities(page);
   await expect(page.locator("#abilityMovementLockNote")).toBeVisible();
   await expect(page.locator("#abilityMovementLockNote")).toContainText("Modifikatoren");
   await expect(page.locator("#abMovementSpeed")).toBeDisabled();
@@ -609,6 +629,7 @@ test("safe local-to-multiplayer migration is directly accessible and writes afte
   await expect(page.locator("#abWalkSpeedNote")).toContainText("nur auf das Sichtfeld");
   await expect(page.locator("#abVerticalFlySpeed")).toHaveValue("1");
   await expect(page.locator("#abMayfly, #abInstabuild, #abMaybuild")).toHaveCount(0);
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
   await page.locator('[data-player-tool="playerTransferDialog"]').click();
   await expect(page.locator("#playerTransferDialog")).toBeVisible();
   await expect(page.locator("#stateTransferSourcePlayerSelect")).toHaveValue("local");
@@ -662,8 +683,9 @@ test("safe local-to-multiplayer migration is directly accessible and writes afte
   expect(migrationResultFits).toBe(true);
   await page.locator("#playerTransferDialog [data-close-player-tool]").click();
 
-  await page.locator('.app-section-nav button[data-workflow-view="player"]').click();
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
   await page.locator('.tab-btn-dash[data-tab-dash="dashEffects"]').click();
+  await expandAbilities(page);
   await page.locator("#btnOpenEffectPicker").click();
   await expect(page.locator("#effectPickerDialog")).toBeVisible();
   await page.locator("#effectCatalogSearch").fill("speed");
@@ -696,8 +718,9 @@ test("safe local-to-multiplayer migration is directly accessible and writes afte
   await expect(page.locator("#confirmOverlay")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(page.locator("#effectPickerDialog")).toBeHidden();
-  await expect(page.locator("#selectedWorldSafetyNote")).toBeVisible();
-  const dirtyBadgeTheme = await page.locator("#selectedWorldSafetyNote").evaluate(element => {
+  await expect(page.locator("#layoutSaveStatus")).toBeVisible();
+  await expect(page.locator("#layoutSaveStatus")).toContainText("Änderung");
+  const dirtyBadgeTheme = await page.locator("#layoutSaveStatus").evaluate(element => {
     const style = getComputedStyle(element);
     const backgrounds = [];
     for (let current = element; current; current = current.parentElement) {
@@ -719,7 +742,7 @@ test("safe local-to-multiplayer migration is directly accessible and writes afte
   await expect(page.locator("#abWalkSpeed")).toHaveValue("0.1");
   await expect(page.locator("#abVerticalFlySpeed")).toHaveValue("1");
 
-  await page.locator('.app-section-nav button[data-workflow-view="save"]').click();
+  await page.locator('#layoutSaveAction').click();
   await page.evaluate(() => {
     document.querySelector("#saveWorkflowSummary").innerHTML = window.MCBESaveWorkflowView.workflowSummaryHtml({
       summary: { total: 0, shown: [], hidden: 0 },
@@ -875,4 +898,279 @@ test("scan auth failures are shown explicitly instead of as an empty world list"
   await expect(page.locator(".world-card")).toHaveCount(0);
   expect(await page.locator("#worldScanEmpty").innerText()).not.toContain("Keine Welten automatisch gefunden");
   expect(browserErrors, `unexpected browser errors: ${JSON.stringify(browserErrors)}`).toEqual([]);
+});
+
+async function openEditedPlayerSwitch(page, outcome = { success: true }, { stats = false } = {}) {
+  const fixture = await openPlayerSwitchFixture(page, { stackLimits: { "minecraft:stone": 64 } });
+  const saves = [], loads = [];
+  await page.route("**/api/player/save", route => {
+    saves.push(route.request().postDataJSON());
+    return route.fulfill({ json: { player_revision: "saved-a", backup_file: "test.zip", ...outcome } });
+  });
+  page.on("request", request => {
+    if (request.url().endsWith("/api/player/load")) loads.push(request.postDataJSON().player_key);
+  });
+  if (stats) {
+    await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
+    await page.locator("#statHealth").fill("12");
+  } else {
+    await page.locator('[data-slot="0"]').click();
+    await page.locator("#detailCount").fill("7");
+    await expect(page.locator("#detailCount")).not.toHaveAttribute("aria-invalid", "true");
+    await page.locator("#btnCloseDetail").click();
+  }
+  await page.locator('.layout-context-chip[data-workflow-view="player"]').click();
+  const target = page.locator('.player-row[data-player-key="b"]');
+  await target.click();
+  await expect(page.locator("#confirmHeading")).toContainText("Spieler A");
+  await expect(page.locator("#confirmMessage")).toContainText("Spieler B");
+  return { ...fixture, saves, loads, target };
+}
+
+for (const [width, locale] of [[1440, "de"], [390, "en"]]) {
+  test("save and switch reviews the source before loading the target at " + width + "px", async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.context().addCookies([{ name: "mcbe_locale", value: locale, url: NORMAL_BASE_URL }]);
+    if (width === 1440) await page.addInitScript(() => localStorage.setItem("mcbe-inventory-editor:theme", "light"));
+    const stats = width === 390;
+    const { saves, loads, finishLoad } = await openEditedPlayerSwitch(page, { success: true }, { stats });
+    await expect(page.locator("#confirmCancel")).toBeFocused();
+    await expect(page.locator("#confirmOk")).toHaveText(locale === "de" ? "Speichern und wechseln" : "Save and switch");
+    await expect(page.locator("#confirmDiscard")).toBeInViewport();
+    await captureBrowserEvidence(page, "spielerwechsel-dialog-" + width);
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.locator("#confirmDiscard")).toBeFocused();
+    await page.locator("#confirmDiscard").dispatchEvent("keydown", { key: "Enter", repeat: true });
+    await expect(page.locator("#confirmOverlay")).toBeVisible();
+    await page.keyboard.press("Shift+Tab");
+    await expect(page.locator("#confirmOk")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#saveSwitchTarget")).toContainText("Spieler B");
+    await expect(page.locator("#btnReviewDiscardChanges")).toBeHidden();
+    await expect(page.locator("#btnSaveWorkflowRun")).toHaveAccessibleDescription(/Spieler B/);
+    await expect(page.locator("#saveWorkflowSummary")).toContainText("Spieler A");
+    await expect(page.locator("#btnSaveWorkflowRun")).toBeEnabled();
+    await captureBrowserEvidence(page, "spielerwechsel-pruefung-" + width);
+    expect(loads).toEqual([]);
+    expect(saves).toEqual([]);
+    await page.locator("#btnSaveWorkflowRun").click();
+    await expect.poll(() => loads.length).toBe(1);
+    expect(saves).toHaveLength(1);
+    expect(saves[0].player_key).toBe("a");
+    if (stats) expect(saves[0].stats.health).toBe(12);
+    else expect(saves[0].inventory[0].count).toBe(7);
+    await finishLoad(true);
+    await expect(page.locator("#loadingOverlay")).toBeHidden();
+    await expect(page.locator(".main-inventory-grid")).toBeVisible();
+    expect(await page.evaluate(() => currentPlayerKey)).toBe("b");
+    expect(loads).toEqual(["b"]);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("leaving a switch review forgets the target even on the next save", async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  const { saves, loads, target } = await openEditedPlayerSwitch(page);
+  await page.keyboard.press("Escape");
+  await expect(target).toBeFocused();
+  for (const escape of [true, false]) {
+    await target.click();
+    await page.locator("#confirmOk").click();
+    await expect(page.locator("#btnLeaveReview")).toHaveText("Wechsel abbrechen");
+    if (escape) await page.keyboard.press("Escape");
+    else await page.locator("#btnLeaveReview").click();
+    await expect(target).toBeFocused();
+    await expect(page.locator("#saveSwitchTarget")).toBeHidden();
+    expect(await page.evaluate(() => [currentPlayerKey, isDirty, inventory[0].count])).toEqual(["a", true, 7]);
+    expect(saves).toEqual([]);
+  }
+  await page.locator("#layoutSaveAction").click();
+  await expect(page.locator("#btnReviewDiscardChanges")).toBeVisible();
+  await expect(page.locator("#btnLeaveReview")).toHaveText("Weiter bearbeiten");
+  await expect(page.locator("#btnSaveWorkflowRun")).toHaveAccessibleDescription("");
+  await page.locator("#btnSaveWorkflowRun").click();
+  await expect(page.locator("#saveWorkflowPanel")).toBeHidden();
+  expect(saves).toHaveLength(1);
+  expect(loads).toEqual([]);
+  expect(await page.evaluate(() => [currentPlayerKey, isDirty])).toEqual(["a", false]);
+  expect(errors).toEqual([]);
+});
+
+for (const [reason, outcome] of [
+  ["rejected", { success: false, error: "Synthetischer Speicherfehler" }],
+  ["verification failed", { success: false, write_committed: true, error: "Nachprüfung fehlgeschlagen" }],
+  ["reload required", { success: true, reload_required: true }],
+  ["no changes written", { success: true, no_op: true }],
+]) {
+  test("save and switch stays on the source when " + reason, async ({ page }) => {
+    const { saves, loads } = await openEditedPlayerSwitch(page, outcome);
+    await page.locator("#confirmOk").click();
+    await page.locator("#btnSaveWorkflowRun").click();
+    await expect.poll(() => saves.length).toBe(1);
+    await expect(page.locator("#loadingOverlay")).toBeHidden();
+    const dirty = reason === "rejected";
+    expect(await page.evaluate(() => [currentPlayerKey, isDirty, inventory[0].count])).toEqual(["a", dirty, 7]);
+    if (dirty) await expect(page.locator("#saveSwitchTarget")).toContainText("Spieler B");
+    expect(loads).toEqual([]);
+  });
+}
+
+test("a failed target load after saving keeps the saved source without a second write", async ({ page }) => {
+  const { saves, loads, finishLoad } = await openEditedPlayerSwitch(page);
+  await page.locator("#confirmOk").click();
+  await page.locator("#btnSaveWorkflowRun").click();
+  await expect.poll(() => loads.length).toBe(1);
+  await finishLoad(false);
+  await expect(page.locator("#loadingOverlay")).toBeHidden();
+  await expect(page.locator("#playerManager")).toBeVisible();
+  expect(await page.evaluate(() => [currentPlayerKey, isDirty, inventory[0].count])).toEqual(["a", false, 7]);
+  expect(saves).toHaveLength(1);
+  expect(loads).toEqual(["b"]);
+});
+
+test("player tabs support keyboard navigation and explain unavailable actions", async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openDragFixture(page, {
+    stats: { pos: [0, 64, 0], health: 20, xp_level: 6, xp_progress: 0, food_level: 20, food_saturation: 20, gamemode: 0 },
+    protected_nbt: { has_inventory_tag: true, has_ender_chest_tag: true, dimension_id_missing: true },
+  });
+  await page.locator('button[data-workflow-view="player-edit"]').first().click();
+  const active = page.locator('#sectionEditorConfig [role="tab"][aria-selected="true"]');
+  await expect(active).toHaveAttribute("aria-controls", "dashStats");
+  await expect(page.locator("#statDimensionId")).toBeDisabled();
+  await expect(page.locator("#statPosX")).toBeEnabled();
+  await expect(page.locator("#btnConvertOverworldNether")).toBeHidden();
+  await expect(page.locator("#locationConversionNote")).toContainText("Dimension ist unbekannt");
+  await expect(page.locator("#playerModeLabel")).toHaveText("Überleben");
+  await expect(page.locator("#statGamemode")).toBeHidden();
+  await page.locator(".player-mode summary").press("Enter");
+  await expect(page.locator("#statGamemode")).toContainText("NBT-Wert 0");
+  await page.locator(".player-mode summary").press("Enter");
+  await active.focus();
+  for (const [key, id] of [["ArrowRight", "dashEffects"], ["ArrowRight", "dashPlayerTools"],
+      ["End", "dashAnalysis"], ["ArrowRight", "dashStats"], ["ArrowLeft", "dashAnalysis"], ["Home", "dashStats"]]) {
+    await page.keyboard.press(key);
+    await expect(active).toHaveAttribute("aria-controls", id);
+    await expect(active).toBeFocused();
+    await expect(page.locator("#" + id)).toBeVisible();
+    if (id === "dashPlayerTools") {
+      await expect(page.locator("#playerToolsEmpty")).toBeVisible();
+      await expect(page.locator("#btnComparePlayer, #btnCopyFromPlayer").first()).toBeHidden();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("changing the comparison source clears the old numbers without copying", async ({ page }) => {
+  const players = ["Alex", "Sam <1>", "Sam & Co"].map((label, index) => ({
+    label, player_key: String(index), editable: true, has_inventory_tag: true, has_ender_chest_tag: true,
+  }));
+  await openDragFixture(page, request => ({ player: players[Number(request.player_key)] }), players);
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
+  await page.locator("#dashPlayerToolsTab").click();
+  const source = page.locator("#copySourcePlayerSelect");
+  await expect(source).toHaveValue("1");
+  await page.locator("#btnComparePlayer").click();
+  await expect(page.locator(".player-comparison thead th")).toHaveText(["Vergleich", "Sam <1>", "Alex"]);
+  await source.selectOption("2");
+  await expect(page.locator("#playerToolsPanel")).toBeEmpty();
+  await page.locator("#btnComparePlayer").click();
+  await expect(page.locator(".player-comparison thead th")).toHaveText(["Vergleich", "Sam & Co", "Alex"]);
+  await expect(page.locator("#layoutSaveStatus")).toHaveText("Keine Änderungen");
+});
+
+test("player copy protects pending stats and undo returns to the applied input", async ({ page }) => {
+  const players = ["Alex", "Sam"].map((label, index) => ({
+    label, player_key: String(index), editable: true, has_inventory_tag: true, has_ender_chest_tag: true,
+  }));
+  await openDragFixture(page, request => ({
+    player: players[Number(request.player_key)],
+    stats: { pos: [0, 64, 0], dimension_id: 0, health: 20, xp_level: request.player_key === "1" ? 6 : 17,
+      xp_progress: 0, food_level: 20, food_saturation: 5, gamemode: 0 },
+  }), players);
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
+  const xp = page.locator("#statXpLevel"), tools = page.locator("#dashPlayerToolsTab");
+  for (const [value, button] of [["", "#btnComparePlayer"], ["42", "#btnCopyFromPlayer"]]) {
+    await xp.fill(value);
+    await tools.click();
+    await page.locator(button).click();
+    await expect(xp).toBeVisible();
+    await expect(xp).toHaveValue(value);
+    await expect(page.locator("#confirmOverlay")).toBeHidden();
+    await expect(page.locator("#playerToolsPanel")).toBeEmpty();
+  }
+  await page.locator("#btnApplyStats").click();
+  await tools.click();
+  await page.locator("#copyInventoryArea").uncheck();
+  await page.locator("#copyStatsArea").check();
+  await page.locator("#btnCopyFromPlayer").click();
+  await expect(page.locator("#confirmMessage")).toContainText("XP-Level · 42 → 6");
+  await page.locator("#confirmOk").click();
+  await expect(xp).toHaveValue("6");
+  await page.locator("#btnUndo").click();
+  await expect(xp).toHaveValue("42");
+});
+
+test("player stats report unreadable game mode and XP instead of display defaults", async ({ page }) => {
+  await openDragFixture(page, { protected_nbt: { stat_fields_unreadable: ["gamemode", "xp_level", "xp_progress", "health", "food_level", "food_saturation"] } });
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
+  await expect(page.locator("#playerModeLabel")).toHaveText("Unbekannt");
+  for (const selector of ["#statXpLevel", "#statXpProgress", "#statHealth", "#statFoodLevel", "#statFoodSaturation"]) {
+    await expect(page.locator(selector)).toHaveValue("");
+    await expect(page.locator(selector)).toHaveAttribute("placeholder", "Unbekannt");
+  }
+  await page.locator("#statXpLevel").fill("12");
+  await page.locator("#btnApplyStats").click();
+  await expect(page.locator("#statXpLevel")).toHaveValue("12");
+  await page.locator("#btnUndo").click();
+  await expect(page.locator("#statXpLevel")).toHaveValue("");
+  await page.locator("#statFoodSaturation").fill("3");
+  await page.locator("#statFoodSaturation").fill("");
+  await page.locator("#statXpLevel").fill("0");
+  await page.locator("#statFoodLevel").fill("20");
+  await page.locator("#statHealth").fill("20");
+  await page.locator("#statXpProgress").fill("0");
+  await page.locator("#btnApplyStats").click();
+  expect(await page.evaluate(() => getSaveAppController().buildChangedStatsPayload())).toEqual({
+    health: 20, food_level: 20, xp_level: 0, xp_progress: 0,
+  });
+  await page.locator("#btnUndo").click();
+  await expect(page.locator("#statXpProgress")).toHaveValue("");
+  expect(await page.evaluate(() => getSaveAppController().buildChangedStatsPayload())).toEqual({});
+  await page.locator("#btnRedo").click();
+  await expect(page.locator("#statXpProgress")).toHaveValue("0");
+});
+
+test("player save review distinguishes a manual position edit from a dimension switch", async ({ page }) => {
+  await openDragFixture(page, { protected_nbt: { dimension_id_missing: true } });
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
+  await expect(page.locator("#statDimensionId")).toBeDisabled();
+  await page.locator("#statPosX").fill("28");
+  await page.locator("#btnApplyStats").click();
+  await page.locator("#layoutSaveAction").click();
+  await expect(page.locator("#saveDecisionLog")).toContainText("Nur die Position wird geschrieben.");
+  await expect(page.locator("#saveDecisionLog")).not.toContainText("Dimension und Position werden gemeinsam geschrieben.");
+  expect(await page.evaluate(() => getSaveAppController().buildChangedStatsPayload())).toEqual({ pos: [28, 64, 0] });
+});
+
+test("player messages close when focus leaves and Escape restores the toggle", async ({ page }) => {
+  await openDragFixture(page);
+  await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
+  const button = page.locator("#statusStackButton"), panel = page.locator("#statusStackPanel");
+  for (const [width, height] of [[1440, 900], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await button.press("Enter");
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(button).toBeFocused();
+    await expect(panel).toBeHidden();
+    await button.press("Enter");
+    await expect(panel).toBeVisible();
+    await page.locator("#dashStatsTab").focus();
+    await expect(panel).toBeHidden();
+    await expect(page.locator("#dashStatsTab")).toBeFocused();
+  }
 });

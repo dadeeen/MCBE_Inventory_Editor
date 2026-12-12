@@ -120,7 +120,10 @@
             bar.classList?.toggle("is-empty", !hasSelection);
         }
         if (kicker) kicker.textContent = model.kicker || t(hasSelection ? "Ausgewählt" : "Welt auswählen");
-        if (name) name.textContent = model.name || (hasSelection ? "" : t("Keine Welt ausgewählt"));
+        if (name) {
+            name.textContent = model.name || (hasSelection ? "" : t("Keine Welt ausgewählt"));
+            name.title = hasSelection ? name.textContent : "";
+        }
         if (path) {
             path.textContent = model.pathText || (hasSelection ? "" : t("Wähle unten eine Welt aus, um sie zu laden."));
             path.title = model.pathTitle || "";

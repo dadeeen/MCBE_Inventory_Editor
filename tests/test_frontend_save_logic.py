@@ -232,3 +232,46 @@ def test_save_validation_allows_only_unchanged_original_values_outside_catalog_l
             """
         )
     )
+
+
+def test_save_review_identifies_changed_values_and_preserves_opaque_data() -> None:
+    run_node(r"""
+        const assert = require("node:assert/strict");
+        const fs = require("fs");
+        const vm = require("vm");
+        const context = { window: {} };
+        for (const file of ["state_snapshot", "save_logic", "save_workflow_view"]) {
+            vm.runInNewContext(fs.readFileSync(`static/${file}.js`, "utf8"), context);
+        }
+        const before = {
+            inv: {}, ec: {}, stats: { xp_level: 17, xp_progress: 0.05, pos: [0, 65, 1], health: 20 },
+            effects: [{ id: 2, amplifier: 0, duration: 600 }, { opaque: true, payload: "opaque_value" }],
+            abilities: { fly_speed: 0.05 },
+        };
+        const after = structuredClone(before);
+        after.stats.xp_level = 42;
+        after.stats.xp_progress = 0;
+        after.stats.pos[0] = 123;
+        after.effects[0].duration = 1200;
+        after.abilities.fly_speed = 0.25;
+        const logic = context.window.MCBESaveLogic.createSaveLogic({
+            getCleanSnapshot: () => before, takeSnapshot: () => after,
+            sectionChanged: context.window.MCBEStateSnapshot.sectionChanged,
+        });
+        const summary = logic.buildChangeSummary();
+        assert.equal(summary.total, 5);
+        assert.equal(logic.buildChangeSummary({ limit: 0 }).hidden, 5);
+        const html = context.window.MCBESaveWorkflowView.workflowSummaryHtml({
+            summary, worldLabel: "Welt <A>", playerLabel: "<Alex>",
+        });
+        for (const text of ["XP-Level: 17 → 42", "5 % → 0 %", "0 / 65 / 1 → 123 / 65 / 1", "30 s", "60 s",
+                "Fluggeschwindigkeit: 0.05 → 0.25"]) {
+            assert.ok(summary.shown.some(row => row.label.includes(text)), text);
+        }
+        for (const text of ["5 Änderungen", "Vorher", "Nachher", "&lt;Alex&gt;", "Welt &lt;A&gt;", "30 s", "60 s"]) {
+            assert.ok(html.includes(text), text);
+        }
+        assert.match(html, /<th scope="row">XP-Level<\/th>\s*<td>17<\/td>\s*<td>42<\/td>/);
+        assert.doesNotMatch(html, /opaque_value|Lebenspunkte|Bereiche|Schreibbereiche|<Alex>|<A>/);
+        assert.equal(logic.buildChangeSummary({includeSections: false}).total, 0);
+    """)

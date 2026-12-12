@@ -4,7 +4,6 @@
     const t = window.t || ((text, params) => String(text).replace(/\{(\w+)\}/g, (m, k) => (params && k in params ? String(params[k]) : m)));
 
     const TODO_IDS = ["item_db", "icons"];
-    const DISMISSED_KEY = "first_run_setup_dismissed";
 
     function createFirstRunSetupController({
         elements = {},
@@ -18,8 +17,6 @@
         refreshItemDbStatus = async () => {},
         refreshIconSources = async () => {},
         canWriteAppState = () => true,
-        loadWorkspace = () => ({}),
-        saveWorkspace = () => {},
         readOnlyMessage = "",
     } = {}) {
         const { overlay = null, closeButton = null, rows = {}, banner = null, bannerDetail = null, bannerButton = null } = elements;
@@ -29,11 +26,6 @@
         const statusErrors = {};
         const results = {};
         let returnFocus = null;
-
-        const TODO_LABELS = {
-            item_db: () => t("Item-Datenbank"),
-            icons: () => t("Item-Icons"),
-        };
 
         function todoState(id) {
             const pending = id === "item_db" ? isItemDbPending() : isIconsPending();
@@ -49,10 +41,6 @@
             const state = todoState(id);
             if (state === "unknown" && id === "item_db") return Boolean(results.item_db?.update_committed || getItemDbFeedback()?.reloadWarning);
             return state === "pending";
-        }
-
-        function isDismissed() {
-            return Boolean(loadWorkspace()?.[DISMISSED_KEY]);
         }
 
         function recordUpdateResult(id, result) {
@@ -148,18 +136,19 @@
 
         function renderBanner() {
             if (!banner) return;
-            // The banner is the way back after "Später": it appears only once the
-            // overlay has been dismissed, so the two never compete for attention.
+            // Optional downloads never interrupt world selection.
             const open = TODO_IDS.filter(needsSetup);
-            const show = open.length > 0 && isDismissed() && !isOpen();
+            const show = open.length > 0 && !isOpen();
             banner.style.display = show ? "" : "none";
             banner.classList.toggle("includes-icon-setup", show && open.includes("icons"));
             if (show && bannerDetail) {
-                bannerDetail.textContent = [
-                    t("Offen: {items}.", { items: open.map(id => TODO_LABELS[id]()).join(", ") }),
-                    open.includes("item_db") ? t("Prüfe die Item-Daten auf Aktualität.") : "",
-                    open.includes("icons") ? getIconsPendingHint() || t("Die Slots zeigen Ersatzsymbole, bis Icons eingerichtet sind.") : "",
-                ].filter(Boolean).join(" ");
+                const items = open.includes("item_db");
+                const icons = open.includes("icons");
+                const hint = icons ? getIconsPendingHint() : "";
+                const summary = items && icons
+                    ? t("Du kannst die Item-Datenbank prüfen und Item-Icons laden.")
+                    : items ? t("Du kannst die Item-Datenbank auf Aktualität prüfen.") : t("Du kannst Item-Icons laden.");
+                bannerDetail.textContent = [summary, hint || (icons ? t("Ohne Icons siehst du Ersatzsymbole.") : "")].filter(Boolean).join(" ");
             }
         }
 
@@ -187,9 +176,6 @@
         function close() {
             const wasOpen = isOpen();
             if (overlay) overlay.style.display = "none";
-            // Remember the choice even when both todos are done: reopening an
-            // overlay that has nothing left to do would only be noise.
-            saveWorkspace({ [DISMISSED_KEY]: true });
             render();
             if (wasOpen) {
                 returnFocus?.focus?.();
@@ -199,15 +185,6 @@
 
         function isOpen() {
             return Boolean(overlay && overlay.style.display !== "none");
-        }
-
-        function maybeOpenOnStart() {
-            if (isDismissed() || !TODO_IDS.some(needsSetup)) {
-                render();
-                return false;
-            }
-            open();
-            return true;
         }
 
         async function runTodo(id) {
@@ -293,7 +270,7 @@
             actions[nextIndex].focus?.();
         });
 
-        return { close, isOpen, maybeOpenOnStart, onItemDbApply, open, render, runTodo };
+        return { close, isOpen, onItemDbApply, open, render, runTodo };
     }
 
     function collectFirstRunSetupElements(doc = document) {

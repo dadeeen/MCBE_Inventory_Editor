@@ -159,13 +159,13 @@ def _level_dat_status(world_path: str | os.PathLike) -> dict[str, Any]:
     status["kind"] = "level.dat"
     if not status["exists"]:
         status["severity"] = "warning"
-        status["message"] = "level.dat wurde nicht gefunden. Spieler-Inventare können trotzdem lesbar sein, aber die Weltstruktur wirkt unvollständig."
+        status["message"] = t("level.dat wurde nicht gefunden. Spieler-Inventare können trotzdem lesbar sein, aber die Weltstruktur wirkt unvollständig.")
     elif not status["readable"]:
         status["severity"] = "error"
-        status["message"] = "level.dat existiert, ist aber nicht lesbar."
+        status["message"] = t("level.dat existiert, ist aber nicht lesbar.")
     else:
         status["severity"] = "ok"
-        status["message"] = "level.dat ist vorhanden und lesbar."
+        status["message"] = t("level.dat ist vorhanden und lesbar.")
     return status
 
 
@@ -173,13 +173,13 @@ def _world_pack_status(world_path: str | os.PathLike) -> list[dict[str, Any]]:
     root = Path(world_path)
     result = []
     for name, label in (
-        ("world_resource_packs.json", "Welt-Resource-Packs"),
-        ("world_behavior_packs.json", "Welt-Behavior-Packs"),
+        ("world_resource_packs.json", t("Welt-Resource-Packs")),
+        ("world_behavior_packs.json", t("Welt-Behavior-Packs")),
     ):
         status = _file_status(root / name)
         status["label"] = label
         status["severity"] = "ok" if status["exists"] and status["readable"] else "info"
-        status["message"] = f"{label} vorhanden." if status["exists"] else f"Keine {label} referenziert."
+        status["message"] = t("{label} vorhanden.", label=label) if status["exists"] else t("Keine {label} referenziert.", label=label)
         result.append(status)
     return result
 
@@ -201,31 +201,31 @@ def analyze_world_structure(world_path: str | os.PathLike) -> dict[str, Any]:
     root_status = _file_status(root)
     root_check = {**root_status, "kind": "world-root"}
     if not root_status["exists"]:
-        root_check.update(severity="error", message="Weltordner existiert nicht.")
+        root_check.update(severity="error", message=t("Weltordner existiert nicht."))
         errors.append(root_check["message"])
     elif not root.is_dir():
-        root_check.update(severity="error", message="Pfad ist kein Ordner.")
+        root_check.update(severity="error", message=t("Pfad ist kein Ordner."))
         errors.append(root_check["message"])
     elif not root_status["readable"]:
-        root_check.update(severity="error", message="Weltordner ist nicht lesbar.")
+        root_check.update(severity="error", message=t("Weltordner ist nicht lesbar."))
         errors.append(root_check["message"])
     else:
-        root_check.update(severity="ok", message="Weltordner ist vorhanden und lesbar.")
+        root_check.update(severity="ok", message=t("Weltordner ist vorhanden und lesbar."))
     checks.append(root_check)
 
     db_status = _file_status(root / "db")
     db_check = {**db_status, "kind": "leveldb"}
     if not db_status["exists"]:
-        db_check.update(severity="error", message="LevelDB-Ordner db/ fehlt. Das ist wahrscheinlich kein direkter Weltordner.")
+        db_check.update(severity="error", message=t("LevelDB-Ordner db/ fehlt. Das ist wahrscheinlich kein direkter Weltordner."))
         errors.append(db_check["message"])
     elif not (root / "db").is_dir():
-        db_check.update(severity="error", message="db existiert, ist aber kein Ordner.")
+        db_check.update(severity="error", message=t("db existiert, ist aber kein Ordner."))
         errors.append(db_check["message"])
     elif not db_status["readable"]:
-        db_check.update(severity="error", message="LevelDB-Ordner db/ ist nicht lesbar.")
+        db_check.update(severity="error", message=t("LevelDB-Ordner db/ ist nicht lesbar."))
         errors.append(db_check["message"])
     else:
-        db_check.update(severity="ok", message="LevelDB-Ordner db/ ist vorhanden und lesbar.")
+        db_check.update(severity="ok", message=t("LevelDB-Ordner db/ ist vorhanden und lesbar."))
     checks.append(db_check)
 
     level_dat_check = _level_dat_status(root)
@@ -242,7 +242,7 @@ def analyze_world_structure(world_path: str | os.PathLike) -> dict[str, Any]:
             if child.name not in KNOWN_WORLD_FILES:
                 unknown_top_level_files.append(child.name)
     if unknown_top_level_files:
-        notes.append("Zusätzliche Weltdateien/-ordner vorhanden; sie werden nicht verändert.")
+        notes.append(t("Zusätzliche Weltdateien und Ordner bleiben unverändert."))
 
     status = "ok"
     if errors:

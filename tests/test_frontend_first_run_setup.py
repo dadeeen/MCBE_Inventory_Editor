@@ -103,7 +103,7 @@ def test_setup_distinguishes_fallback_success_partial_commit_and_source_failure(
                         status = {update_quality: mode === "fallback" ? fallback : partial};
                     },
                 });
-                controller.maybeOpenOnStart();
+                controller.open();
                 await controller.runTodo("item_db");
                 const row = elements.rows.item_db;
                 assert.equal(refreshes, mode === "failure" ? 0 : 1);
@@ -140,50 +140,39 @@ def test_setup_distinguishes_fallback_success_partial_commit_and_source_failure(
     )
 
 
-def test_frontend_first_run_setup_opens_only_while_a_todo_is_open_and_undismissed() -> None:
+def test_frontend_first_run_setup_offers_pending_tasks_without_opening_a_dialog() -> None:
     _run_node(
         textwrap.dedent(
             r"""
-            function controllerFor({ itemDbPending, iconsPending, dismissed }) {
+            function controllerFor({ itemDbPending, iconsPending }) {
                 const elements = buildElements();
                 const controller = view.createFirstRunSetupController({
                     elements,
                     isItemDbPending: () => itemDbPending,
                     isIconsPending: () => iconsPending,
-                    loadWorkspace: () => ({ first_run_setup_dismissed: dismissed }),
                 });
                 return { controller, elements };
             }
 
-            // Fresh install: something to do and never dismissed -> overlay opens.
-            let c = controllerFor({ itemDbPending: true, iconsPending: true, dismissed: false });
-            assert.strictEqual(c.controller.maybeOpenOnStart(), true);
+            // Fresh installs show optional tasks without interrupting the world picker.
+            let c = controllerFor({ itemDbPending: true, iconsPending: true });
+            c.controller.render();
+            assert.strictEqual(c.elements.overlay.style.display, "none");
+            assert.strictEqual(c.elements.banner.style.display, "");
+            c.elements.bannerButton.fire("click");
             assert.strictEqual(c.elements.overlay.style.display, "flex");
             assert.strictEqual(c.elements.banner.style.display, "none", "Banner und Overlay duerfen nie gleichzeitig erscheinen");
 
-            // A stale browser marker from an older /data volume is not authoritative.
-            {
-                const elements = buildElements();
-                const controller = view.createFirstRunSetupController({
-                    elements,
-                    isItemDbPending: () => true,
-                    isIconsPending: () => false,
-                    loadWorkspace: () => ({ first_run_item_db_verified: true }),
-                });
-                assert.strictEqual(controller.maybeOpenOnStart(), true);
-                assert.strictEqual(elements.rows.item_db.mark.textContent, "○");
-            }
-
             // Everything already set up -> no overlay, no banner.
-            c = controllerFor({ itemDbPending: false, iconsPending: false, dismissed: false });
-            assert.strictEqual(c.controller.maybeOpenOnStart(), false);
+            c = controllerFor({ itemDbPending: false, iconsPending: false });
+            c.controller.render();
             assert.strictEqual(c.elements.overlay.style.display, "none");
             assert.strictEqual(c.elements.banner.style.display, "none");
 
             // A failed status request is unknown, not proof that an update is
             // needed. Fresh browser storage must therefore stay quiet.
-            c = controllerFor({ itemDbPending: null, iconsPending: null, dismissed: false });
-            assert.strictEqual(c.controller.maybeOpenOnStart(), false);
+            c = controllerFor({ itemDbPending: null, iconsPending: null });
+            c.controller.render();
             assert.strictEqual(c.elements.overlay.style.display, "none");
             assert.strictEqual(c.elements.banner.style.display, "none");
             assert.strictEqual(c.elements.rows.item_db.mark.textContent, "–");
@@ -194,15 +183,18 @@ def test_frontend_first_run_setup_opens_only_while_a_todo_is_open_and_undismisse
 
             // If another task is genuinely pending, an unknown row is shown as
             // unavailable, with a status-only retry instead of a download.
-            c = controllerFor({ itemDbPending: null, iconsPending: true, dismissed: false });
-            assert.strictEqual(c.controller.maybeOpenOnStart(), true);
+            c = controllerFor({ itemDbPending: null, iconsPending: true });
+            c.controller.render();
+            assert.strictEqual(c.elements.overlay.style.display, "none");
+            assert.strictEqual(c.elements.banner.style.display, "");
+            c.elements.bannerButton.fire("click");
             assert.strictEqual(c.elements.rows.item_db.mark.textContent, "–");
             assert.ok(c.elements.rows.item_db.state.textContent.includes("Status nicht verfügbar"));
             assert.strictEqual(c.elements.closeButton.textContent, "Später");
 
-            // Dismissed but still open todos -> banner takes over as the way back.
-            c = controllerFor({ itemDbPending: false, iconsPending: true, dismissed: true });
-            assert.strictEqual(c.controller.maybeOpenOnStart(), false);
+            // Only pending tasks appear in the banner.
+            c = controllerFor({ itemDbPending: false, iconsPending: true });
+            c.controller.render();
             assert.strictEqual(c.elements.overlay.style.display, "none");
             assert.strictEqual(c.elements.banner.style.display, "");
             assert.ok(c.elements.bannerDetail.textContent.includes("Item-Icons"));
@@ -216,8 +208,8 @@ def test_frontend_first_run_setup_opens_only_while_a_todo_is_open_and_undismisse
 
             // Completed icon setup must not retain the fallback warning while
             // only item-data verification is still pending.
-            c = controllerFor({ itemDbPending: true, iconsPending: false, dismissed: true });
-            c.controller.maybeOpenOnStart();
+            c = controllerFor({ itemDbPending: true, iconsPending: false });
+            c.controller.render();
             assert.ok(c.elements.bannerDetail.textContent.includes("Item-Datenbank"));
             assert.ok(!c.elements.bannerDetail.textContent.includes("Ersatzsymbole"));
             """
@@ -331,7 +323,6 @@ def test_frontend_first_run_setup_accepts_a_successful_no_op_as_verified() -> No
             let itemDbPending = true;
             let ran = 0;
             let refreshed = 0;
-            let workspace = {};
 
             const controller = view.createFirstRunSetupController({
                 elements,
@@ -339,14 +330,12 @@ def test_frontend_first_run_setup_accepts_a_successful_no_op_as_verified() -> No
                 isIconsPending: () => false,
                 runItemDbUpdate: async () => { ran += 1; return { success: true }; },
                 refreshItemDbStatus: async () => { refreshed += 1; itemDbPending = false; },
-                loadWorkspace: () => workspace,
-                saveWorkspace: patch => { workspace = { ...workspace, ...patch }; },
             });
 
             const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
             (async () => {
-                controller.maybeOpenOnStart();
+                controller.open();
                 assert.strictEqual(elements.rows.item_db.mark.textContent, "○");
 
                 // A successful no-op becomes done only after the refreshed
@@ -355,7 +344,6 @@ def test_frontend_first_run_setup_accepts_a_successful_no_op_as_verified() -> No
                 await flush();
                 assert.strictEqual(ran, 1);
                 assert.strictEqual(refreshed, 1);
-                assert.strictEqual(workspace.first_run_item_db_verified, undefined);
                 assert.strictEqual(elements.rows.item_db.mark.textContent, "✓");
                 assert.strictEqual(elements.rows.item_db.item.classList.flags["is-done"], true);
                 assert.strictEqual(elements.closeButton.textContent, "Fertig");
@@ -382,10 +370,9 @@ def test_frontend_first_run_setup_reports_a_failed_update_without_ticking_it() -
                 // This matches the productive controller contract: failures are
                 // returned after their toast/log handling, not thrown.
                 runIconsUpdate: async () => ({ success: false, error: "Netzwerk weg" }),
-                loadWorkspace: () => ({}),
             });
 
-            controller.maybeOpenOnStart();
+            controller.open();
             elements.rows.icons.button.fire("click");
             setTimeout(() => {
                 assert.strictEqual(elements.rows.icons.mark.textContent, "○");
@@ -411,10 +398,9 @@ def test_frontend_first_run_setup_requires_a_confirmed_status_after_update() -> 
                 isIconsPending: () => false,
                 runItemDbUpdate: async () => ({ success: true }),
                 refreshItemDbStatus: async () => { itemDbPending = null; },
-                loadWorkspace: () => ({}),
             });
 
-            controller.maybeOpenOnStart();
+            controller.open();
             elements.rows.item_db.button.fire("click");
             setTimeout(() => {
                 assert.strictEqual(elements.rows.item_db.mark.textContent, "–");
@@ -440,11 +426,10 @@ def test_frontend_first_run_setup_blocks_updates_in_read_only_mode() -> None:
                 isIconsPending: () => true,
                 runItemDbUpdate: async () => { ran += 1; },
                 canWriteAppState: () => false,
-                loadWorkspace: () => ({}),
                 readOnlyMessage: "Nur ansehen",
             });
 
-            controller.maybeOpenOnStart();
+            controller.open();
             assert.strictEqual(elements.rows.item_db.button.disabled, true);
             assert.strictEqual(elements.rows.item_db.state.textContent, "Nur ansehen");
             elements.rows.item_db.button.fire("click");
@@ -481,29 +466,26 @@ def test_frontend_first_run_setup_serializes_downloads_and_unlocks_after_failure
     """)
 
 
-def test_frontend_first_run_setup_remembers_dismissal() -> None:
+def test_frontend_first_run_setup_returns_to_banner_on_close() -> None:
     _run_node(
         textwrap.dedent(
             r"""
             const elements = buildElements();
-            let stored = {};
             const controller = view.createFirstRunSetupController({
                 elements,
                 isItemDbPending: () => true,
                 isIconsPending: () => false,
-                loadWorkspace: () => stored,
-                saveWorkspace: patch => { stored = { ...stored, ...patch }; },
             });
 
-            controller.maybeOpenOnStart();
+            controller.open();
             assert.strictEqual(elements.overlay.style.display, "flex");
 
             elements.closeButton.fire("click");
-            assert.strictEqual(stored.first_run_setup_dismissed, true);
             assert.strictEqual(elements.overlay.style.display, "none");
             // Closing hands over to the banner in the same tick.
             assert.strictEqual(elements.banner.style.display, "");
-            assert.strictEqual(controller.maybeOpenOnStart(), false);
+            controller.render();
+            assert.strictEqual(controller.isOpen(), false);
 
             // Reopening hides the banner, focuses the first pending action and
             // Escape returns to the non-modal state.

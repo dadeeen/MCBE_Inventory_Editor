@@ -624,7 +624,7 @@
             return inventoryRenderer.slotMatchesGridFilter(item, filterLower);
         }
 
-        function renderContainerSearch(matches, incomplete, filterLower) {
+        function renderSearchResults(direct, matches, incomplete, filterLower) {
             if (!gridSearchResults) return;
             const status = gridSearchResults.querySelector('[role="status"]');
             const list = gridSearchResults.querySelector(".inventory-search-matches");
@@ -632,10 +632,46 @@
             gridSearchResults.hidden = !filterLower;
             if (!filterLower) { status.textContent = ""; return; }
             const limit = 100;
-            const notes = [t("Treffer in Behältern: {count}", { count: matches.length })];
+            const total = direct.length + matches.length;
+            const notes = [!total ? t("Nichts gefunden") : total === 1 ? t("1 Treffer") : t("{count} Treffer", { count: total })];
+            if (matches.length) notes.push(t("Treffer in Behältern: {count}", { count: matches.length }));
+            if (direct.length) {
+                const jump = doc.createElement("button");
+                jump.type = "button";
+                jump.className = "btn-text search-jump";
+                let index = 0;
+                const label = () => {
+                    const { slot, container } = direct[index];
+                    const location = slotDisplayName(slot, container);
+                    jump.textContent = direct.length === 1 ? location : t("Zum Treffer {number} · {location}", { number: index + 1, location });
+                };
+                label();
+                jump.addEventListener("click", () => {
+                    const { slot, container } = direct[index];
+                    if (container === "ender_chest") getInventoryViewPreferences()?.setEnderChestCollapsed?.(false);
+                    focusSlotElement(container, slot);
+                    doc.activeElement?.scrollIntoView?.({ block: "center", behavior: "instant" });
+                    index = (index + 1) % direct.length;
+                    label();
+                });
+                list.append(jump);
+            }
+            if (!total) {
+                const clear = doc.createElement("button");
+                clear.type = "button";
+                clear.className = "btn-text search-jump";
+                clear.textContent = t("Suche löschen");
+                clear.addEventListener("click", () => {
+                    gridSearch.value = "";
+                    setGridFilter("");
+                    updateGridVisuals();
+                    gridSearch.focus();
+                });
+                list.append(clear);
+            }
             if (matches.length > limit) notes.push(t("Die ersten {count} Treffer werden angezeigt. Grenze die Suche ein.", { count: limit }));
             if (incomplete) notes.push(t("Geschützte oder zu umfangreiche Behälter wurden nicht vollständig durchsucht."));
-            status.textContent = notes.join(" ");
+            status.textContent = notes.join(" · ");
             matches.slice(0, limit).forEach(({ root, slot, container, item, path }) => {
                 const entry = doc.createElement("button");
                 entry.type = "button";
@@ -675,6 +711,7 @@
             getInventoryViewPreferences()?.applyEnderChestVisibility?.();
             const filterLower = String(getGridFilter() || "").toLowerCase();
             const model = getSpecialItemModel();
+            const direct = [];
             const matches = [];
             let incomplete = false;
             function matchesFilter(item, slot, container) {
@@ -682,7 +719,9 @@
                 const found = model?.searchContents(item, child => slotMatchesGridFilter(child, filterLower));
                 found?.hits.forEach(hit => matches.push({ ...hit, root: item, slot, container }));
                 incomplete ||= found?.incomplete || false;
-                return slotMatchesGridFilter(item, filterLower) || Boolean(found?.hits.length);
+                const hit = slotMatchesGridFilter(item, filterLower);
+                if (hit) direct.push({ slot, container });
+                return hit || Boolean(found?.hits.length);
             }
             doc.querySelectorAll("[data-slot]").forEach(slotEl => {
                 const slotId = parseInt(slotEl.getAttribute("data-slot"), 10);
@@ -696,7 +735,7 @@
                 slotEl.style.opacity = matchesFilter(item, slotId, "ender_chest") ? "1" : "0.2";
                 renderSlots(slotEl, slotId, item);
             });
-            renderContainerSearch(matches, incomplete, filterLower);
+            renderSearchResults(direct, matches, incomplete, filterLower);
             renderPlayerInventorySummary();
             reconcileSlotEditor();
         }
@@ -719,13 +758,30 @@
 
         async function requestSelection(selection) {
             if (!await confirmSlotSelection()) return false;
+            const wasOpen = detailEditorPanel?.style.display === "flex";
             applySelectionState(selection);
             updateSelectionUI();
+            // The open observer handles the first selection. A second explicit
+            // selection reuses that panel without going through a closed state.
+            if (wasOpen && detailEditorPanel.style.display === "flex") {
+                detailEditorPanel.dispatchEvent?.(new Event("slotselected"));
+            }
             return true;
         }
 
-        function requestClearSelection() {
-            return requestSelection(window.MCBESelectionState.clearSelection());
+        async function requestClearSelection() {
+            const origin = doc.querySelector?.(".inventory-slot.selected");
+            if (!await requestSelection(window.MCBESelectionState.clearSelection())) return false;
+            // Only replace focus lost with the inspector. A nested dialog may
+            // already have returned it to the search field or another control.
+            const active = doc.activeElement;
+            const returnToSlot = active === doc.body || active === origin ||
+                active?.closest?.("#detailEditorPanel, #multiSelectPanel");
+            if (returnToSlot && origin?.isConnected && doc.body?.dataset.workflowView === "inventory") {
+                origin.focus({ preventScroll: true });
+                origin.scrollIntoView({ block: "nearest", behavior: "instant" });
+            }
+            return true;
         }
 
         function clearSelection() {

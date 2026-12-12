@@ -39,6 +39,8 @@
     }
 
     function valuesEqualForSave(a, b) {
+        // Number(null) is 0, but entering zero can create a previously absent stat.
+        if (a == null || b == null) return a === b;
         if (Array.isArray(a) || Array.isArray(b)) {
             if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
             return a.every((value, idx) => Number(value) === Number(b[idx]));
@@ -144,7 +146,7 @@
                     if (dimensionChanged) statsPayload.dimension_id = currentDimensionId;
                     return;
                 }
-                if (Object.prototype.hasOwnProperty.call(current, key) && !valuesEqualForSave(current[key], before[key])) {
+                if (current[key] != null && Object.hasOwn(current, key) && !valuesEqualForSave(current[key], before[key])) {
                     statsPayload[key] = cloneJson(current[key]);
                 }
             });
@@ -160,7 +162,13 @@
                     statsPayload.dimension_id = currentDimensionId;
                 }
             }
-            return removeProtectedStatsFromPayload(statsPayload);
+            const result = removeProtectedStatsFromPayload(statsPayload);
+            // Never degrade a dimension switch to coordinates in the old dimension.
+            if (dimensionChanged && (result.dimension_id == null || !result.pos)) {
+                delete result.pos;
+                delete result.dimension_id;
+            }
+            return result;
         }
 
         function cleanSnapshotMapForContainer(containerName) {

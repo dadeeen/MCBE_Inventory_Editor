@@ -5,10 +5,6 @@ import path from "node:path";
 test.use({ locale: "de-DE" });
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("mcbe-inventory-editor:storageSchema", "v3-dark-session-history");
-    localStorage.setItem("mcbe-inventory-editor:workspace", JSON.stringify({ first_run_setup_dismissed: true }));
-  });
 });
 
 async function missingInspectorMarkup(page) {

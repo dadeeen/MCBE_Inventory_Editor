@@ -134,7 +134,7 @@
         function playerLoadStatusMessage() {
             const summary = compatibilitySummaryText();
             if (!summary) return t("{player} geladen", { player: currentPlayerLabel() });
-            return t("{player} geladen. {summary}. Details unter Spieler > Diagnose.", { player: currentPlayerLabel(), summary });
+            return t("{player} geladen. {summary}. Details unter Spielerdaten → Diagnose.", { player: currentPlayerLabel(), summary });
         }
 
         function buildInventorySummary() {
@@ -145,8 +145,9 @@
             const inventoryItems = inventoryRange.map(slot => inventory[slot]).filter(itemIsVisiblePresent);
             const enderItems = enderRange.map(slot => enderChestInventory[slot]).filter(itemIsVisiblePresent);
             const equipmentSlots = [103, 102, 101, 100, -106];
-            const equipmentUsed = equipmentSlots.map(slot => inventory[slot]).filter(itemIsVisiblePresent).length;
             const protectedKnownSlots = getProtectedKnownSlots();
+            const unreadableGear = equipmentSlots.some(slot => protectedKnownSlots?.inventory?.includes(slot) && !inventory[slot]);
+            const equipmentUsed = unreadableGear ? null : equipmentSlots.map(slot => inventory[slot]).filter(itemIsVisiblePresent).length;
             const hiddenUnknownSlots = getHiddenUnknownSlots();
             const protectedInventory = Array.isArray(protectedKnownSlots?.inventory) ? protectedKnownSlots.inventory.length : 0;
             const protectedEnder = Array.isArray(protectedKnownSlots?.ender_chest) ? protectedKnownSlots.ender_chest.length : 0;
@@ -174,6 +175,7 @@
             const editablePlayers = players.filter(p => p.editable).length;
             const exportOnlyPlayers = players.filter(p => p.exportable && !p.editable).length;
             const compatWarnings = (currentCompatibility?.player?.warnings || []).concat(currentCompatibility?.world?.warnings || []);
+            const summary = buildInventorySummary();
             const compatErrors = (currentCompatibility?.player?.errors || []).concat(currentCompatibility?.world?.errors || []);
             return {
                 world: getWorldName() || getSelectedWorld()?.name || getWorldPath() || t("Keine Welt geladen"),
@@ -181,8 +183,8 @@
                 players_total: players.length,
                 players_editable: editablePlayers,
                 players_export_only: exportOnlyPlayers,
-                inventory: getInventoryStatsForMap(getInventory()),
-                ender: getInventoryStatsForMap(getEnderChestInventory()),
+                inventory: { ...getInventoryStatsForMap(getInventory()), used: summary.inventoryUsed, equipment: summary.equipmentUsed },
+                ender: { ...getInventoryStatsForMap(getEnderChestInventory()), used: summary.enderUsed },
                 hidden: getHiddenUnknownSlots() || {},
                 restrictions: [...new Set(currentLoadProtectionMessages().filter(message => !compatWarnings.includes(message) && !compatErrors.includes(message)))],
                 compat_warnings: compatWarnings,
@@ -202,9 +204,10 @@
                 t("Spieler: {total} gesamt, {editable} editierbar, {exportOnly} nur Export", { total: a.players_total, editable: a.players_editable, exportOnly: a.players_export_only }),
                 t("Aktueller Spieler: {player}", { player: a.player }),
                 t("Inventar: {used}/{total} belegt, {damaged} beschädigt, {unknown} unbekannt", { used: a.inventory.used, total: inventorySlotCount, damaged: a.inventory.damaged, unknown: a.inventory.unknown }),
+                a.inventory.equipment == null ? t("Ausrüstung unbekannt") : t("Ausrüstung ({count} belegt)", { count: a.inventory.equipment }),
                 t("Enderchest: {used}/{total} belegt, {tag}", { used: a.ender.used, total: enderChestSlotCount, tag: a.has_ender_chest ? t("Tag vorhanden") : t("Tag noch nicht angelegt") }),
                 t("Verzauberte Items: {count}", { count: a.inventory.enchantments + a.ender.enchantments }),
-                t("Geschützte/unknown Einträge: Inventar {inv}, Enderchest {ec}", { inv: a.hidden.inventory || 0, ec: a.hidden.ender_chest || 0 }),
+                t("Geschützte oder unbekannte Einträge · Inventar {inv}, Enderchest {ec}", { inv: Number(a.hidden.inventory || 0) + Number(a.hidden.inventory_protected_known || 0), ec: Number(a.hidden.ender_chest || 0) + Number(a.hidden.ender_chest_protected_known || 0) }),
             ];
             if (a.compat_errors.length) lines.push(t("Blockierende Kompatibilitätsfehler: {list}", { list: a.compat_errors.join(" | ") }));
             if (a.compat_warnings.length) lines.push(t("Kompatibilitätswarnungen: {list}", { list: a.compat_warnings.join(" | ") }));

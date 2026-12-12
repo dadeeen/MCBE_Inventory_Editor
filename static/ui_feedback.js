@@ -101,6 +101,8 @@
             const msgEl = document.getElementById("confirmMessage");
             const okBtn = document.getElementById("confirmOk");
             const cancelBtn = document.getElementById("confirmCancel");
+            const heading = options.heading && document.getElementById("confirmHeading");
+            const discardBtn = options.discardLabel && document.getElementById("confirmDiscard");
             if (!overlay || !msgEl || !okBtn || !cancelBtn) {
                 resolve(false);
                 return;
@@ -119,12 +121,36 @@
                 cancelBtn.textContent = t("Abbrechen");
                 okBtn.onclick = null;
                 cancelBtn.onclick = null;
+                if (discardBtn) {
+                    overlay.classList.remove("player-switch");
+                    discardBtn.onclick = null;
+                    discardBtn.hidden = true;
+                    discardBtn.textContent = "";
+                }
+                if (heading) {
+                    heading.hidden = true;
+                    heading.textContent = "";
+                    overlay.setAttribute("aria-labelledby", "confirmMessage");
+                    overlay.removeAttribute("aria-describedby");
+                }
                 overlay.onkeydown = null;
                 if (loadingRequested && loadingOverlay) loadingOverlay.style.display = "flex";
                 returnFocus(opener, overlay);
                 resolve(value);
             };
             activeConfirmFinish = finish;
+            if (heading) {
+                heading.textContent = options.heading;
+                heading.hidden = false;
+                overlay.setAttribute("aria-labelledby", "confirmHeading");
+                overlay.setAttribute("aria-describedby", "confirmMessage");
+            }
+            if (discardBtn) {
+                overlay.classList.add("player-switch");
+                discardBtn.hidden = false;
+                discardBtn.textContent = options.discardLabel;
+                discardBtn.onclick = () => finish("discard");
+            }
             renderConfirmMessage(msgEl, message, options);
             const requestedOkLabel = options.okLabel || t("Fortfahren");
             const okLabel = requestedOkLabel === t("Ja, Server ist gestoppt")
@@ -135,10 +161,17 @@
             cancelBtn.textContent = cancelLabel || "";
             cancelBtn.style.display = cancelLabel ? "" : "none";
             overlay.style.display = "flex";
-            okBtn.focus?.();
+            // The key opening a confirmation may still be held. Require a
+            // fresh activation before accepting a write or discarding edits.
+            (cancelLabel ? cancelBtn : okBtn).focus?.();
             okBtn.onclick = () => finish(true);
             cancelBtn.onclick = () => finish(false);
             overlay.onkeydown = event => {
+                if (event.repeat && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    return;
+                }
                 if (event.key === "Escape") {
                     event.preventDefault();
                     event.stopPropagation();
@@ -146,7 +179,8 @@
                 } else if (event.key === "Tab") {
                     event.preventDefault();
                     event.stopPropagation();
-                    const buttons = [cancelBtn, okBtn].filter(button => !button.disabled && button.style.display !== "none");
+                    const buttons = [cancelBtn, okBtn, discardBtn]
+                        .filter(button => button && !button.hidden && !button.disabled && button.style.display !== "none");
                     if (!buttons.length) return;
                     const index = buttons.indexOf(document.activeElement);
                     const next = index < 0 ? (event.shiftKey ? buttons.length - 1 : 0)

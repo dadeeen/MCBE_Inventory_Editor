@@ -4,7 +4,7 @@ Run with the same Python Playwright and Chromium setup as
 mount_workspace_smoke.py. Actual UI code runs with synthetic preview data;
 no Minecraft world is opened and the fixture rejects every write.
 
-Checks opaque, readable dialogs in all themes/layouts, keyboard dismissal,
+Checks opaque, readable dialogs in both color schemes, keyboard dismissal,
 small-screen scrolling, and the visual mapping of four footprint shapes.
 Optional --screenshots DIR saves review images and observed metrics.
 """
@@ -25,7 +25,6 @@ from playwright.sync_api import sync_playwright
 THEMES = (
     ("dark", "dark"),
     ("light", "light"),
-    ("minecraft", "dark"),
     ("system", "dark"),
     ("system", "light"),
 )
@@ -139,53 +138,53 @@ def assert_keyboard_dismissal(page, context):
 
 def run_dialog_checks(browser, root, screenshots=None):
     observations = []
-    for layout in ("classic", "studio", "focus"):
-        for width, height in ((320, 568), (390, 740), (1440, 960)):
-            for theme, scheme in THEMES:
-                context = (layout, width, theme, scheme)
-                page = browser.new_page(viewport={"width": width, "height": height}, color_scheme=scheme, reduced_motion="reduce")
-                errors = []
-                page.on("pageerror", lambda error, errors=errors: errors.append(str(error)))
-                create_mount_page(page, root=root, locale="en" if width == 320 else "de", layout=layout, loaded=True)
-                page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
-                page.locator("#btnMountTechDetails").click()
-                observed = assert_dialog_frame(page, context)
-                open_all_details(page)
-                assert page.locator('[data-disclosure="preview-notes"]').count() == 0, (context, "redundant preview notes")
-                assert page.locator(".mount-fp-caption").count() == 0, (context, "safe verdict repeated below the diagram")
-                expected_rows = ["Head space", "Feet space", "Floor"] if width == 320 else ["Kopfraum", "Fußraum", "Boden"]
-                assert page.locator(".mount-tech-blocks th").all_text_contents() == expected_rows, (context, "block order")
-                expanded = assert_dialog_frame(page, (context, "expanded details"))
-                dialog = page.locator("#mountTechOverlay")
-                if width < 400 and expanded["scrollHeight"] > expanded["clientHeight"]:
-                    dialog.evaluate("node=>node.scrollTop=0")
-                    previous_scroll = page.evaluate("scrollY")
-                    rect = dialog.bounding_box()
-                    assert rect is not None
-                    page.mouse.move(rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2)
-                    page.mouse.wheel(0, 600)
-                    page.wait_for_function("document.getElementById('mountTechOverlay').scrollTop>0")
-                    assert page.evaluate("scrollY") == previous_scroll, (context, "underlying page scrolled")
-                    assert_dialog_frame(page, (context, "scrolled details"))
+    layout = "studio"
+    for width, height in ((320, 568), (390, 740), (1440, 960)):
+        for theme, scheme in THEMES:
+            context = (layout, width, theme, scheme)
+            page = browser.new_page(viewport={"width": width, "height": height}, color_scheme=scheme, reduced_motion="reduce")
+            errors = []
+            page.on("pageerror", lambda error, errors=errors: errors.append(str(error)))
+            create_mount_page(page, root=root, locale="en" if width == 320 else "de", layout=layout, loaded=True)
+            page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+            page.locator("#btnMountTechDetails").click()
+            observed = assert_dialog_frame(page, context)
+            open_all_details(page)
+            assert page.locator('[data-disclosure="preview-notes"]').count() == 0, (context, "redundant preview notes")
+            assert page.locator(".mount-fp-caption").count() == 0, (context, "safe verdict repeated below the diagram")
+            expected_rows = ["Head space", "Feet space", "Floor"] if width == 320 else ["Kopfraum", "Fußraum", "Boden"]
+            assert page.locator(".mount-tech-blocks th").all_text_contents() == expected_rows, (context, "block order")
+            expanded = assert_dialog_frame(page, (context, "expanded details"))
+            dialog = page.locator("#mountTechOverlay")
+            if width < 400 and expanded["scrollHeight"] > expanded["clientHeight"]:
                 dialog.evaluate("node=>node.scrollTop=0")
-                if screenshots and layout == "studio" and (width == 1440 or (width == 320 and theme in ("dark", "light"))):
-                    page.screenshot(path=str(screenshots / f"details-{layout}-{width}-{theme}-{scheme}.png"))
-                assert_keyboard_dismissal(page, context)
-                assert not errors, (context, errors)
-                assert page.evaluate("window.mountTestState.writes") == 0, (context, "unexpected write")
-                observations.append(
-                    {
-                        "layout": layout,
-                        "width": width,
-                        "theme": theme,
-                        "scheme": scheme,
-                        "background": observed["background"],
-                        "minContrast": min(item["ratio"] for item in expanded["contrast"]),
-                        "height": observed["bounds"]["height"],
-                        "expandedHeight": expanded["bounds"]["height"],
-                    }
-                )
-                page.close()
+                previous_scroll = page.evaluate("scrollY")
+                rect = dialog.bounding_box()
+                assert rect is not None
+                page.mouse.move(rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2)
+                page.mouse.wheel(0, 600)
+                page.wait_for_function("document.getElementById('mountTechOverlay').scrollTop>0")
+                assert page.evaluate("scrollY") == previous_scroll, (context, "underlying page scrolled")
+                assert_dialog_frame(page, (context, "scrolled details"))
+            dialog.evaluate("node=>node.scrollTop=0")
+            if screenshots and (width == 1440 or (width == 320 and theme in ("dark", "light"))):
+                page.screenshot(path=str(screenshots / f"details-{layout}-{width}-{theme}-{scheme}.png"))
+            assert_keyboard_dismissal(page, context)
+            assert not errors, (context, errors)
+            assert page.evaluate("window.mountTestState.writes") == 0, (context, "unexpected write")
+            observations.append(
+                {
+                    "layout": layout,
+                    "width": width,
+                    "theme": theme,
+                    "scheme": scheme,
+                    "background": observed["background"],
+                    "minContrast": min(item["ratio"] for item in expanded["contrast"]),
+                    "height": observed["bounds"]["height"],
+                    "expandedHeight": expanded["bounds"]["height"],
+                }
+            )
+            page.close()
     print(f"Opaque, readable Mount dialogs, keyboard and scrolling: {len(observations)} scenarios passed", flush=True)
     return observations
 
@@ -290,7 +289,7 @@ def run_diagnostic_checks(browser, root, screenshots=None):
     observations = []
     for locale in ("de", "en"):
         for width in (320, 1440):
-            for theme in ("dark", "light", "minecraft"):
+            for theme in ("dark", "light"):
                 page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
                 errors = []
                 page.on("pageerror", lambda error, errors=errors: errors.append(str(error)))
@@ -309,14 +308,14 @@ def run_diagnostic_checks(browser, root, screenshots=None):
                     assert page.locator("#mountUncheckedReason").inner_text() == reason, context
                     assert translate(issues[0]["hint"], locale) in page.locator(".mount-placement-explanation").inner_text(), context
                     assert_contained_controls(page, context)
-                    if screenshots and locale == "de" and codes == ["chunk_data_missing"] and theme != "minecraft":
+                    if screenshots and locale == "de" and codes == ["chunk_data_missing"]:
                         page.locator(".mount-placement-target").screenshot(path=str(screenshots / f"reason-{width}-{theme}.png"))
                     page.locator("#btnMountTechDetails").click()
                     assert page.locator(".mount-placement-issues li").count() == len(issues), context
                     for issue in issues:
                         assert translate(issue["message"], locale) in page.locator(".mount-placement-issues").inner_text(), context
                     observed = assert_dialog_frame(page, context)
-                    if screenshots and locale == "de" and codes == ["generation_unconfirmed"] and theme != "minecraft":
+                    if screenshots and locale == "de" and codes == ["generation_unconfirmed"]:
                         page.screenshot(path=str(screenshots / f"reason-details-{width}-{theme}.png"))
                     page.keyboard.press("Escape")
                     # The confirmation repeats the reason; cancelling changes nothing.

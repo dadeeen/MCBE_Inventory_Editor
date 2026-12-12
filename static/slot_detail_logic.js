@@ -967,9 +967,19 @@
                 ? localizedPrimary(entityState.metadata.display_name_de, entityState.metadata.display_name_en)
                 : "";
             const customName = String(elements.detailCustomName?.value || "").trim();
+            const emptySlot = !sourceItem?.name || sourceItem.name === "minecraft:air";
+            if (elements.detailEditorPanel) {
+                const adding = emptySlot && (isEmpty || !itemCatalog.isAddableItemId(itemId));
+                elements.detailEditorPanel.classList.toggle("slot-adding", adding);
+                elements.detailEditorPanel.classList.toggle("slot-blank", emptySlot && isEmpty);
+                const title = adding && target
+                    ? t("Item hinzufügen · {slot}", { slot: slotDisplayName(target.slotId, target.containerName) })
+                    : t("Item bearbeiten");
+                if (elements.detailEditorTitle && elements.detailEditorTitle.textContent !== title) elements.detailEditorTitle.textContent = title;
+            }
             const previewModel = window.MCBESlotDisplay.detailPreviewModel({
                 itemId,
-                displayName: customName
+                displayName: isEmpty ? "" : customName
                     ? detailItemLabel(itemId, customName, damage)
                     : entityDisplayName || detailItemLabel(itemId, "", damage, previewItem),
                 isEmpty,
@@ -1556,6 +1566,8 @@
             detailPreviewLore: doc.getElementById("detailPreviewLore"),
             detailPreviewEnchantments: doc.getElementById("detailPreviewEnchantments"),
             slotQuickActions: doc.getElementById("slotQuickActions"),
+            detailEditorPanel: doc.getElementById("detailEditorPanel"),
+            detailEditorTitle: doc.getElementById("detailEditorTitle"),
             slotQuickTitle: doc.getElementById("slotQuickTitle"),
             slotQuickSubtitle: doc.getElementById("slotQuickSubtitle"),
             btnInspectSlotNbt: doc.getElementById("btnInspectSlotNbt"),
