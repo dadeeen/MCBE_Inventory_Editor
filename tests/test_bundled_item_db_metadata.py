@@ -87,6 +87,12 @@ def test_packaged_first_start_seeds_database_and_public_metadata_without_verifyi
     assert status["verification"]["verified"] is False
     assert status["verification"]["reason"] == "missing"
     assert "verification" not in status["source_version"]
+    # The bundle carries public source coverage, independently of local verification.
+    sections = status["update_quality"]["sections"]
+    assert set(sections) == {"items", "effects", "enchants"}
+    for section in sections.values():
+        assert section["status"] == "checked"
+        assert section["release"] == status["source_version"]["resource_pack_release"]
 
 
 @pytest.mark.parametrize("same_database", [True, False])

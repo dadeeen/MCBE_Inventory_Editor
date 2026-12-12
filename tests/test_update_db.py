@@ -1452,6 +1452,10 @@ def test_update_accepts_registry_additions_before_public_localizations(monkeypat
 def test_full_update_verifies_only_complete_sources_and_valid_limits(monkeypatch, tmp_path, invalid_limit, invalid_member, replacement):
     cache_dir = tmp_path / "cache"
     cache_dir.mkdir()
+    # Use one empty catalog for both the raw metadata and the parsed sections.
+    database = tmp_path / "item_db.json"
+    database.write_text('{"items": {}}', encoding="utf-8")
+    monkeypatch.setattr(update_db, "ITEM_DB_PATH", database)
     archive = cache_dir / "bedrock_resource_pack.zip"
     members = {
         f"metadata/vanilladata_modules/mojang-{module}.json": json.dumps({"data_items": [{"name": name}]})
@@ -1488,7 +1492,6 @@ def test_full_update_verifies_only_complete_sources_and_valid_limits(monkeypatch
     monkeypatch.setattr(update_db, "CACHE_DIR", cache_dir)
     monkeypatch.setattr(update_db, "ensure_data_paths", lambda: None)
     monkeypatch.setattr(update_db, "read_release_metadata", lambda: release)
-    monkeypatch.setattr(update_db, "read_all_dicts", lambda _data: ({}, {}, {}))
     monkeypatch.setattr(update_db, "read_stack_limits", lambda: {})
     monkeypatch.setattr(update_db, "read_durability", lambda: {})
     monkeypatch.setattr(update_db, "read_item_components", lambda: item_components)

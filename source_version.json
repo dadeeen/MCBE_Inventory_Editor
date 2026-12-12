@@ -1,13 +1,600 @@
 {
-  "generated_at": "2026-12-09T21:08:04+00:00",
-  "microsoft_item_listing_content_hash": "eadf4ca0f2360034439ae425c0efdcf52c004aad3707b761cdf194b3e417fd9a",
+  "generated_at": "2026-12-12T21:24:42+00:00",
+  "microsoft_item_listing_content_hash": "423d2f1b52832e1fcd7a9c2e7422f3a3d97a3586d75d83e97225b65f9ea7bdb8",
   "microsoft_item_listing_count": 1794,
-  "microsoft_item_listing_fetched_at": "2026-12-09T21:08:03+00:00",
+  "microsoft_item_listing_fetched_at": "2026-12-12T21:23:41+00:00",
   "microsoft_item_listing_items_hash": "92877b38acfbac945528273f668e980a82038a3a4b57855d3338b5f5adab08c4",
   "microsoft_item_listing_url": "https://learn.microsoft.com/en-us/minecraft/creator/reference/content/vanillalistingsreference/items?view=minecraft-bedrock-stable",
   "resource_pack_asset": "bedrock-samples-v1.26.70.3-min.zip",
   "resource_pack_asset_size": 14961795,
-  "resource_pack_fetched_at": "2026-12-09T21:08:02+00:00",
+  "resource_pack_fetched_at": "2026-12-12T21:23:39+00:00",
   "resource_pack_release": "v1.26.70.3",
-  "resource_pack_url": "https://github.com/Mojang/bedrock-samples/releases/download/v1.26.70.3/bedrock-samples-v1.26.70.3-min.zip"
+  "resource_pack_url": "https://github.com/Mojang/bedrock-samples/releases/download/v1.26.70.3/bedrock-samples-v1.26.70.3-min.zip",
+  "update_quality": {
+    "schema": 1,
+    "sections": {
+      "effects": {
+        "attempted_release": "v1.26.70.3",
+        "locales": {
+          "de": {
+            "fallbacks": [
+              {
+                "id": "minecraft:fatal_poison",
+                "source": "curated"
+              }
+            ],
+            "official": 37,
+            "retained": [
+              {
+                "id": "minecraft:bad_omen",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:breath_of_the_nautilus",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:conduit_power",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:haste",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:health_boost",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:hero_of_the_village",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:instant_damage",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:instant_health",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:jump_boost",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:levitation",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:oozing",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:slow_falling",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:trial_omen",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:water_breathing",
+                "source": "curated"
+              }
+            ],
+            "total": 38
+          },
+          "en": {
+            "fallbacks": [
+              {
+                "id": "minecraft:fatal_poison",
+                "source": "curated"
+              }
+            ],
+            "official": 37,
+            "total": 38
+          }
+        },
+        "release": "v1.26.70.3",
+        "status": "checked"
+      },
+      "enchants": {
+        "attempted_release": "v1.26.70.3",
+        "locales": {
+          "de": {
+            "fallbacks": [],
+            "official": 42,
+            "retained": [
+              {
+                "id": "minecraft:breach",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:impaling",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:lunge",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:piercing",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:power",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:projectile_protection",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:quick_charge",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:soul_speed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:swift_sneak",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:wind_burst",
+                "source": "curated"
+              }
+            ],
+            "total": 42
+          },
+          "en": {
+            "fallbacks": [],
+            "official": 42,
+            "retained": [
+              {
+                "id": "minecraft:binding_curse",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:vanishing_curse",
+                "source": "curated"
+              }
+            ],
+            "total": 42
+          }
+        },
+        "release": "v1.26.70.3",
+        "status": "checked"
+      },
+      "items": {
+        "attempted_release": "v1.26.70.3",
+        "locales": {
+          "de": {
+            "fallbacks": [
+              {
+                "id": "minecraft:lingering_potion",
+                "reason": "category",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_11",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_13",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_5",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_blocks",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_bounce",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_cat",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_chirp",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_creator",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_creator_music_box",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_far",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_flurry",
+                "reason": "composed",
+                "source": "composed"
+              },
+              {
+                "id": "minecraft:music_disc_lava_chicken",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_mall",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_mellohi",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_otherside",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_pigstep",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_precipice",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_relic",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_stal",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_strad",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_tears",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_wait",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_ward",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:potion",
+                "reason": "category",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:splash_potion",
+                "reason": "category",
+                "source": "curated"
+              }
+            ],
+            "official": 1625,
+            "retained": [
+              {
+                "id": "minecraft:light_block_0",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_1",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_10",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_11",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_12",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_13",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_14",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_15",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_2",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_3",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_4",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_5",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_6",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_7",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_8",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_9",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:petrified_oak_slab",
+                "reason": "editorial",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:undyed_shulker_box",
+                "source": "curated"
+              }
+            ],
+            "total": 1651
+          },
+          "en": {
+            "fallbacks": [
+              {
+                "id": "minecraft:lingering_potion",
+                "reason": "category",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_11",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_13",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_5",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_blocks",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_bounce",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_cat",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_chirp",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_creator",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_creator_music_box",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_far",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_flurry",
+                "reason": "composed",
+                "source": "composed"
+              },
+              {
+                "id": "minecraft:music_disc_lava_chicken",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_mall",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_mellohi",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_otherside",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_pigstep",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_precipice",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_relic",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_stal",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_strad",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_tears",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_wait",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:music_disc_ward",
+                "reason": "composed",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:potion",
+                "reason": "category",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:splash_potion",
+                "reason": "category",
+                "source": "curated"
+              }
+            ],
+            "official": 1625,
+            "retained": [
+              {
+                "id": "minecraft:light_block_0",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_1",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_10",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_11",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_12",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_13",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_14",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_15",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_2",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_3",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_4",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_5",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_6",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_7",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_8",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:light_block_9",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:petrified_oak_slab",
+                "source": "curated"
+              },
+              {
+                "id": "minecraft:undyed_shulker_box",
+                "source": "curated"
+              }
+            ],
+            "total": 1651
+          }
+        },
+        "release": "v1.26.70.3",
+        "status": "checked"
+      }
+    }
+  }
 }

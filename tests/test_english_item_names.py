@@ -149,6 +149,8 @@ def test_technical_placeholders_and_recognizable_translations_reconcile_in_one_a
     members["resource_pack/texts/en_US.lang"] += "item.bucketAxolotl.name=Bucket of Axolotl\n"
     updater.write_source(members)
     db = updater.read_db()
+    # These placeholders predate the per-language record of automatic names.
+    db.pop("confirmed_item_labels", None)
     db["items"].update({"minecraft:" + item: old for item, (old, _expected) in entries.items()})
     updater.write_db(db)
     before = updater.snapshot()
@@ -205,6 +207,8 @@ def test_english_labels_preview_apply_repeat_and_partial_sections(updater, mode,
         members["metadata/vanilladata_modules/mojang-effects.json"] = json.dumps({"data_items": "damaged"})
     updater.write_source(members)
     db = updater.read_db()
+    # Simulate the original installation from which these legacy pairs came.
+    db.pop("confirmed_item_labels", None)
     for i, entry in enumerate(NAMES):
         pair = list(entry["before"])
         if custom:
@@ -292,11 +296,12 @@ def test_current_source_can_reuse_a_historic_spelling_in_persistent_and_runtime_
     assert code == 0 and before == updater.snapshot()
     code, result = updater.run()
     assert code == 0 and result["quality"] == preview["quality"]
-    expected = {"minecraft:" + item: pair for item, pair in pairs.items()}
+    changed = {"minecraft:" + item: pair for item, pair in pairs.items()}
+    expected = db["confirmed_item_labels"] | changed
     db = updater.read_db()
     assert db["confirmed_item_labels"] == expected
     runtime = load_item_database(update_db.ITEM_DB_PATH)["ITEMS"]
-    for item, pair in expected.items():
+    for item, pair in changed.items():
         assert db["items"][item] == pair and runtime[item] == tuple(pair)
     assert updater.run("--dry-run")[1]["status"] == "current"
     assert updater.run("--only", "effects")[0] == 0
@@ -342,11 +347,12 @@ def test_successive_official_names_keep_missing_locales_and_detect_custom_edits(
             data["metadata/vanilladata_modules/mojang-effects.json"] = "{}"
         updater.write_source(data)
 
+    previous = updater.read_db()["confirmed_item_labels"]
     source("Erste Benennung", "First label")
     assert updater.run()[0] == 0
     initial = ["Erste Benennung", "First label"]
     db = updater.read_db()
-    assert db["confirmed_item_labels"] == dict.fromkeys(ids, initial)
+    assert db["confirmed_item_labels"] == previous | dict.fromkeys(ids, initial)
     if custom_locale is not None:
         initial[custom_locale] = initial[1 - custom_locale]
         for key in ids:
