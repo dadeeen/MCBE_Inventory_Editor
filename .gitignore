@@ -92,7 +92,10 @@ playwright-report/
 /.agents/
 /.claude/
 /.codex/
+agents.md
+agents.override.md
 AGENTS.md
+AGENTS.override.md
 
 # Local IDE state
 /.idea/

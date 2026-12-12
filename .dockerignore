@@ -51,6 +51,8 @@
 **/.agents/
 **/.claude/
 **/.codex/
+**/AGENTS.md
+**/AGENTS.override.md
 **/.idea/
 **/.playwright-cli/
 **/.vscode/
@@ -158,6 +160,8 @@ fixtures/private/
 **/.[aA][gG][eE][nN][tT][sS]/
 **/.[cC][lL][aA][uU][dD][eE]/
 **/.[cC][oO][dD][eE][xX]/
+**/[aA][gG][eE][nN][tT][sS].[mM][dD]
+**/[aA][gG][eE][nN][tT][sS].[oO][vV][eE][rR][rR][iI][dD][eE].[mM][dD]
 **/.[iI][dD][eE][aA]/
 **/.[pP][lL][aA][yY][wW][rR][iI][gG][hH][tT]-[cC][lL][iI]/
 **/.[vV][sS][cC][oO][dD][eE]/

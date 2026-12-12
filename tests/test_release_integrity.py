@@ -137,6 +137,10 @@ def test_release_check_reports_malformed_manifest_as_failure(tmp_path, manifest)
 @pytest.mark.parametrize(
     "relative",
     [
+        "static/AGENTS.md",
+        "templates/nested/AGENTS.override.md",
+        "mcbe_editor/agents.md",
+        "mcbe_editor/resources/Agents.Override.MD",
         "mcbe_editor/service.log.1",
         "static/diagnostic.JSONL.2026",
         "templates/.ENV.local",

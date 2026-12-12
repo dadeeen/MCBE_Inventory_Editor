@@ -41,6 +41,8 @@ BLOCKED_RELEASE_FILE_PREFIXES = (".coverage",)
 BLOCKED_RELEASE_FILE_NAMES = frozenset(
     {
         ".DS_Store",
+        "AGENTS.md",
+        "AGENTS.override.md",
         "Desktop.ini",
         "bedrock_server",
         "bedrock_server.exe",
