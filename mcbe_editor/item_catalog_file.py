@@ -10,7 +10,7 @@ from typing import Any
 
 from .item_name_policy import confirmed_item_label_pair, reviewed_item_label_repairs
 from .item_registry_policy import apply_reviewed_registry, catalog_registry, is_non_item_lang_key_id, release_version_key, validated_behavior_item_source
-from .numeric_catalog_policy import NumericCatalogConflictError, reconcile_numeric_catalog
+from .numeric_catalog_policy import NumericCatalogConflictError, numeric_key_conflicts, reconcile_numeric_catalog
 
 LOGGER = logging.getLogger(__name__)
 # Safe creation bound when no per-item evidence is available.
@@ -176,6 +176,12 @@ def _validated_item_components(raw: Any, slot_groups: dict[str, set[str]]) -> di
     return result
 
 
+def stack_limit_key(item_id: str, limits: dict[str, int], aliases: dict[str, str]) -> str:
+    """A canonical stack limit takes precedence over an alias-specific one."""
+    canonical = aliases.get(item_id, item_id)
+    return canonical if canonical in limits else item_id
+
+
 def _merge_versioned_limits(
     persistent_values: dict[str, int],
     persistent_source_ids: frozenset[str],
@@ -287,6 +293,8 @@ def _apply_bundled_curation(
         ):
             items[item_id] = bundled_pair
     for section in ("effects", "enchantments"):
+        if section in db["ITEM_DB_CONFLICTS"]:
+            continue
         try:
             db[section.upper()] = reconcile_numeric_catalog(db[section.upper()], bundled[section.upper()], kind=section)
         except NumericCatalogConflictError as exc:
@@ -334,9 +342,11 @@ def _apply_bundled_curation(
     db["SCHEMA_VERSION"] = max(int(db["SCHEMA_VERSION"]), bundled["SCHEMA_VERSION"])
 
 
-def _parse_catalog_file(path: Path, slot_groups: dict[str, set[str]], *, allow_legacy_fallback: bool) -> tuple[dict[str, Any], dict]:
+def _parse_catalog_file(
+    path: Path, slot_groups: dict[str, set[str]], *, allow_legacy_fallback: bool, candidate: dict | None = None
+) -> tuple[dict[str, Any], dict]:
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8")) if candidate is None else candidate
         if not isinstance(raw, dict):
             raise InvalidItemDatabaseError("Item-DB JSON muss ein Objekt sein.")
 
@@ -363,7 +373,7 @@ def _parse_catalog_file(path: Path, slot_groups: dict[str, set[str]], *, allow_l
             **catalog_registry(raw, allow_legacy_fallback=allow_legacy_fallback),
             "EFFECTS": _int_keyed_dict(raw.get("effects", {}), _as_effect),
             "ENCHANTMENTS": _int_keyed_dict(raw.get("enchantments", {}), _as_enchantment),
-            "ITEM_DB_CONFLICTS": {},
+            "ITEM_DB_CONFLICTS": numeric_key_conflicts(raw),
             "SOURCE_PATH": str(path),
             "SCHEMA_VERSION": int(raw.get("schema_version", 1)),
         }
@@ -375,11 +385,11 @@ def _parse_catalog_file(path: Path, slot_groups: dict[str, set[str]], *, allow_l
     return db, raw
 
 
-def read_catalog_file(path: Path, *, bundled_path: Path, slot_groups: dict[str, set[str]] | None = None) -> dict[str, Any]:
-    """Validate the requested file and apply bundled curation to that same snapshot."""
+def read_catalog_file(path: Path, *, bundled_path: Path, slot_groups: dict[str, set[str]] | None = None, candidate: dict | None = None) -> dict[str, Any]:
+    """Load a file or its proposed replacement with the same validation and bundled curation."""
     if slot_groups is None:
         slot_groups = load_enchantment_compatibility()["slot_groups"]
-    db, raw = _parse_catalog_file(path, slot_groups, allow_legacy_fallback=True)
+    db, raw = _parse_catalog_file(path, slot_groups, allow_legacy_fallback=True, candidate=candidate)
     if path.resolve() != bundled_path.resolve():
         bundled, _ = _parse_catalog_file(bundled_path, slot_groups, allow_legacy_fallback=False)
         _apply_bundled_curation(

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import secrets
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
@@ -13,8 +12,10 @@ from typing import Any
 
 from mcbe_editor import world_item_rules
 from mcbe_editor.item_catalog_file import DEFAULT_MAX_STACK as DEFAULT_MAX_STACK
-from mcbe_editor.item_catalog_file import InvalidItemDatabaseError, load_enchantment_compatibility, read_catalog_file
+from mcbe_editor.item_catalog_file import InvalidItemDatabaseError, load_enchantment_compatibility, read_catalog_file, stack_limit_key
 from mcbe_editor.item_name_policy import SUPERSEDED_ITEM_LABELS as SUPERSEDED_ITEM_LABELS
+from mcbe_editor.item_name_policy import catalog_display_names
+from mcbe_editor.item_name_policy import fallback_item_display_names as fallback_item_display_names
 from mcbe_editor.runtime_data import BUNDLED_ITEM_DB_JSON, atomic_seed_file
 from mcbe_editor.world_locks import locked_operation
 
@@ -234,23 +235,6 @@ def canonical_item_id(item_name: str) -> str:
     return catalog_values()["COMPAT_ITEM_ALIASES"].get(normalized, normalized)
 
 
-def fallback_item_display_names(item_name: str) -> tuple[str, str]:
-    """Return a readable locale-neutral label for an official registry ID.
-
-    Experimental registry additions can precede Mojang's public ``.lang`` and
-    Microsoft Learn name catalogs.  The identifier is still authoritative for
-    creating the item; a missing translation must not make it disappear from
-    the browser.  Matching German and English fallback labels are intentional:
-    a later official localization is allowed to replace such pairs.
-    """
-
-    normalized = str(item_name or "").strip().lower()
-    short_name = normalized.partition(":")[2] or normalized
-    label = re.sub(r"[_./-]+", " ", short_name).strip().title()
-    label = label or normalized
-    return (label, label)
-
-
 def selectable_item_catalog(
     items: dict[str, tuple[str, str]] | None = None,
     *,
@@ -273,14 +257,7 @@ def selectable_item_catalog(
     source_addable = catalog_values()["ADDABLE_ITEM_IDS"] if addable_item_ids is None else addable_item_ids
     source_block_only = catalog_values()["BLOCK_ONLY_ITEM_IDS"] if block_only_item_ids is None else block_only_item_ids
     source_aliases = catalog_values()["COMPAT_ITEM_ALIASES"] if compat_item_aliases is None else compat_item_aliases
-    result = dict(source_items)
-    recognized_runtime_ids = {str(value or "").strip().lower() for collection in (source_addable, source_block_only) for value in collection}
-    for item_id in sorted(recognized_runtime_ids):
-        if not item_id or item_id in result:
-            continue
-        alias_target = source_aliases.get(item_id)
-        result[item_id] = result.get(alias_target) or fallback_item_display_names(item_id)
-    return result
+    return catalog_display_names(source_items, source_addable, source_block_only, source_aliases)
 
 
 def is_known_item_id(item_name: str) -> bool:
@@ -321,9 +298,10 @@ def has_verified_stack_limit(item_name: str, stack_limits: dict[str, int] | None
 
 def get_max_stack(item_name: str, stack_limits: dict[str, int] | None = None) -> int:
     """Return a recorded limit, or the safe creation bound for an unknown one."""
-    limits = catalog_values()["STACK_LIMITS"] if stack_limits is None else stack_limits
+    catalog = catalog_values()
+    limits = catalog["STACK_LIMITS"] if stack_limits is None else stack_limits
     normalized = str(item_name or "").strip().lower()
-    return limits.get(canonical_item_id(normalized), limits.get(normalized, catalog_values()["DEFAULT_MAX_STACK"]))
+    return limits.get(stack_limit_key(normalized, limits, catalog["COMPAT_ITEM_ALIASES"]), catalog["DEFAULT_MAX_STACK"])
 
 
 def item_component(item_name: str, component_name: str) -> dict[str, Any] | None:

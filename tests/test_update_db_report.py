@@ -2,9 +2,64 @@ import json
 
 import pytest
 
-from mcbe_editor.update_db_report import REPORT_PREFIX, audit_items, build_report, extract_report
+from mcbe_editor.update_db_report import REPORT_PREFIX, audit_items, build_report, effective_changes, extract_report
 from mcbe_editor.item_name_policy import EXPECTED_ITEM_NAME_DIFFERENCES
 from scripts.update_db import complete_registry_names
+
+
+def test_effective_changes_separate_already_active_limits_from_new_values(tmp_path):
+    path = tmp_path / "stored.json"
+    bundle = tmp_path / "bundle.json"
+    bundle.write_text(json.dumps({"items": {}, "stack_limits": {"minecraft:stone": 64}}), encoding="utf-8")
+    path.write_text('{"items": {}}', encoding="utf-8")
+    limits = {"minecraft:stone": 64, "minecraft:new": 16}
+    result = effective_changes(path, bundle, {"items": {}, "stack_limits": limits}, {"stack_limits": ({}, limits)})
+    assert result == {"sections": {"stack_limits": {"added": 1, "removed": 0, "changed": 0}}, "already_active_limits": 1}
+    path.write_text("{}", encoding="utf-8")
+    assert effective_changes(path, bundle, {"items": {}}, {}) is None
+
+
+@pytest.mark.parametrize(("old_value", "new_value", "already_active"), [(64, 16, 0), (None, 64, 1), (16, 64, 1)])
+def test_canonical_stack_limit_masks_alias_changes(tmp_path, old_value, new_value, already_active):
+    path = tmp_path / "stored.json"
+    bundle = tmp_path / "bundle.json"
+    alias, canonical = "minecraft:andesite", "minecraft:stone"
+    bundle.write_text(json.dumps({"items": {}, "stack_limits": {canonical: 64}, "compat_item_aliases": {alias: canonical}}), encoding="utf-8")
+    original = {alias: old_value} if old_value else {}
+    proposed = {alias: new_value}
+    path.write_text(json.dumps({"items": {}, "stack_limits": original}), encoding="utf-8")
+    result = effective_changes(path, bundle, {"items": {}, "stack_limits": proposed}, {"stack_limits": (original, proposed)})
+    assert result == {"sections": {}, "already_active_limits": already_active}
+
+
+def test_effective_changes_include_source_precedence_without_a_stored_limit_diff(tmp_path):
+    path = tmp_path / "stored.json"
+    bundle = tmp_path / "bundle.json"
+
+    def catalog(version, limit):
+        return {
+            "items": {},
+            "stack_limits": {"minecraft:stone": limit},
+            "behavior_item_source": {"resource_pack_release": version, "stack_limit_items": ["minecraft:stone"]},
+        }
+
+    bundle.write_text(json.dumps(catalog("v2.0.0", 64)), encoding="utf-8")
+    path.write_text(json.dumps(catalog("v1.0.0", 16)), encoding="utf-8")
+    result = effective_changes(path, bundle, catalog("v3.0.0", 16), {})
+    assert result == {"sections": {"stack_limits": {"added": 0, "removed": 0, "changed": 1}}, "already_active_limits": 0}
+
+
+def test_storing_the_visible_fallback_name_does_not_change_the_item_browser(tmp_path):
+    path = tmp_path / "stored.json"
+    bundle = tmp_path / "bundle.json"
+    item = "minecraft:future_widget"
+    raw = {"items": {}, "addable_items": [item]}
+    bundle.write_text(json.dumps(raw), encoding="utf-8")
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    raw["items"][item] = ["Future Widget", "Future Widget"]
+    assert effective_changes(path, bundle, raw, {})["sections"] == {}
+    raw["items"][item][0] = "Zukunftsobjekt"
+    assert effective_changes(path, bundle, raw, {})["sections"]["items"]["changed"] == 1
 
 
 def test_missing_registry_names_use_exact_reviewed_names_without_replacing_existing_names():

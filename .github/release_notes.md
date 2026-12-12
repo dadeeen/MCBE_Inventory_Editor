@@ -1,3 +1,8 @@
+## Unreleased
+
+- **Item data.** The preview distinguishes changes in the editor from values already active through the bundled catalog. It shows the source version for the selected section. The wizard always checks all sections afresh.
+- **Safer updates.** The updater stops if the database or its source records change during review. Conflicting numeric IDs block only the affected section. A saved update that needs a restart is clearly marked.
+
 ## What's changed in v0.12.0
 
 **Studio** replaces the Classic and Focus layouts. Choose Dark, Light or System in settings. If you used the Minecraft theme, the editor opens in Dark.

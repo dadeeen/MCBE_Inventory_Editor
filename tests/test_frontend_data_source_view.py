@@ -294,10 +294,21 @@ def test_frontend_data_source_view_warns_when_item_db_has_no_server_verification
                 status: "ok",
                 source_version_present: true,
                 source_version: { resource_pack_release: "1.21.80" },
-                verification: { verified: false, reason: "missing" },
+                verification: { verified: false, reason: "item-db-changed", verified_at: "2025-01-03T11:00:00Z" },
             };
             assert.strictEqual(view.itemDbStatusRank(status), 1);
             assert.strictEqual(view.itemDbStatusValue(status), "Prüfung offen");
+            assert.strictEqual(view.itemDbSourceText(status), "Mojang 1.21.80");
+            status.verification.verified = true;
+            assert.match(view.itemDbSourceText(status), /geprüft/);
+            status.update_quality = {schema: 1, sections: {
+                items: {status: "checked", release: "1.21.80"},
+                effects: {status: "blocked", release: "1.21.70", attempted_release: "1.21.80"},
+            }};
+            assert.match(view.itemDbSourceText(status), /Verschiedene Quellenstände/);
+            delete status.update_quality.sections.effects;
+            assert.match(view.itemDbSourceText(status), /Mojang 1\.21\.80 \(Teilprüfung\)/);
+            assert.match(view.itemDbStatusHtml({itemDbStatus: status}), /Effekte: Nicht dokumentiert/);
             """
         )
     )

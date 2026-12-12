@@ -899,7 +899,7 @@
                                     <button id="btnUpdateDbApply" class="btn btn-secondary" aria-describedby="updateDbActionHint"{% if app_config.read_only %} disabled{% endif %}>{{ t("Update anwenden") }}</button>
                                 </div>
                             </div>
-                            <p id="updateDbActionHint" class="hint-text">{{ t("Prüfe zuerst die Vorschau. Erst „Update anwenden“ übernimmt Änderungen an der Item-Datenbank.") }}</p>
+                            <p id="updateDbActionHint" class="hint-text">{{ t("Prüfe zuerst die Vorschau. Der Editor sucht nur auf Anfrage online nach Änderungen.") }}</p>
 
                             <div class="update-db-output-wrapper" hidden>
                                 <div class="update-db-output-header">
@@ -1201,28 +1201,26 @@
     </div>
 
     <!-- Save Review Modal -->
-    <!-- First-run setup: item names and icons come from official Mojang data and
-         are fetched only after the user explicitly asks for it, so a fresh install
-         ships without them. This overlay makes that a guided, one-click step. -->
+    <!-- Online checks and icon downloads are optional. The catalog ships with the editor. -->
     <div id="firstRunSetupOverlay" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="firstRunSetupTitle">
         <div class="modal-box first-run-box">
             <div class="first-run-header">
                 <h3 id="firstRunSetupTitle">{{ t("Assistent für Item-Daten und Icons") }}</h3>
-                <p>{{ t("Item-Namen und Icons stammen aus offiziellen Mojang-Daten und werden erst auf deine Bestätigung geladen. Der Editor funktioniert auch ohne, zeigt dann aber weniger Items und nur Ersatzsymbole.") }}</p>
+                <p>{{ t("Die mitgelieferten Item-Daten sind sofort nutzbar. Online-Abgleich und Icons sind optional.") }}</p>
             </div>
             <ul class="first-run-todos">
                 <li class="first-run-todo" data-first-run-todo="item_db">
                     <span class="first-run-todo-mark" data-role="mark" aria-hidden="true">○</span>
                     <div class="first-run-todo-text">
-                        <strong>{{ t("Item-Datenbank laden") }}</strong>
-                        <span>{{ t("Lädt offizielle Item-Identifier und Namen aus dem Mojang/bedrock-samples Release und ersetzt den mitgelieferten Stand.") }}</span>
+                        <strong>{{ t("Item-Datenbank prüfen") }}</strong>
+                        <span>{{ t("Vergleicht die Daten online mit den offiziellen Quellen und speichert Änderungen direkt.") }}</span>
                         <span class="first-run-todo-state" data-role="state" aria-live="polite"></span>
                         <details class="tool-details first-run-todo-details" data-role="details" hidden>
                             <summary>{{ t("Details anzeigen") }}</summary>
                             <div data-role="details-content" tabindex="0" aria-label="{{ t('Details zur Item-Datenbank') }}"></div>
                         </details>
                     </div>
-                    <button class="btn btn-primary btn-sm" data-role="run" type="button">{{ t("Jetzt laden") }}</button>
+                    <button class="btn btn-primary btn-sm" data-role="run" type="button">{{ t("Prüfen und speichern") }}</button>
                 </li>
                 <li class="first-run-todo" data-first-run-todo="icons">
                     <span class="first-run-todo-mark" data-role="mark" aria-hidden="true">○</span>
@@ -1238,7 +1236,7 @@
                     <button class="btn btn-primary btn-sm" data-role="run" type="button">{{ t("Jetzt laden") }}</button>
                 </li>
             </ul>
-            <p class="first-run-footnote">{{ t("Beides lässt sich später jederzeit erneut ausführen: Werkzeuge → Item-DB bzw. Werkzeuge → Icons.") }}</p>
+            <p class="first-run-footnote">{{ t("Eine Vorschau findest du unter Werkzeuge → Item-Daten. Icons verwaltest du unter Werkzeuge → Icons.") }}</p>
             <div class="modal-actions">
                 <button id="btnFirstRunSetupClose" class="btn btn-secondary" type="button">{{ t("Später") }}</button>
             </div>

@@ -181,6 +181,8 @@ def test_saved_update_refresh_cause_remains_in_details_across_preview_until_refr
             reloaded = false;
             const saved = await controller.run(false, true);
             assert.match(saved.reload_warning, /Editor neu starten/);
+            assert.match(nodes.updateDbResult.textContent, /Gespeichert, noch nicht aktiv/);
+            assert.doesNotMatch(nodes.updateDbResult.textContent, /bereits aktuell|Kein Update erforderlich|übernommen|Update anwenden/i);
             assert.match(nodes.updateDbAudit.textContent, /Editor neu starten/);
             await controller.run(true);
             assert.match(nodes.updateDbAudit.textContent, /Editor neu starten/);
@@ -1079,7 +1081,7 @@ def test_verified_current_database_stays_current_when_only_player_refresh_warns(
                         showConfirmDialog: async () => {throw new Error("No further Apply is needed");},
                     });
                     await controller.run(false, true);
-                    assert.equal(apply.disabled, serverReloaded, mode);
+                    assert.equal(apply.disabled, true, mode);
                     assert.equal(check.disabled, false, mode);
                     assert.equal(reloads, Number(serverReloaded), mode);
                     assert.equal(playerReads, 0, mode);
@@ -1093,11 +1095,11 @@ def test_verified_current_database_stays_current_when_only_player_refresh_warns(
                     assert.match(output.textContent, warning, mode);
                     if (serverReloaded) {
                         assert.match(hint.textContent, /Keine Änderungen bei der letzten Prüfung/, mode);
-                        await apply.click();
-                        assert.equal(requests, 1, mode);
                     } else {
-                        assert.match(hint.textContent, /Prüfe zuerst die Vorschau/, mode);
+                        assert.match(hint.textContent, /erneutes Anwenden ist nicht nötig/, mode);
                     }
+                    await apply.click();
+                    assert.equal(requests, 1, mode);
                 }
             })().catch(error => {console.error(error); process.exitCode = 1;});
             """

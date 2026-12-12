@@ -112,11 +112,13 @@
 
     function itemDbSetupFeedback(status) {
         const model = itemDbQualityModel(status?.update_quality);
+        const conflict = status?.status === "conflict";
         return {
+            conflict,
             partial: model.blocked.length > 0,
-            warnings: model.hasWarnings,
+            warnings: conflict || model.hasWarnings,
             reloadWarning: status?.reload_warning || "",
-            details: [status?.reload_warning, model.summary, ...model.lines, ...model.details].filter(Boolean),
+            details: [conflict && status.message, status?.reload_warning, model.summary, ...model.lines, ...model.details].filter(Boolean),
         };
     }
 
@@ -137,7 +139,7 @@
     function itemDbStatusValue(status = null) {
         if (!status) return t("lädt");
         if (status.status === "conflict") return t("Katalogbereich gesperrt");
-        if (status.reload_warning) return t("Item-DB-Aktualisierung fehlgeschlagen.");
+        if (status.reload_warning) return t("Gespeichert, noch nicht aktiv");
         if (status.status === "unavailable") return t("Status nicht verfügbar");
         if (status.status !== "ok") return t("Herkunft fehlt");
         const quality = itemDbQualityModel(status.update_quality);
@@ -146,7 +148,22 @@
         return status.verification?.verified === true ? t("geprüft") : t("Prüfung offen");
     }
 
-    function itemDbSourceText(status = null) {
+    function storedSources(status) {
+        const release = status?.source_version?.resource_pack_release;
+        const sections = status?.update_quality?.sections || {};
+        const labels = {items: "Items", effects: "Effekte", enchants: "Verzauberungen"};
+        const keys = Object.keys(labels);
+        const versions = new Set([release, ...keys.map(key => sections[key]?.release)].filter(Boolean));
+        const mixed = versions.size > 1;
+        const incomplete = keys.some(key => sections[key]) && keys.some(key => !sections[key]?.release);
+        let label = release ? `Mojang ${release}` : "";
+        if (mixed) label = t("Verschiedene Quellenstände");
+        else if (incomplete && release) label = t("Mojang {release} (Teilprüfung)", {release});
+        const details = mixed || incomplete ? keys.map(key => `${t(labels[key])}: ${sections[key]?.release || t("Nicht dokumentiert")}`) : [];
+        return {label, details};
+    }
+
+    function itemDbSourceText(status = null, sources = storedSources(status)) {
         if (!status) return t("Status wird geladen");
         if (status.status === "conflict") return status.message || t("Katalogbereich gesperrt");
         if (status.reload_warning) return status.reload_warning;
@@ -154,8 +171,8 @@
         const meta = status.source_version || {};
         if (status.source_version_present) {
             const parts = [];
-            if (meta.resource_pack_release) parts.push(`Mojang ${meta.resource_pack_release}`);
-            const verified = formatItemDbTime(status.verification?.verified_at);
+            if (sources.label) parts.push(sources.label);
+            const verified = status.verification?.verified === true && formatItemDbTime(status.verification.verified_at);
             const generated = formatItemDbTime(meta.generated_at);
             if (verified) parts.push(t("geprüft {when}", { when: verified }));
             else if (generated) parts.push(t("erzeugt {when}", { when: generated }));
@@ -270,7 +287,9 @@
         historyEntries = null,
     } = {}) {
         const dbRank = itemDbStatusRank(itemDbStatus);
-        const sourceLine = itemDbSourceText(itemDbStatus);
+        const sources = storedSources(itemDbStatus);
+        const sourceLine = itemDbSourceText(itemDbStatus, sources);
+        const warning = itemDbStatus?.reload_warning || [itemDbStatusValue(itemDbStatus), itemDbStatus?.status !== "ok" && sourceLine].filter(Boolean).join(" · ");
         const statusClass = statusSeverityClass(dbRank);
         const pathText = itemDbStatus?.path || appItemDbPath || "item_db.json";
         const historyText = itemDbStatus?.history_count
@@ -279,8 +298,8 @@
         return `
             <div class="item-db-status-hero ${statusClass}">
                 <div>
-                    <div class="item-db-version-line"><strong>${t("Aktive Item-Datenbank")}</strong><span>${escapeHtml(itemDbStatus?.source_version?.resource_pack_release ? `Mojang ${itemDbStatus.source_version.resource_pack_release}` : t("Herkunft fehlt"))}</span></div>
-                    ${dbRank ? `<small>${escapeHtml(itemDbStatusValue(itemDbStatus))} · ${escapeHtml(sourceLine)}</small>` : ""}
+                    <div class="item-db-version-line"><strong>${t("Gespeicherter Quellenstand")}</strong><span>${escapeHtml(sources.label || t("Herkunft fehlt"))}</span></div>
+                    ${dbRank ? `<small>${escapeHtml(warning)}</small>` : ""}
                 </div>
                 <span>${escapeHtml(itemDbCountsText(itemDbStatus))}</span>
             </div>
@@ -288,7 +307,7 @@
             <details class="tool-details" data-db-details><summary>${t("Technische Details")}</summary>
             <dl class="tool-facts">
                 <div><dt>${t("Prüfnachweis")}</dt><dd>${escapeHtml(itemDbStatusValue(itemDbStatus))} · ${t("Bestätigt die gespeicherte Datenbank und ihre Quellenmetadaten, nicht die Aktualität oder Spielkompatibilität.")}</dd></div>
-                <div><dt>${t("Aktive Item-Datenbank")}</dt><dd>${escapeHtml(sourceLine)}</dd></div>
+                <div><dt>${t("Gespeicherter Quellenstand")}</dt><dd>${escapeHtml(sources.details.length ? sources.details.join(" · ") : sourceLine)}</dd></div>
                 <div><dt>${t("Schema")}</dt><dd>v${escapeHtml(itemDbStatus?.schema_version || "?")} · ${escapeHtml(historyText)}</dd></div>
                 <div><dt>${t("Pfad")}</dt><dd>${escapeHtml(pathText)}</dd></div>
             </dl>

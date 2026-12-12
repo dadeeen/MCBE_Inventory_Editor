@@ -1812,7 +1812,7 @@ firstRunSetupController = window.MCBEFirstRunSetupView.createInventoryFirstRunSe
     // browser changes without surviving a /data reset incorrectly.
     isItemDbPending: () => {
         if (!itemDbStatus || itemDbStatus.status === "unavailable" || itemDbStatus.reload_warning) return null;
-        return itemDbStatus.verification?.verified !== true;
+        return itemDbStatus.status === "conflict" || itemDbStatus.verification?.verified !== true;
     },
     isIconsPending: () => {
         if (["loading", "unavailable"].includes(iconSourceSummary?.status)) return null;
@@ -1822,7 +1822,7 @@ firstRunSetupController = window.MCBEFirstRunSetupView.createInventoryFirstRunSe
     getItemDbFeedback: () => window.MCBEDataSourceView.itemDbSetupFeedback(itemDbStatus),
     getStatusError: id => (id === "icons" ? iconSourceSummary?.message : itemDbStatus?.reload_warning || itemDbStatus?.message) || "",
     // The setup row confirms the forced update, so no second dialog is needed.
-    runItemDbUpdate: () => updateDbController.run(false, true, { only: null }),
+    runItemDbUpdate: () => updateDbController.run(false, true, { only: null, fresh: true }),
     runIconsUpdate: () => iconSourcesController.updateVanillaIcons(),
     refreshItemDbStatus: () => loadItemDbStatus(),
     refreshIconSources: () => loadLocalIconIndex({ rescan: false, throwOnError: true }),

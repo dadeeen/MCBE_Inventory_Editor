@@ -15,7 +15,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .runtime_data import atomic_write_private_text
+from .item_db_transaction import ItemDbChangedError
+from .runtime_data import BUNDLED_ITEM_DB_JSON, atomic_write_private_text
 from .update_db_report import snapshot_update_quality
 
 RESOURCE_PACK_SOURCE_FIELDS = (
@@ -55,7 +56,8 @@ VERIFICATION_SCHEMA_VERSION = 1
 UPDATER_CONTRACT_VERSION = 12
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
-UPDATE_REVIEW_SCHEMA_VERSION = 3
+UPDATE_REVIEW_SCHEMA_VERSION = 4
+ENCHANTMENT_MAX_LEVELS_PATH = BUNDLED_ITEM_DB_JSON.with_name("enchantment_max_levels.json")
 UPDATE_REVIEW_PLAN_FILENAME = "update_review_plan.json"
 ITEM_LISTING_CACHE_SCHEMA_VERSION = 1
 ITEM_LISTING_CACHE_FILENAME = "microsoft_item_listing_snapshot.json"
@@ -230,6 +232,15 @@ def validate_resource_pack_archive(archive: Path, metadata: Mapping[str, Any]) -
     return archive_hash
 
 
+def base_file_hashes(item_db_path: Path, source_version_path: Path, source_version_history_path: Path) -> tuple[str | None, ...]:
+    """Hash the base generation in transaction target order, including absent files."""
+    return (
+        _review_file_state(item_db_path, required=True)["sha256"],
+        _review_file_state(source_version_path, required=False).get("sha256"),
+        _review_file_state(source_version_history_path, required=False).get("sha256"),
+    )
+
+
 def _update_input_snapshot(
     *,
     update_cache_dir: Path,
@@ -237,6 +248,7 @@ def _update_input_snapshot(
     source_version_path: Path,
     source_version_history_path: Path,
     scope: str | None,
+    expected_hashes: tuple[str | None, ...] | None = None,
 ) -> dict[str, Any]:
     """Bind a dry run to mutable input states, independently of source validity."""
 
@@ -280,21 +292,28 @@ def _update_input_snapshot(
     if normalized_scope in {"all", "items"}:
         item_listing, item_listing_content_hash = _review_item_listing_state(update_cache_dir / ITEM_LISTING_CACHE_FILENAME)
 
+    # A persistent preview cache can outlive the image that supplied the
+    # reviewed limits, names and numeric IDs. Only the short-lived plan is
+    # bound to these inputs, not the receipt for the last completed update.
+    references = {"catalog": _review_file_state(BUNDLED_ITEM_DB_JSON, required=True)}
+    if normalized_scope in {"all", "enchants"}:
+        references["enchantments"] = _review_file_state(ENCHANTMENT_MAX_LEVELS_PATH, required=False)
+    base_files = base_file_hashes(item_db_path, source_version_path, source_version_history_path)
+    if expected_hashes is not None and base_files != expected_hashes:
+        raise ItemDbChangedError
     token_payload = {
         "schema_version": UPDATE_REVIEW_SCHEMA_VERSION,
         "updater_contract_version": UPDATER_CONTRACT_VERSION,
         "scope": normalized_scope,
+        "references": references,
         "resource_pack": {**resource_identity, "archive_sha256": archive_hash},
         "microsoft_item_listing": item_listing,
-        "base_files": {
-            "item_db": _review_file_state(item_db_path, required=True),
-            "source_version": _review_file_state(source_version_path, required=False),
-            "source_version_history": _review_file_state(source_version_history_path, required=False),
-        },
+        "base_files": base_files,
     }
     return {
         "token": _canonical_sha256(token_payload),
         "scope": normalized_scope,
+        "missing_enchantment_table": references.get("enchantments", {}).get("exists") is False,
         "resource_pack_release": resource_identity["resource_pack_release"],
         "resource_pack_asset": resource_identity["resource_pack_asset"],
         "microsoft_item_listing_content_hash": item_listing_content_hash,
@@ -321,6 +340,7 @@ def _validate_review_plan(plan: object, snapshot: Mapping[str, Any]) -> dict[str
         not isinstance(blocked, dict)
         or not set(blocked) <= requested
         or set(blocked) == requested
+        or (snapshot["missing_enchantment_table"] and "enchants" not in blocked)
         or any(not isinstance(reason, str) or not reason.strip() for reason in blocked.values())
     ):
         raise UpdateReviewError("Der gespeicherte Dry-Run-Prüfplan hat keine gültigen freigegebenen Bereiche.")

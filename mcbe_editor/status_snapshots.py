@@ -174,10 +174,8 @@ def item_db_status_snapshot(app_config: Any, item_data_module: Any, app_root: Pa
         "source_version_present": has_source_metadata,
         "verification": verification,
         "update_quality": snapshot_update_quality(source_version.get("update_quality")),
-        # True while the shipped snapshot is still the active one. ``is_bundled``
-        # cannot answer this: the bundled database is copied into the writable data
-        # directory on first start, so it stops being "bundled" by path long before
-        # any update runs.
+        # Source metadata equality alone says nothing about the effective
+        # values after the editor has applied bundled corrections.
         "matches_bundled_snapshot": bool(bundled_source_version) and source_version == bundled_source_version,
         "source_version_path": app_config.source_version_path,
         "source_version_history_path": app_config.source_version_history_path,

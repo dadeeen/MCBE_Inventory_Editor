@@ -26,6 +26,10 @@ class ItemDbRecoveryError(RuntimeError):
     """Persistent state cannot safely be recovered; leave the journal intact."""
 
 
+class ItemDbChangedError(RuntimeError):
+    """The files on disk no longer match the update's starting generation."""
+
+
 def configured_targets(item_db_path, source_version_path, source_version_history_path) -> tuple[Path, ...]:
     paths = [item_db_path, source_version_path, source_version_history_path]
     if not all(paths):
@@ -151,7 +155,7 @@ def recover_item_db(targets: tuple[Path, ...]) -> str:
 
 
 @contextmanager
-def item_db_transaction(targets: tuple[Path, ...]) -> Iterator[None]:
+def item_db_transaction(targets: tuple[Path, ...], *, expected_hashes: tuple[str | None, ...] | None = None) -> Iterator[None]:
     targets = configured_targets(*targets)
     with locked_operation(f"item-db-transaction:{targets[0].name}", root=targets[0].parent):
         _recover_locked(targets)
@@ -161,6 +165,9 @@ def item_db_transaction(targets: tuple[Path, ...]) -> Iterator[None]:
             entries.append(
                 {"path": str(target), "old": base64.b64encode(content).decode("ascii") if content is not None else None, "old_sha256": _digest(content)}
             )
+        # Check the actual rollback snapshots before even preparing a journal.
+        if expected_hashes is not None and tuple(entry["old_sha256"] for entry in entries) != expected_hashes:
+            raise ItemDbChangedError
         journal = {"version": 1, "phase": "prepared", "entries": entries}
         _save_journal(journal_path(targets), journal)
         try:

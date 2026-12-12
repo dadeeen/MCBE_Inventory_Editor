@@ -34,7 +34,7 @@ def boundary(name):
         time.sleep(60)
     else:
         os._exit(91)
-for name, point in [("write_all_dicts", "items"), ("write_source_version", "source"), ("append_source_version_history", "history")]:
+for name, point in [("write_item_db", "items"), ("write_source_version", "source"), ("append_source_version_history", "history")]:
     original = getattr(update_db, name)
     def wrapped(*args, _original=original, _point=point, **kwargs):
         result = _original(*args, **kwargs)
@@ -47,9 +47,11 @@ def save(path, data):
     boundary(data["phase"])
 transaction._save_journal = save
 update_db.commit_update_files(
-    {"minecraft:stone": ("Stein", "Stone")}, {}, {},
-    block_only_items=[], block_items=[], addable_items=["minecraft:stone"],
-    write_item_db=True, source_metadata={"resource_pack_release": "new"}, verify_item_db=True,
+    item_db_payload=update_db.build_item_db_payload(
+        {"minecraft:stone": ("Stein", "Stone")}, {}, {},
+        block_only_items=[], block_items=[], addable_items=["minecraft:stone"],
+    ),
+    source_metadata={"resource_pack_release": "new"}, verify_item_db=True,
 )
 """
 

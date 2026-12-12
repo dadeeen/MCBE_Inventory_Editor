@@ -34,7 +34,9 @@ Alle drei Varianten verwenden denselben Editor. Die Release-ZIPs findest du unte
 
 ### Assistent für Item-Daten und Icons
 
-Du kannst sofort eine Welt öffnen. Der Editor bringt Item-Daten mit und zeigt für fehlende Icons Ersatzsymbole. Wenn eine Prüfung oder ein Download ansteht, findest du unter der Weltenliste den Button **Assistent öffnen**. Du kannst die Daten auch später unter **Werkzeuge** aktualisieren.
+Du kannst sofort eine Welt öffnen. Der Editor bringt Item-Daten mit und zeigt für fehlende Icons Ersatzsymbole. Mit **Assistent öffnen** unter der Weltenliste kannst du die Daten online abgleichen und Änderungen direkt speichern.
+
+Für eine Vorschau wähle **Werkzeuge → Item-Daten → Update-Vorschau**. Der Editor prüft nur auf Anfrage online. Die Vorschau zeigt, was sich im Editor ändert. Unter **Details anzeigen** siehst du auch Ergänzungen in der gespeicherten Datei, die schon durch die mitgelieferten Daten aktiv waren.
 
 ## Warum es dieses Projekt gibt
 

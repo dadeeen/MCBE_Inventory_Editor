@@ -80,7 +80,7 @@
             }
             const result = results[id];
             const saved = id === "item_db" && window.MCBEUpdateDbView.catalogDataSaved(result);
-            const confirmedCurrent = result?.outcome === "current" && result.item_db?.verification?.verified === true;
+            const confirmedCurrent = result?.outcome === "current" && result.item_db?.verification?.verified === true && !feedback.conflict;
             const failed = result?.outcome === "failed" || (result?.success === false && !saved && !result.scan_warning);
             const error = unknown ? getStatusError(id) || statusErrors[id] || errors[id] : errors[id];
             const partial = !failed && !done && (feedback.partial || result?.outcome === "partial" || (id === "icons" && (result?.client_warning || result?.scan_warning)));
@@ -88,18 +88,19 @@
             const resultNotes = [result?.error, result?.hint, result?.reload_warning, result?.client_warning, result?.scan_warning,
                 ...(window.MCBEDataSourceView?.itemDbBlockedMessages(result?.summary?.blocked) || [])].filter(Boolean);
 
-            if (mark) mark.textContent = done ? "✓" : busy ? "⋯" : partial ? "!" : unknown ? "–" : "○";
+            if (mark) mark.textContent = done ? "✓" : busy ? "⋯" : partial || feedback.conflict ? "!" : unknown ? "–" : "○";
             if (row.item) {
                 row.item.classList.toggle("is-done", done);
                 row.item.classList.toggle("is-running", busy);
                 row.item.classList.toggle("is-error", Boolean(failed || error) && !done && !busy && !partial && !saved && !confirmedCurrent);
                 row.item.classList.toggle("is-unknown", unknown);
-                row.item.classList.toggle("is-warning", Boolean(partial || ((saved || confirmedCurrent) && error)) && !done && !busy);
+                row.item.classList.toggle("is-warning", Boolean(partial || feedback.conflict || ((saved || confirmedCurrent) && error)) && !done && !busy);
             }
             if (state) {
                 if (done) state.textContent = feedback.warnings || (keepResultNotes && resultNotes.length)
                     ? t("Erledigt. Hinweise in den Details.") : t("Erledigt.");
                 else if (busy) state.textContent = running[id] === "status" ? t("Status wird geprüft…") : t("Wird geladen…");
+                else if (feedback.conflict) state.textContent = t("Katalogbereich gesperrt. Details prüfen.");
                 else if (failed) state.textContent = window.MCBEUpdateDbView.sourceFailureMessage(result) || t("Fehlgeschlagen. Details prüfen.");
                 else if (unknown && feedback.reloadWarning) state.textContent = t("Bitte den Editor neu starten.");
                 else if (unknown && confirmedCurrent) state.textContent = t("Datenbank geprüft. Status erneut prüfen.");
@@ -115,7 +116,8 @@
             if (button) {
                 button.disabled = done || TODO_IDS.some(todo => running[todo]) || (locked && !unknown);
                 button.textContent = done ? t("Erledigt") : unknown ? t("Status erneut prüfen")
-                    : failed || partial ? t("Erneut versuchen") : iconHint ? t("Icons abgleichen") : t("Jetzt laden");
+                    : failed || partial ? t("Erneut versuchen") : id === "item_db" ? t("Prüfen und speichern")
+                    : iconHint ? t("Icons abgleichen") : t("Jetzt laden");
                 button.style.display = done ? "none" : "";
             }
             if (details && detailsContent) {

@@ -28,7 +28,7 @@ def test_updater_and_runtime_agree_on_numeric_catalogs(tmp_path, monkeypatch):
     levels = update_db.load_local_enchantment_max_levels()
     merged_effects = update_db.merge_effects(effects, list(effect_ids), {}, {}, effect_ids)
     merged_enchantments = update_db.merge_enchantments(enchantments, [(name, 1) for name in enchantment_ids], {}, {}, levels, enchantment_ids)
-    update_db.write_all_dicts(items, merged_effects, merged_enchantments)
+    update_db.write_item_db(update_db.build_item_db_payload(items, merged_effects, merged_enchantments))
     runtime_after = _load_item_database_file(path)
 
     def normalize(entries):
@@ -101,7 +101,7 @@ def test_engine_reviewed_effect_survives_older_samples_and_persistent_catalog(tm
     merged = update_db.merge_effects(effects, older_registry, {}, {}, numeric_ids)
     assert merged[38] == freezing
     assert merged == runtime_before["EFFECTS"]
-    update_db.write_all_dicts(items, merged, enchantments)
+    update_db.write_item_db(update_db.build_item_db_payload(items, merged, enchantments))
     assert _load_item_database_file(path)["EFFECTS"][38] == freezing
     assert json.loads(path.read_text(encoding="utf-8"))["behavior_item_source"] == raw["behavior_item_source"]
     assert update_db.merge_effects(merged, older_registry, {}, {}, numeric_ids) == merged

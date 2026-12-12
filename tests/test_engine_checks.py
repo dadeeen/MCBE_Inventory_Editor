@@ -725,9 +725,22 @@ def test_failed_create_recovers_only_the_container_with_its_unique_owner_label(t
 
 
 def test_ignoring_only_json_does_not_make_generated_worlds_safe_to_place_in_git(tmp_path, monkeypatch):
+    import os
     import subprocess
     from scripts.engine_checks import runner
 
+    # On Windows patch.dict(os.environ, ...) can drop empty GIT_CONFIG_VALUE_*
+    # entries from the inherited environment while Python still has them.
+    run = subprocess.run
+
+    def run_git(command, **kwargs):
+        result = run(command, env=os.environ.copy(), **kwargs)
+        # A Git error must never count as a successful test of the ignore rule.
+        if command[:2] == ["git", "check-ignore"]:
+            assert result.returncode == 1
+        return result
+
+    monkeypatch.setattr(subprocess, "run", run_git)
     subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True, capture_output=True)
     (tmp_path / ".gitignore").write_text("*.json\n", encoding="utf-8")
     monkeypatch.setattr(runner, "ROOT", tmp_path)

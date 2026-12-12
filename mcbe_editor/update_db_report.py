@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any
 
-from .item_name_policy import is_expected_item_name_difference
+from .item_catalog_file import read_catalog_file, stack_limit_key
+from .item_name_policy import catalog_display_names, is_expected_item_name_difference
 from .item_registry_policy import is_non_item_lang_key_id
 
 REPORT_PREFIX = "MCBE_UPDATE_REPORT_V1:"
@@ -119,6 +121,48 @@ def diff_counts(old: dict, new: dict) -> dict:
     }
 
 
+def _limit_key(db: dict, key: str) -> str:
+    return stack_limit_key(key, db["STACK_LIMITS"], db["COMPAT_ITEM_ALIASES"])
+
+
+def _catalog_sections(db: dict, limit_keys: set[str]) -> dict[str, dict]:
+    return {
+        "items": catalog_display_names(db["ITEMS"], db["ADDABLE_ITEM_IDS"], db["BLOCK_ONLY_ITEM_IDS"], db["COMPAT_ITEM_ALIASES"]),
+        "stack_limits": {key: value for key in limit_keys if (value := db["STACK_LIMITS"].get(_limit_key(db, key))) is not None},
+        "durability": db["DURABILITY"],
+        "effects": db["EFFECTS"],
+        "enchants": db["ENCHANTMENTS"],
+        "addable_items": dict.fromkeys(db["ADDABLE_ITEM_IDS"]),
+        "block_items": dict.fromkeys(db["BLOCK_ITEM_IDS"]),
+        "block_only_items": dict.fromkeys(db["BLOCK_ONLY_ITEM_IDS"]),
+        "unreviewed_items": dict.fromkeys(db["UNREVIEWED_ITEM_IDS"]),
+        **db["ITEM_COMPONENTS"],
+    }
+
+
+def effective_changes(path: Path, bundled_path: Path, candidate: dict, sections: dict) -> dict | None:
+    """Compare the catalogs the editor would load, including source precedence changes."""
+    try:
+        before = read_catalog_file(path, bundled_path=bundled_path)
+        after = read_catalog_file(path, bundled_path=bundled_path, candidate=candidate)
+    except (OSError, ValueError):
+        return None
+    if before["ITEM_DB_CONFLICTS"] or after["ITEM_DB_CONFLICTS"]:
+        return None
+    # Compare each active limit once, including aliases that lose or gain a canonical limit.
+    limit_keys = {key for db in (before, after) for key in db["STACK_LIMITS"] if _limit_key(db, key) == key}
+    old, new = _catalog_sections(before, limit_keys), _catalog_sections(after, limit_keys)
+    counts = {key: diff_counts(old[key], values) for key, values in new.items()}
+    # A stored addition only counts as already active when the same ID has
+    # exactly that value on both sides of the editor comparison.
+    original, proposed = sections.get("stack_limits", ({}, {}))
+    already_active = sum(
+        original.get(key) != value and before["STACK_LIMITS"].get(_limit_key(before, key)) == after["STACK_LIMITS"].get(_limit_key(after, key)) == value
+        for key, value in proposed.items()
+    )
+    return {"sections": {key: diff for key, diff in counts.items() if any(diff.values())}, "already_active_limits": already_active}
+
+
 def audit_items(items, addable, stack_limits, durability, source_names, component_limits, reviewed_limits):
     """Check structure and available source facts, without claiming engine equivalence."""
     issues = []
@@ -184,7 +228,14 @@ def describe_changes(sections):
     return details
 
 
-def build_report(*, scope, release, sections, metadata_changed, audit, blocked, previous_release=None, quality=None):
+def build_report(*, scope, release, sections, metadata_changed, audit, blocked, previous_release=None, previous_quality=None, quality=None):
+    previous_sections = (previous_quality or {}).get("sections", {})
+    previous_mixed = False
+    if previous_sections:
+        requested = (scope,) if scope else ("items", "effects", "enchants")
+        releases = {previous_sections.get(section, {}).get("release") for section in requested}
+        previous_mixed = len(releases - {None}) > 1
+        previous_release = next(iter(releases)) if len(releases) == 1 else None
     counts = {name: diff_counts(old, new) for name, (old, new) in sections.items()}
     changed = {name for name, values in counts.items() if any(values.values())}
     metadata_changed = metadata_changed or "confirmed_item_labels" in changed
@@ -196,6 +247,7 @@ def build_report(*, scope, release, sections, metadata_changed, audit, blocked, 
         "scope": scope or "all",
         "release": release,
         "previous_release": previous_release,
+        "previous_mixed": previous_mixed,
         "status": "incomplete" if incomplete else "available" if changed else "metadata_only" if metadata_changed else "current",
         "sections": counts,
         "change_details": describe_changes(sections),

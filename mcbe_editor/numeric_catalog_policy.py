@@ -19,6 +19,28 @@ class NumericCatalogConflictError(ValueError):
         return {"reason": str(self), "ids": self.ids}
 
 
+def numeric_key_conflicts(raw: dict) -> dict:
+    """Detect distinct JSON keys such as "1" and "01" before conversion to integers."""
+    conflicts = {}
+    for section in ("effects", "enchantments"):
+        entries = raw.get(section)
+        if not isinstance(entries, dict):
+            continue
+        seen: set[int] = set()
+        duplicates = set()
+        for key in entries:
+            try:
+                number = int(key)
+            except (TypeError, ValueError):
+                continue  # Invalid keys are handled by the respective catalog reader.
+            if number in seen:
+                duplicates.add(number)
+            seen.add(number)
+        if duplicates:
+            conflicts[section] = NumericCatalogConflictError("Kollidierende Einträge im numerischen Katalog.", section=section, ids=duplicates).details()
+    return conflicts
+
+
 def numeric_catalog_conflict_messages(conflicts: dict) -> list[str]:
     """Translate diagnostics at the request boundary, not during catalog loading."""
     labels = {"effects": t("Effekte"), "enchantments": t("Verzauberungen")}

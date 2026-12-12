@@ -6,6 +6,7 @@ import base64
 import copy
 import hashlib
 import json
+import sys
 from unittest.mock import Mock
 
 import pytest
@@ -13,6 +14,139 @@ import pytest
 from tests.test_update_db import update_db
 from tests.test_update_source_quality import _members
 from tests.test_update_source_quality import updater as updater
+
+
+@pytest.mark.parametrize("full_noop", [False, True])
+def test_external_edit_at_confirmation_is_neither_overwritten_nor_certified(updater, monkeypatch, full_noop):
+    if full_noop:
+        assert updater.run()[0] == 0
+        assert updater.run("--dry-run")[1]["status"] == "current"
+    else:
+        db = updater.read_db()
+        db["effects"] = {}
+        updater.write_db(db)
+    edited = {}
+
+    def edit_while_confirming(_prompt):
+        db = updater.read_db()
+        db["items"]["minecraft:stone"] = ["Mein Stein", "My Stone"]
+        updater.write_db(db)
+        edited.update(updater.snapshot())
+        return "j"
+
+    monkeypatch.setattr("builtins.input", edit_while_confirming)
+    monkeypatch.setattr(sys, "argv", ["update_db.py", "--cache", *([] if full_noop else ["--only", "effects"])])
+    with pytest.raises(RuntimeError, match="während der Prüfung geändert"):
+        update_db.main()
+    assert updater.snapshot() == edited
+    assert not update_db.item_db_transaction.journal_path((update_db.ITEM_DB_PATH,)).exists()
+    if full_noop:
+        assert not update_db.item_db_verification.item_db_verification_snapshot(updater.read_metadata(), update_db.ITEM_DB_PATH)["verified"]
+
+
+@pytest.mark.parametrize("target", ["ITEM_DB_PATH", "SOURCE_VERSION_JSON", "SOURCE_VERSION_HISTORY"])
+def test_preview_does_not_bind_to_a_concurrent_edit(updater, monkeypatch, target):
+    verification = update_db.item_db_verification
+    original = verification.record_update_review_plan
+
+    def edit_before_receipt(**kwargs):
+        with getattr(update_db, target).open("ab") as stream:
+            stream.write(b" ")
+        original(**kwargs)
+
+    monkeypatch.setattr(verification, "record_update_review_plan", edit_before_receipt)
+    with pytest.raises(RuntimeError, match="während der Prüfung geändert"):
+        updater.run("--only", "effects", "--dry-run")
+    assert not (update_db.CACHE_DIR / verification.UPDATE_REVIEW_PLAN_FILENAME).exists()
+
+
+@pytest.mark.parametrize("defaults", [None, "legacy", {"max_damage": 123, "max_data_value": 654, "extra": True}])
+def test_item_update_handles_legacy_defaults_and_preserves_valid_settings(updater, defaults):
+    db = updater.read_db()
+    db["defaults"] = defaults
+    db["items"].pop("minecraft:stone")
+    updater.write_db(db)
+    before = updater.snapshot()
+    assert updater.run("--only", "items", "--dry-run")[0] == 0
+    assert updater.snapshot() == before
+    assert updater.run("--only", "items")[0] == 0
+    expected = defaults if isinstance(defaults, dict) else {"max_damage": 1561, "max_data_value": 32767}
+    assert updater.read_db()["defaults"] == {**expected, "max_stack": 1}
+
+
+@pytest.mark.parametrize(("section", "scope"), [("effects", "effects"), ("enchantments", "enchants")])
+def test_numeric_key_collision_blocks_only_that_section_and_keeps_entry_order(updater, section, scope):
+    from mcbe_editor.item_catalog_file import read_catalog_file
+
+    db = updater.read_db()
+    db["items"].pop("minecraft:stone")
+    db[section]["01"] = ["Eigener Name", "Custom", *db[section]["1"][2:]]
+    updater.write_db(db)
+    before = read_catalog_file(update_db.ITEM_DB_PATH, bundled_path=update_db.BUNDLED_ITEM_DB_JSON)
+    assert set(before["ITEM_DB_CONFLICTS"]) == {section}
+    assert before["ITEM_DB_CONFLICTS"][section]["ids"] == [1]
+    assert updater.run("--only", "items")[0] == 0
+    assert "minecraft:stone" in updater.read_db()["items"]
+    assert list(updater.read_db()[section].items()) == list(db[section].items())
+    after = read_catalog_file(update_db.ITEM_DB_PATH, bundled_path=update_db.BUNDLED_ITEM_DB_JSON)
+    assert after[section.upper()] == before[section.upper()]
+    code, report = updater.run("--only", scope)
+    assert code == 1
+    assert report["blocked"][0]["section"] == section.upper()
+    assert list(updater.read_db()[section].items()) == list(db[section].items())
+
+
+def test_previous_release_follows_the_requested_section_after_a_partial_update(updater):
+    assert updater.run()[0] == 0
+    release = update_db.read_release_metadata()
+    release["resource_pack_release"] = "v999.0.1"
+    release["resource_pack_url"] = release["resource_pack_url"].replace("v999.0.0", "v999.0.1")
+    updater.write_source()
+    assert updater.run("--only", "effects")[0] == 0
+    assert updater.run("--dry-run", "--only", "enchants")[1]["previous_release"] == "v999.0.0"
+    assert updater.run("--dry-run", "--only", "effects")[1]["previous_release"] == "v999.0.1"
+    report = updater.run("--dry-run")[1]
+    assert report["previous_release"] is None
+    assert report["previous_mixed"] is True
+
+
+def test_entirely_blocked_attempt_preserves_last_source_and_history(updater):
+    assert updater.run()[0] == 0
+    before = updater.snapshot()
+    previous = updater.read_metadata()
+    release = update_db.read_release_metadata()
+    release["resource_pack_release"] = "v999.0.1"
+    release["resource_pack_url"] = release["resource_pack_url"].replace("v999.0.0", "v999.0.1")
+    broken = _members()
+    broken["metadata/vanilladata_modules/mojang-items.json"] = "{}"
+    updater.write_source(broken)
+    code, report = updater.run("--only", "items")
+    assert code == 1
+    assert report["status"] == "incomplete"
+    assert "effective" not in report
+    after = updater.snapshot()
+    assert after["item_db.json"] == before["item_db.json"]
+    assert after["source_version_history.json"] == before["source_version_history.json"]
+    stored = updater.read_metadata()
+    assert update_db.source_identity_from_metadata(stored) == update_db.source_identity_from_metadata(previous)
+    assert stored["update_quality"]["sections"]["items"]["attempted_release"] == "v999.0.1"
+    assert update_db.item_db_verification.VERIFICATION_FIELD not in stored
+
+
+def test_preview_and_apply_compare_the_same_effective_catalog(updater):
+    db = updater.read_db()
+    db["effects"] = {}
+    updater.write_db(db)
+    before = updater.snapshot()
+    code, preview = updater.run("--only", "effects", "--dry-run")
+    assert code == 0
+    assert updater.snapshot() == before
+    assert preview["sections"]["effects"]["added"] > 0
+    assert "effects" not in preview["effective"]["sections"]
+    code, result = updater.run("--only", "effects")
+    assert code == 0
+    assert result["effective"] == preview["effective"]
+    assert updater.read_db()["effects"]
 
 
 @pytest.mark.parametrize("dry_run", [False, True])

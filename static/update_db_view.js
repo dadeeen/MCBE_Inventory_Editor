@@ -7,9 +7,9 @@
     const EMPTY_OUTPUT = t("Noch keine Prüfung ausgeführt.");
     const outputBuffers = new WeakMap();
     const sectionLabels = {
-        items: "Katalogeinträge", confirmed_item_labels: "Vergleichswerte für Anzeigenamen", stack_limits: "Stapellimits", durability: "Haltbarkeitswerte",
+        items: "Katalogeinträge", display_names: "Anzeigenamen", confirmed_item_labels: "Vergleichswerte für Anzeigenamen", stack_limits: "Stapellimits", durability: "Haltbarkeitswerte",
         effects: "Effekte", enchants: "Verzauberungen", addable_items: "Hinzufügbare Items",
-        block_items: "Block-Items", block_only_items: "Reine Block-IDs",
+        block_items: "Block-Items", block_only_items: "Reine Block-IDs", unreviewed_items: "Ungeprüfte Items",
         enchantable: "Verzauberbare Items", wearable: "Tragbare Items", allow_off_hand: "Nebenhand-Items",
     };
     const issueLabels = {
@@ -88,19 +88,24 @@
         const report = data.summary;
         const quality = window.MCBEDataSourceView?.itemDbQualityModel(report?.quality) || {};
         const state = !data.success ? "incomplete" : report?.status || "unknown";
+        const effective = ["available", "metadata_only"].includes(state) ? report.effective : null;
+        const fileOnly = effective && !Object.keys(effective.sections).length;
+        const needsRestart = !dryRun && data.success && data.update_committed && !data.reloaded && data.reload_warning;
         result.dataset.state = !data.success && !catalogDataSaved(data) ? "failed" : state;
         const titles = {
-            available: t("Datenbank-Aktualisierung verfügbar"), current: t("Keine inhaltlichen Änderungen"),
+            available: fileOnly ? t("Nur die gespeicherte Datei ändert sich") : effective ? t("Änderungen im Editor") : t("Datenbank-Aktualisierung verfügbar"),
+            current: t("Keine inhaltlichen Änderungen"),
             metadata_only: t("Nur Quelleninformationen geändert"), incomplete: t("Prüfung unvollständig oder fehlgeschlagen"),
             unknown: t("Keine Ergebniszusammenfassung verfügbar. Bitte Details prüfen."),
         };
         const outcomeTitles = { current: t("Bereits aktuell"), updated_with_warnings: t("Aktualisiert mit Hinweisen"), partial: t("Teilweise aktualisiert"), failed: t("Fehlgeschlagen – nichts übernommen") };
-        const title = !dryRun && outcomeTitles[data.outcome] ? outcomeTitles[data.outcome]
+        const title = needsRestart ? t("Gespeichert, noch nicht aktiv")
+            : !dryRun && outcomeTitles[data.outcome] ? outcomeTitles[data.outcome]
             : dryRun || state === "current" ? titles[state] || titles.unknown
             : data.success ? t("Aktualisierung abgeschlossen")
                 : data.update_committed ? t("Aktualisierung teilweise übernommen") : t("Aktualisierung fehlgeschlagen");
         add(result, title, "strong");
-        if (state === "current") {
+        if (state === "current" && !needsRestart) {
             add(result, currentResultMessage(data.verification_required === true, only), "p").className = "update-db-mode";
         } else if (dryRun && ["available", "metadata_only"].includes(state)) {
             add(result, t("Vorschau – noch nicht übernommen"), "p").className = "update-db-mode";
@@ -110,19 +115,21 @@
             add(result, sections.length
                 ? t("Die geprüften Änderungen sind gespeichert. Der bisherige Stand für {sections} bleibt erhalten.", {sections: sections.join(", ")})
                 : t("Die geprüften Änderungen sind gespeichert."), "p").className = "update-db-mode";
-        } else if (!dryRun && data.outcome !== "failed" && (data.update_committed || data.reloaded)) {
+        } else if (!dryRun && !needsRestart && !effective && data.outcome !== "failed" && (data.update_committed || data.reloaded)) {
             add(result, t("Änderungen an der Item-Datenbank übernommen."), "p").className = "update-db-mode";
         }
         if (report) {
             const sources = doc.createElement("dl");
             sources.className = "update-db-source-comparison";
-            for (const [label, release] of [
-                [dryRun ? t("Gespeicherter Quellenstand") : t("Quellenstand vor dem Update"), report.previous_release],
-                [t("Geprüfte Quelle"), report.release],
+            const sourceText = release => release ? `Mojang ${release}` : t("Nicht dokumentiert");
+            for (const [label, value] of [
+                [dryRun ? t("Gespeicherter Quellenstand") : t("Quellenstand vor dem Update"),
+                    report.previous_mixed ? t("Verschiedene Quellenstände") : sourceText(report.previous_release)],
+                [t("Geprüfte Quelle"), sourceText(report.release)],
             ]) {
                 const field = doc.createElement("div");
                 add(field, label, "dt");
-                add(field, release ? `Mojang ${release}` : t("Nicht dokumentiert"), "dd");
+                add(field, value, "dd");
                 sources.appendChild(field);
             }
             auditEl.appendChild(sources);
@@ -139,13 +146,29 @@
         if (data.reload_warning) add(result, t("Bitte den Editor neu starten."));
         else if (data.client_warning) add(result, t("Hinweise zum weiteren Vorgehen stehen in den Details."));
         else if (sourceFailureMessage(data)) add(result, sourceFailureMessage(data));
+        if (effective) {
+            if (fileOnly) {
+                add(result, t("Die Werte im Editor bleiben gleich."));
+            } else {
+                if (!dryRun) add(result, needsRestart ? t("Änderungen nach dem Neustart") : t("Änderungen im Editor"), "p").className = "update-db-mode";
+                const active = doc.createElement("ul");
+                active.className = "update-db-change-list";
+                for (const [key, counts] of Object.entries(effective.sections)) {
+                    add(active, sectionSummary(key === "items" ? "display_names" : key, counts), "li");
+                }
+                result.appendChild(active);
+            }
+            if (effective.already_active_limits) {
+                add(result, effective.already_active_limits === 1 ? t("Ein Stapellimit war im Editor bereits aktiv.")
+                    : t("{count} Stapellimits waren im Editor bereits aktiv.", {count: number(effective.already_active_limits)}));
+            }
+        }
         const changes = doc.createElement("ul");
         changes.className = "update-db-change-list";
         for (const [key, counts] of Object.entries(report?.sections || {})) {
             if (!(counts.added || counts.removed || counts.changed)) continue;
             const details = report?.change_details?.[key];
-            const primary = ['items', 'stack_limits', 'durability', 'effects', 'enchants'].includes(key);
-            const row = add(primary ? changes : auditEl, "", primary ? "li" : "p");
+            const row = add(changes, "", "li");
             add(row, sectionSummary(key, counts, details), "span");
             if (key === "items" && counts.changed) {
                 add(row, t("Geänderte Katalogeinträge betreffen Anzeigenamen."), "small");
@@ -158,8 +181,11 @@
                 add(row, t("Davon {count} Änderungen ausschließlich an Beschreibungstexten.", {count: number(details.descriptions_only)}), "small");
             }
         }
-        if (changes.childElementCount) result.appendChild(changes);
-        if (report?.status === "available") add(result, t("Der Abgleich berücksichtigt Mojang-Quellen und mitgelieferte Katalogkorrekturen.")).className = "hint-text";
+        if (changes.childElementCount) {
+            const parent = effective ? auditEl : result;
+            add(parent, t("Änderungen an der gespeicherten Datei"), "strong");
+            parent.appendChild(changes);
+        }
         const removedNonItems = report?.change_details?.items?.removed_non_items || [];
         if (removedNonItems.length) {
             add(auditEl, t("Bereinigte Textschlüssel ({count})", {count: removedNonItems.length}), "strong");
@@ -222,7 +248,6 @@
             detailsEl.hidden = !auditEl.childElementCount;
             if (detailsEl.hidden) detailsEl.open = false;
         }
-        if (dryRun && state === "available") add(result, t("Erst „Update anwenden“ übernimmt diese Änderungen. Bis dahin zeigt eine erneute Prüfung dieselben Unterschiede.")).className = "hint-text";
     }
 
     function outputLineType(line) {
@@ -329,13 +354,14 @@
         const append = (text) => appendOutput(outputEl, text);
         let updateRunning = false;
         let reviewedSources = null;
+        let previewExpired = false;
         let currentResult = null;
         let confirming = false;
         const unresolvedRuns = new Map();
         let pendingReloadWarning = "";
 
         function isApplyUnnecessary(only = onlySelect?.value || null) {
-            return currentResult?.only === only && (!currentResult.verificationRequired || only !== null);
+            return previewExpired || (currentResult?.only === only && (!currentResult.verificationRequired || only !== null));
         }
 
         function setUpdateControlsDisabled(disabled) {
@@ -346,12 +372,34 @@
             if (applyButton) applyButton.disabled = disabled || locked || isApplyUnnecessary(only);
             if (onlySelect) onlySelect.disabled = disabled || locked;
             if (clearButton) clearButton.disabled = disabled;
-            if (actionHint) actionHint.textContent = locked ? t("Nur ansehen: Diese Instanz darf keine App-Daten schreiben.")
-                : current && currentResult.verificationRequired
-                ? currentResultMessage(true, only)
-                : current
-                    ? t("Keine Änderungen bei der letzten Prüfung. Für einen neuen Abgleich „Update-Vorschau“ wählen.")
-                    : t("Prüfe zuerst die Vorschau. Erst „Update anwenden“ übernimmt Änderungen an der Item-Datenbank.");
+            if (!actionHint) return;
+            if (locked) actionHint.textContent = t("Nur ansehen: Diese Instanz darf keine App-Daten schreiben.");
+            else if (previewExpired) actionHint.textContent = t("Bereich geändert. Bitte die Vorschau erneut starten.");
+            else if (current && currentResult.needsRestart) actionHint.textContent = t("Ein erneutes Anwenden ist nicht nötig.");
+            else if (current && currentResult.saved) actionHint.textContent = t("Gespeichert. Für einen neuen Abgleich „Update-Vorschau“ wählen.");
+            else if (current && currentResult.verificationRequired) actionHint.textContent = currentResultMessage(true, only);
+            else if (current) actionHint.textContent = t("Keine Änderungen bei der letzten Prüfung. Für einen neuen Abgleich „Update-Vorschau“ wählen.");
+            else if (reviewedSources?.only === only) actionHint.textContent = t("„Update anwenden“ übernimmt die geprüften Änderungen.");
+            else actionHint.textContent = t("Prüfe zuerst die Vorschau. Der Editor sucht nur auf Anfrage online nach Änderungen.");
+        }
+
+        function clearOutput() {
+            if (!outputEl) return;
+            outputBuffers.delete(outputEl);
+            outputEl.textContent = EMPTY_OUTPUT;
+            const wrapper = outputEl.closest?.(".update-db-output-wrapper");
+            if (wrapper) wrapper.hidden = true;
+            const doc = outputEl.ownerDocument;
+            for (const id of ["updateDbResult", "updateDbAudit", "updateDbTechnicalNotes"]) doc?.getElementById?.(id)?.replaceChildren();
+            const details = doc?.getElementById?.("updateDbDetails");
+            if (details) { details.open = false; details.hidden = true; }
+            const log = doc?.getElementById?.("updateDbLogDetails");
+            if (log) log.open = false;
+        }
+
+        function syncScopeSummary() {
+            const summary = onlySelect?.ownerDocument?.getElementById("updateScopeSummary");
+            if (summary) summary.textContent = selectedScopeText(onlySelect);
         }
 
         async function run(dryRun, force = false, options = {}) {
@@ -365,18 +413,17 @@
             }
             updateRunning = true;
             currentResult = null;
+            if (options.fresh) {
+                // The setup wizard requests a fresh full check, independent of the tools preview.
+                reviewedSources = null;
+                previewExpired = false;
+                if (onlySelect) onlySelect.value = options.only || "";
+                syncScopeSummary();
+            }
             setUpdateControlsDisabled(true);
-            outputBuffers.delete(outputEl);
-            outputEl.textContent = EMPTY_OUTPUT;
+            clearOutput();
             const resultEl = outputEl.ownerDocument?.getElementById?.("updateDbResult");
             if (resultEl) { resultEl.textContent = dryRun ? t("Prüfung läuft …") : t("Aktualisierung läuft …"); resultEl.dataset.state = "running"; }
-            const auditEl = outputEl.ownerDocument?.getElementById?.("updateDbAudit");
-            if (auditEl) auditEl.replaceChildren();
-            outputEl.ownerDocument?.getElementById?.("updateDbTechnicalNotes")?.replaceChildren();
-            const detailsEl = outputEl.ownerDocument?.getElementById?.("updateDbDetails");
-            if (detailsEl) { detailsEl.open = false; detailsEl.hidden = true; }
-            const logDetailsEl = outputEl.ownerDocument?.getElementById?.("updateDbLogDetails");
-            if (logDetailsEl) logDetailsEl.open = false;
 
             const mode = dryRun ? t("Prüfung") : t("Update");
             const only = Object.prototype.hasOwnProperty.call(options, "only")
@@ -429,6 +476,7 @@
                 // A partial preview can still bind safe sections to the checked source.
                 const hasPreviewReceipt = dryRun && reviewToken && data.resource_pack_release;
                 if (hasPreviewReceipt) {
+                    previewExpired = false;
                     reviewedSources = { only, token: reviewToken, release: data.resource_pack_release };
                 }
 
@@ -480,12 +528,18 @@
                     }
                     if (!dryRun) {
                         reviewedSources = null;
+                        previewExpired = false;
                     }
                     // A player-view warning does not invalidate the confirmed database state.
-                    if (data.summary?.status === "current" && !reloadWarning) {
+                    if (!dryRun && data.update_committed && !data.reloaded && reloadWarning) {
+                        currentResult = {only, saved: true, needsRestart: true};
+                    } else if (data.summary?.status === "current" && !reloadWarning) {
                         currentResult = {only, verificationRequired: data.verification_required === true};
+                    } else if (!dryRun && data.update_committed && data.reloaded && !reloadWarning &&
+                        ["available", "metadata_only"].includes(data.summary?.status) && (only || data.verification_required !== true)) {
+                        currentResult = {only, saved: true};
                     }
-                    if (currentResult && !clientWarning) {
+                    if (currentResult && !currentResult.saved && !clientWarning) {
                         const message = [currentResultMessage(currentResult.verificationRequired, only), quality.summary].filter(Boolean).join(" ");
                         append("\n" + message);
                         showToast(notice, quality.hasWarnings ? "warning" : "success", 3000);
@@ -560,11 +614,14 @@
         setUpdateControlsDisabled(false);
         dryRunButton?.addEventListener("click", () => run(true, false));
         onlySelect?.addEventListener?.("change", () => {
+            // Going back to the original scope must not silently turn a
+            // reviewed apply into a fresh, unreviewed download.
+            if (reviewedSources && !isApplyUnnecessary(reviewedSources.only)) previewExpired = true;
             reviewedSources = null;
             currentResult = null;
+            clearOutput();
             setUpdateControlsDisabled(updateRunning);
-            const summary = onlySelect.ownerDocument?.getElementById("updateScopeSummary");
-            if (summary) summary.textContent = selectedScopeText(onlySelect);
+            syncScopeSummary();
         });
         applyButton?.addEventListener("click", async () => {
             if (!canWriteAppState() || updateRunning || confirming || isApplyUnnecessary()) return;
@@ -578,22 +635,17 @@
                     t("Bereich: {scope}", {scope: selectedScopeText(onlySelect, only)}) + "\n\n" +
                     (matchingReview
                         ? t("Angewendet werden die zuvor geprüften Quellen (Mojang {release}).", { release: matchingReview.release })
-                        : t("Empfohlen: Zuerst „Update-Vorschau“ wählen und die Vorschau kontrollieren."))
+                        : t("Ohne Vorschau werden die Quellen jetzt online geprüft und Änderungen direkt gespeichert."))
                 );
-                if (ok && canWriteAppState() && !isApplyUnnecessary(only)) await run(false, true, {only});
+                if (ok && matchingReview === reviewedSources && canWriteAppState() && !isApplyUnnecessary(only)) await run(false, true, {only});
             } finally {
                 confirming = false;
             }
         });
         clearButton?.addEventListener("click", () => {
             if (updateRunning) return;
-            if (outputEl) {
-                outputBuffers.delete(outputEl);
-                outputEl.textContent = EMPTY_OUTPUT;
-                const wrapper = outputEl.closest?.(".update-db-output-wrapper");
-                if (wrapper) wrapper.hidden = true;
-                dryRunButton?.focus?.();
-            }
+            clearOutput();
+            dryRunButton?.focus?.();
         });
 
         return {

@@ -34,7 +34,9 @@ All three options use the same editor. Release ZIPs are available on [GitHub Rel
 
 ### Item data and icons wizard
 
-You can open a world immediately. The editor includes item data and shows placeholders for missing icons. When a check or download is available, choose **Open wizard** below the world list. You can also update the data later under **Tools**.
+You can open a world immediately. The editor includes item data and shows placeholders for missing icons. Choose **Open wizard** below the world list to check online and save changes directly.
+
+For a preview, choose **Tools → Item data → Preview update**. The editor only checks online on request. The preview shows what changes in the editor. **Show details** also lists changes to the stored file, including values already supplied by the bundled catalog.
 
 ## Why this exists
 

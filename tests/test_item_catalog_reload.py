@@ -502,9 +502,11 @@ def test_catalog_reload_warning_is_visible_even_with_valid_disk_metadata():
         assert.equal(view.itemDbStatusRank(status), 0);
         status.reload_warning = "The active catalog was retained.";
         assert.equal(view.itemDbStatusRank(status), 1);
-        assert.equal(view.itemDbStatusValue(status), "Item-DB-Aktualisierung fehlgeschlagen.");
+        assert.equal(view.itemDbStatusValue(status), "Gespeichert, noch nicht aktiv");
         assert.equal(view.itemDbSourceText(status), status.reload_warning);
-        assert.match(view.itemDbStatusHtml({itemDbStatus: status}), /The active catalog was retained/);
+        const html = view.itemDbStatusHtml({itemDbStatus: status});
+        assert.match(html, /The active catalog was retained/);
+        assert.doesNotMatch(html, /Aktualisierung fehlgeschlagen/);
     """)
 
 

@@ -1108,13 +1108,7 @@ def test_commit_update_files_rolls_back_item_db_and_metadata_on_metadata_failure
 
     with pytest.raises(OSError, match="history locked"):
         update_db.commit_update_files(
-            {"minecraft:new": ("Neu", "New")},
-            {},
-            {},
-            block_only_items=[],
-            block_items=[],
-            addable_items=[],
-            write_item_db=True,
+            item_db_payload=update_db.build_item_db_payload({"minecraft:new": ("Neu", "New")}, {}, {}),
             source_metadata={"version": "new"},
         )
 
@@ -1142,13 +1136,7 @@ def test_commit_update_files_records_no_op_verification_without_growing_history(
     monkeypatch.setattr(update_db, "utc_now", lambda: "2026-08-04T12:00:00+00:00")
 
     update_db.commit_update_files(
-        {},
-        {},
-        {},
-        block_only_items=None,
-        block_items=None,
-        addable_items=None,
-        write_item_db=False,
+        item_db_payload=None,
         source_metadata=metadata,
         append_source_history=False,
         verify_item_db=True,
@@ -1320,7 +1308,7 @@ def test_effects_only_update_can_commit_new_resource_pack_metadata(monkeypatch, 
     monkeypatch.setattr(update_db, "_validate_downloaded_zip", validate_cached_archive)
     monkeypatch.setattr(update_db, "ensure_data_paths", lambda: None)
     monkeypatch.setattr(update_db, "read_release_metadata", lambda: release)
-    monkeypatch.setattr(update_db, "read_all_dicts", lambda: ({}, old_effects, {}))
+    monkeypatch.setattr(update_db, "read_all_dicts", lambda _data: ({}, old_effects, {}))
     monkeypatch.setattr(update_db, "parse_json_effects", lambda _zf: [])
     monkeypatch.setattr(update_db, "merge_effects", mock.Mock(side_effect=RuntimeError("Missing reviewed ID")) if blocked else lambda *_args: old_effects)
     monkeypatch.setattr(update_db, "read_source_version", lambda: old_version)
@@ -1346,11 +1334,11 @@ def test_effects_only_update_can_commit_new_resource_pack_metadata(monkeypatch, 
         return
     assert committed.call_count == 1
     kwargs = committed.call_args.kwargs
-    assert kwargs["write_item_db"] is False
-    assert kwargs["append_source_history"] is True
+    assert kwargs["item_db_payload"] is None
+    assert kwargs["append_source_history"] is not blocked
     assert kwargs["verify_item_db"] is False
-    assert kwargs["source_metadata"]["resource_pack_release"] == "new"
-    assert "wiki_revision_id" not in kwargs["source_metadata"]
+    assert kwargs["source_metadata"]["resource_pack_release"] == ("old" if blocked else "new")
+    assert ("wiki_revision_id" in kwargs["source_metadata"]) is blocked
     assert kwargs["source_metadata"]["microsoft_item_listing_content_hash"] == "items"
 
 
@@ -1500,7 +1488,7 @@ def test_full_update_verifies_only_complete_sources_and_valid_limits(monkeypatch
     monkeypatch.setattr(update_db, "CACHE_DIR", cache_dir)
     monkeypatch.setattr(update_db, "ensure_data_paths", lambda: None)
     monkeypatch.setattr(update_db, "read_release_metadata", lambda: release)
-    monkeypatch.setattr(update_db, "read_all_dicts", lambda: ({}, {}, {}))
+    monkeypatch.setattr(update_db, "read_all_dicts", lambda _data: ({}, {}, {}))
     monkeypatch.setattr(update_db, "read_stack_limits", lambda: {})
     monkeypatch.setattr(update_db, "read_durability", lambda: {})
     monkeypatch.setattr(update_db, "read_item_components", lambda: item_components)
@@ -1548,14 +1536,12 @@ def test_full_update_verifies_only_complete_sources_and_valid_limits(monkeypatch
     assert update_db.main() == (1 if invalid_limit or registry_failure else 0)
     committed.assert_called_once()
     kwargs = committed.call_args.kwargs
-    assert kwargs["write_item_db"] is False
+    assert kwargs["item_db_payload"] is None, "Rejected item candidates must never reach publication"
     assert kwargs["append_source_history"] is False
     assert kwargs["verify_item_db"] is not bool(registry_failure or invalid_limit)
     assert kwargs["source_metadata"]["resource_pack_release"] == "current"
     if registry_failure or invalid_limit:
         assert any(section["status"] == "blocked" for section in kwargs["source_metadata"]["update_quality"]["sections"].values())
-    if invalid_limit:
-        assert kwargs["stack_limits"] == {}, "Rejected item candidates must never reach publication"
 
 
 @pytest.mark.parametrize("scope", ["items", "effects", "enchants"])
@@ -1876,7 +1862,7 @@ def test_read_all_dicts_skips_invalid_numeric_effect_and_enchantment_entries(mon
     assert enchantments == {2: ("Schutz", "Protection", 4, "")}
 
 
-def test_write_all_dicts_migrates_effect_descriptions_to_schema_two(monkeypatch, tmp_path):
+def test_build_item_db_payload_migrates_effect_descriptions_to_schema_three(monkeypatch, tmp_path):
     item_db = tmp_path / "item_db.json"
     item_db.write_text(
         json.dumps(
@@ -1894,18 +1880,17 @@ def test_write_all_dicts_migrates_effect_descriptions_to_schema_two(monkeypatch,
     )
     monkeypatch.setattr(update_db, "ITEM_DB_PATH", item_db)
 
-    update_db.write_all_dicts(
+    payload = update_db.build_item_db_payload(
         {},
         {1: ("Geschwindigkeit", "Speed", "Eigenständiger Text.", "Original wording.")},
         {},
     )
 
-    payload = json.loads(item_db.read_text(encoding="utf-8"))
     assert payload["schema_version"] == 3
     assert payload["effects"]["1"] == ["Geschwindigkeit", "Speed", "Eigenständiger Text.", "Original wording."]
 
 
-def test_write_all_dicts_updates_component_limits_when_provided(monkeypatch, tmp_path):
+def test_build_item_db_payload_updates_component_limits_when_provided(monkeypatch, tmp_path):
     item_db = tmp_path / "item_db.json"
     item_db.write_text(
         json.dumps(
@@ -1923,7 +1908,7 @@ def test_write_all_dicts_updates_component_limits_when_provided(monkeypatch, tmp
     )
     monkeypatch.setattr(update_db, "ITEM_DB_PATH", item_db)
 
-    update_db.write_all_dicts(
+    payload = update_db.build_item_db_payload(
         {},
         {},
         {},
@@ -1940,7 +1925,6 @@ def test_write_all_dicts_updates_component_limits_when_provided(monkeypatch, tmp
         },
     )
 
-    payload = json.loads(item_db.read_text(encoding="utf-8"))
     assert payload["stack_limits"] == {"minecraft:copper_spear": 1, "minecraft:legacy": 1}
     assert payload["durability"] == {"minecraft:copper_spear": 190, "minecraft:legacy": 10}
     assert payload["item_components"]["enchantable"] == {"minecraft:copper_spear": {"slot": "melee_spear", "value": 13}}

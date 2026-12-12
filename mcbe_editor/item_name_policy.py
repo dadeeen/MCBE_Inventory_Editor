@@ -6,9 +6,31 @@ Replacement names come from the bundled catalog, never a second name table.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Collection, Mapping
 
 from .update_source_quality import resolve_names
+
+
+def fallback_item_display_names(item_name: str) -> tuple[str, str]:
+    """Keep new registry IDs visible until a localized name becomes available."""
+    normalized = str(item_name or "").strip().lower()
+    short_name = normalized.partition(":")[2] or normalized
+    label = re.sub(r"[_./-]+", " ", short_name).strip().title() or normalized
+    return (label, label)
+
+
+def catalog_display_names(
+    items: Mapping[str, tuple[str, str]], addable: Collection[str], block_only: Collection[str], aliases: Mapping[str, str]
+) -> dict[str, tuple[str, str]]:
+    """Resolve the same display names in the item browser and offline preview."""
+    result = dict(items)
+    recognized_ids = {str(value or "").strip().lower() for collection in (addable, block_only) for value in collection}
+    for item_id in sorted(recognized_ids):
+        if item_id and item_id not in result:
+            result[item_id] = result.get(aliases.get(item_id, "")) or fallback_item_display_names(item_id)
+    return result
+
 
 # Exact reviewed source/catalog pairs, not an exemption for these IDs in general.
 # A changed source or catalog label must return to the ordinary comparison.

@@ -799,6 +799,23 @@ def test_cached_apply_never_publishes_items_or_fetches_online_when_required_list
     assert result["summary"]["quality"]["sections"]["items"]["status"] == "blocked"
 
 
+@pytest.mark.parametrize(
+    "reference,scope",
+    [("BUNDLED_ITEM_DB_JSON", None), ("BUNDLED_ITEM_DB_JSON", "items"), ("ENCHANTMENT_MAX_LEVELS_PATH", "enchants")],
+)
+def test_review_expires_when_the_bundled_reference_changes(tmp_path, monkeypatch, reference, scope):
+    source = tmp_path / "bundled.json"
+    source.write_bytes(b'{"version":1}')
+    monkeypatch.setattr(item_db_verification, reference, source)
+    deps = _review_deps(_write_release_cache(tmp_path, scope=scope), run_update_db=Mock())
+    token = item_db_api_routes.update_review_snapshot(deps, scope)["token"]
+    source.write_bytes(b'{"version":2}')
+    result = item_db_api_routes.update_db({"dry_run": False, "force": True, "only": scope, "expected_update_review_token": token}, deps)
+    assert result[0] == "error"
+    assert "Dry-Run erneut" in result[1]
+    deps.run_update_db.assert_not_called()
+
+
 def test_update_review_plan_expires_with_updater_contract(tmp_path, monkeypatch):
     review_cache = _write_release_cache(tmp_path)
     deps = _review_deps(review_cache)

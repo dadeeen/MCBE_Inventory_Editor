@@ -269,45 +269,45 @@ public copies automatically. `tests/test_bundled_item_db_metadata.py` checks
 resource/copy consistency, packaged startup and preservation of runtime data.
 The private runtime filenames remain excluded from release and Docker packages.
 
-Before processing, the updater validates the exact registries and the canonical
-English/German language files required by the selected scope. Missing, duplicate,
-empty or malformed required sections stop the update before a write or a new
-verification receipt. Effect and enchantment labels must cover their source
-registry in both languages; `fatal_poison` is the documented exception because
-Mojang supplies no dedicated label. Item localization retains its existing alias,
-preservation and fallback rules. The locale parsers accept Mojang's `potion.*`
-effect labels and `enchantment.*` names, including their source aliases, while
-excluding potion item names, levels, durations and description text. Legacy
-`effect.*` and `enchant.*` names remain supported. These validation semantics use
-updater contract version 4, including retention of all bundled reviewed effect
-facts when the source registry is older; receipts from earlier contracts require
-a fresh preview and check.
+Invalid shared English or German language files stop the update. A damaged
+registry or conflicting numeric IDs block only the affected section. Missing
+translations use fallbacks recorded in the source metadata. The locale parsers
+accept Mojang's `potion.*` effect labels and `enchantment.*` names, including
+their aliases and legacy `effect.*` and `enchant.*` keys. They exclude potion
+item names, levels, durations and descriptions. An older source registry
+preserves reviewed effects from the bundled catalog.
 
-That table is maintained by hand, so two situations need a maintainer:
+The enchantment table needs manual maintenance in two cases.
 
-- **Mojang adds an enchantment.** The update stops without writing and reports the missing identifiers. Add the reviewed levels to `enchantment_max_levels.json`, then run the update again.
+- **Mojang adds an enchantment.** The updater skips the enchantment section and reports the missing identifiers. Add the reviewed levels to `enchantment_max_levels.json`, then run the update again.
 - **Mojang changes the max level of an existing enchantment.** Mojang's metadata is used only for identifiers, so this is not detected automatically. `python -m scripts.update_db --check-wiki` compares the local table against the currently fetched Minecraft Wiki page and reports differences without changing a value. When the stable check reference changes, it records the wiki URL, revision id, content hash, fetch timestamp, and generation timestamp in `source_version.json` and the version history; the page content itself is never stored.
 
-`--check-wiki` is a maintainer-only flag and the in-app update never passes it, so the running application never contacts `minecraft.wiki`. The web UI does not expose a cache switch. `--cache` / `--reuse-cached-release` is an internal replay mode that deliberately skips the online source lookups. After a successful dry run, the API may use it only after validating a scope-bound receipt covering the exact Mojang archive, the normalized Microsoft Learn item-list snapshot when items are in scope, and the starting item database and source-version files. The updater subprocess validates the same receipt again before processing. The icon updater follows the same automatic latest-release lookup and matching-cache reuse policy, but does not use the Item DB dry-run receipt.
+`--check-wiki` is a maintainer-only flag and the in-app update never passes it, so the running application never contacts `minecraft.wiki`. The web UI does not expose a cache switch. `--cache` / `--reuse-cached-release` is an internal replay mode that skips online source lookups. To replay a preview, the API validates a scope-bound receipt covering the Mojang archive, the bundled catalog, the starting database and source-version files, and the Microsoft Learn snapshot or bundled enchantment table when relevant. The updater subprocess validates the same receipt again before processing. The icon updater follows the same automatic latest-release lookup and matching-cache reuse policy without the Item DB dry-run receipt.
 
 A `wiki_*` stamp in `source_version.json` records a comparison made by that update. A later update without `--check-wiki` removes the stamp. The initial table values came from wiki revision 3648146; this is recorded in the table's `seeded_from` block.
 
 The updater emits a structured report separately from the localized console log.
-It compares saved and checked sources, item-data changes and validation findings.
+It compares saved and checked sources, stored changes and validation findings.
+For complete comparisons, `effective` shows the differences after loading both
+catalogs with the editor's bundled corrections. A blocked or unreadable catalog
+omits this comparison. Fully blocked attempts record diagnostics and retain
+the previous source identity and history.
 A confirmed atomic write emits `applied: true`; the reader uses the last report.
 The API reloads confirmed writes even if skipped sections cause a nonzero exit,
 and the UI retains the partial-failure warning.
 
-A preview leaves persistent data unchanged. Applying uses the confirmed scope
-and matching review receipt; a failed request discards that receipt. Current
-contents and completed verification are separate: the API derives
-`verification_required` from the existing receipt status, using the reloaded
-status after an apply. A current result keeps applying available for the full
-scope when verification is still required, so a confirmed no-op apply can renew
-the receipt. Current verified results and current partial scopes disable
-applying; an unverified partial scope directs the user to check and apply
-"All". A warning while refreshing the player view does not invalidate this
-confirmed database state; a server-side reload warning still leaves it unconfirmed.
+A preview leaves persistent data unchanged. Applying a preview uses its scope
+and matching review receipt. A scope change discards an actionable preview
+and requires a new one. The setup wizard always starts a fresh full check.
+Before saving a preview or committing files, the updater checks the database,
+source metadata and history against their hashes at the start of the run.
+A failed request discards the receipt. The API derives `verification_required`
+from the existing receipt, using the reloaded status after an apply. When
+contents are current, applying remains available only for a full check that
+still needs confirmation. A partial check directs the user to "All" for full
+verification. A player refresh warning leaves a confirmed database valid.
+If the server cannot load a saved update, the editor asks for a restart
+and disables repeat application until a new check or scope change.
 A preview or partial update never grants full verification. Change
 details list actual changes and unresolved findings; deliberately preserved
 names appear in the separate technical log.

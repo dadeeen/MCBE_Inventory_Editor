@@ -195,6 +195,8 @@ for (const [width, locale] of [[1440, "de"], [390, "en"]]) {
     await openTools(page);
     const status = page.locator("#itemDbStatusPanel");
     await expect(status).toContainText(locale === "de" ? "Prüfung unvollständig" : "Verification incomplete");
+    await expect(status.locator(".item-db-version-line")).toContainText(locale === "de" ? "Verschiedene Quellenstände" : "Mixed source versions");
+    await expect(status.locator("[data-db-details]")).toContainText(locale === "de" ? "Effekte: v-old" : "Effects: v-old");
     await expect(status).toContainText("v-old");
     expect(flow.counts()).toEqual({ updates: 1, downloads: 0 });
     expect(flow.errors).toEqual([]);

@@ -110,6 +110,33 @@ def test_online_partial_preview_cannot_promote_blocked_items_from_an_older_cache
     assert verification.item_db_verification_snapshot(updater.read_metadata(), update_db.ITEM_DB_PATH)["verified"]
 
 
+@pytest.mark.parametrize("restored", [False, True])
+def test_missing_enchantment_table_only_blocks_enchantments_and_is_bound_to_preview(updater, online_updater, tmp_path, monkeypatch, restored):
+    deps, fetch_listing, _release_lookup, _calls, fresh_listing = online_updater
+    fetch_listing.side_effect = None
+    fetch_listing.return_value = fresh_listing
+    missing = tmp_path / "missing.json"
+    monkeypatch.setattr(verification, "ENCHANTMENT_MAX_LEVELS_PATH", missing)
+    db = updater.read_db()
+    db["effects"] = {}
+    updater.write_db(db)
+    before = updater.snapshot()
+    preview = item_db_api_routes.update_db({"dry_run": True}, deps)[1]
+    assert [entry["section"] for entry in preview["summary"]["blocked"]] == ["ENCHANTMENTS"]
+    assert updater.snapshot() == before
+    if restored:
+        missing.write_text("{}", encoding="utf-8")
+    result = item_db_api_routes.update_db({"dry_run": False, "force": True, "expected_update_review_token": preview["update_review_token"]}, deps)
+    if restored:
+        assert result[0] == "error"
+        assert updater.snapshot() == before
+    else:
+        assert result[1]["outcome"] == "partial"
+        assert updater.read_db()["effects"]
+        assert updater.read_db()["enchantments"] == db["enchantments"]
+        assert "verification" not in updater.read_metadata()
+
+
 def test_failed_new_preview_invalidates_the_previous_plan(updater, online_updater):
     deps, fetch_listing, _release_lookup, _calls, fresh_listing = online_updater
     fetch_listing.side_effect = None
@@ -147,6 +174,13 @@ def test_changed_or_unreadable_plan_cannot_apply_the_old_token(tmp_path, change)
     result = item_db_api_routes.update_db({"dry_run": False, "force": True, "expected_update_review_token": token}, deps)
     assert result[0] == "error"
     deps.run_update_db.assert_not_called()
+
+
+def test_missing_table_cannot_authorize_an_enchantment_update(tmp_path, monkeypatch):
+    cache = _write_release_cache(tmp_path)
+    monkeypatch.setattr(verification, "ENCHANTMENT_MAX_LEVELS_PATH", tmp_path / "missing.json")
+    with pytest.raises(verification.UpdateReviewError, match="Bereiche"):
+        _record_review_plan(cache)
 
 
 def test_all_blocked_sections_cannot_create_an_applicable_plan(tmp_path):

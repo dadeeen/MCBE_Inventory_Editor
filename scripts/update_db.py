@@ -95,7 +95,6 @@ def _load_runtime_dependencies():
 ) = _load_runtime_dependencies()
 DEFAULT_ITEM_DB_PATH = BUNDLED_ITEM_DB_JSON
 DEFAULT_DATA_ROOT = REPO_ROOT / "data"
-ENCHANTMENT_MAX_LEVELS_PATH = REPO_ROOT / "mcbe_editor" / "resources" / "enchantment_max_levels.json"
 
 
 def _env_path(name: str, default: Path) -> Path:
@@ -671,7 +670,8 @@ def fetch_wiki_enchantment_snapshot(url: str = WIKI_ENCHANTMENTS_URL) -> tuple[d
     }
 
 
-def load_local_enchantment_max_levels(path: Path = ENCHANTMENT_MAX_LEVELS_PATH) -> dict[str, int]:
+def load_local_enchantment_max_levels(path: Path | None = None) -> dict[str, int]:
+    path = path or item_db_verification.ENCHANTMENT_MAX_LEVELS_PATH
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
@@ -698,7 +698,8 @@ def load_local_enchantment_max_levels(path: Path = ENCHANTMENT_MAX_LEVELS_PATH) 
     return dict(sorted(levels.items()))
 
 
-def load_local_enchantment_numeric_ids(path: Path = ENCHANTMENT_MAX_LEVELS_PATH) -> dict[str, int]:
+def load_local_enchantment_numeric_ids(path: Path | None = None) -> dict[str, int]:
+    path = path or item_db_verification.ENCHANTMENT_MAX_LEVELS_PATH
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
@@ -2362,13 +2363,16 @@ def _read_enchantment_map(data: dict) -> dict[int, tuple[str, str, int, str]]:
     return result
 
 
-def read_all_dicts() -> tuple[
+def read_all_dicts(
+    data: dict | None = None,
+) -> tuple[
     dict[str, tuple[str, str]],
     dict[int, tuple[str, str, str, str]],
     dict[int, tuple[str, str, int, str]],
 ]:
     """Read ITEMS, EFFECTS, ENCHANTMENTS from item_db.json."""
-    data = _load_item_db_json()
+    if data is None:
+        data = _load_item_db_json()
     return _read_str_pair_map(data, "items"), _read_effect_map(data), _read_enchantment_map(data)
 
 
@@ -2470,7 +2474,7 @@ def build_behavior_item_source(
     }
 
 
-def write_all_dicts(
+def build_item_db_payload(
     items: dict[str, tuple[str, str]],
     effects: dict[int, tuple[str, str, str, str]],
     enchants: dict[int, tuple[str, str, int, str]],
@@ -2483,14 +2487,16 @@ def write_all_dicts(
     behavior_item_source: dict | None = None,
     updated_sections: set[str] | None = None,
     confirmed_item_labels: dict | None = None,
-) -> None:
+) -> dict:
     data = _load_item_db_json()
     selected = {"items", "effects", "enchants"} if updated_sections is None else updated_sections
     data["schema_version"] = 3
     # Preserve unselected and blocked sections directly from the old payload.
     # Even normalizing their optional fields would publish an unreviewed change.
     if "items" in selected:
-        data.setdefault("defaults", {"max_damage": 1561, "max_data_value": 32767})["max_stack"] = 1
+        if not isinstance(data.get("defaults"), dict):
+            data["defaults"] = {"max_damage": 1561, "max_data_value": 32767}
+        data["defaults"]["max_stack"] = 1
         data.setdefault("stack_limits", {})
         data.setdefault("durability", {})
         data.setdefault("item_components", {component: {} for component in TRACKED_ITEM_COMPONENTS})
@@ -2518,7 +2524,11 @@ def write_all_dicts(
         data["effects"] = {str(key): [de, en, desc_de, desc_en] for key, (de, en, desc_de, desc_en) in sorted(effects.items())}
     if "enchants" in selected:
         data["enchantments"] = {str(key): [de, en, int(level), desc] for key, (de, en, level, desc) in sorted(enchants.items())}
-    atomic_write_text(ITEM_DB_PATH, json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    return data
+
+
+def write_item_db(data: dict) -> None:
+    atomic_write_text(ITEM_DB_PATH, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def format_items(items: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
@@ -2654,45 +2664,21 @@ def append_source_version_history(entry: dict) -> None:
 
 
 def commit_update_files(
-    items: dict[str, tuple[str, str]],
-    effects: dict[int, tuple[str, str, str, str]],
-    enchants: dict[int, tuple[str, str, int, str]],
     *,
-    block_only_items: list[str] | None,
-    block_items: list[str] | None,
-    addable_items: list[str] | None,
-    write_item_db: bool,
+    item_db_payload: dict | None,
     source_metadata: dict | None,
     append_source_history: bool = True,
     verify_item_db: bool = False,
-    stack_limits: dict[str, int] | None = None,
-    durability: dict[str, int] | None = None,
-    item_components: dict[str, dict[str, dict]] | None = None,
-    behavior_item_source: dict | None = None,
-    updated_sections: set[str] | None = None,
-    confirmed_item_labels: dict | None = None,
+    expected_hashes: tuple[str | None, ...] | None = None,
 ) -> None:
     """Commit item data and matching source metadata as one recoverable unit."""
 
     if verify_item_db and source_metadata is None:
         raise ValueError(tr("Ein Item-DB-Prüfbeleg benötigt Quellenmetadaten."))
     targets = item_db_transaction.configured_targets(ITEM_DB_PATH, SOURCE_VERSION_JSON, SOURCE_VERSION_HISTORY)
-    with item_db_transaction.item_db_transaction(targets):
-        if write_item_db:
-            write_all_dicts(
-                items,
-                effects,
-                enchants,
-                block_only_items=block_only_items,
-                block_items=block_items,
-                addable_items=addable_items,
-                stack_limits=stack_limits,
-                durability=durability,
-                item_components=item_components,
-                behavior_item_source=behavior_item_source,
-                updated_sections=updated_sections,
-                confirmed_item_labels=confirmed_item_labels,
-            )
+    with item_db_transaction.item_db_transaction(targets, expected_hashes=expected_hashes):
+        if item_db_payload is not None:
+            write_item_db(item_db_payload)
         if source_metadata is not None:
             committed_metadata = source_metadata
             if verify_item_db:
@@ -2813,7 +2799,10 @@ def main() -> int:
 
     targets = item_db_transaction.configured_targets(ITEM_DB_PATH, SOURCE_VERSION_JSON, SOURCE_VERSION_HISTORY)
     with item_db_transaction.item_db_update_operation(targets, allow_parent_lock=True):
-        return _run_update(args)
+        try:
+            return _run_update(args)
+        except item_db_transaction.ItemDbChangedError as exc:
+            raise RuntimeError(tr("Die Item-Datenbank oder ihre Quellen haben sich während der Prüfung geändert. Bitte erneut prüfen.")) from exc
 
 
 def _previous_item_label_records(stored, items, locales, metadata):
@@ -3105,21 +3094,27 @@ def _prepare_item_update(
 
 
 def _run_update(args) -> int:
-    from mcbe_editor.update_db_report import REPORT_PREFIX, build_report, snapshot_update_quality
+    from mcbe_editor.numeric_catalog_policy import numeric_key_conflicts
+    from mcbe_editor.update_db_report import REPORT_PREFIX, build_report, effective_changes, snapshot_update_quality
 
     # Recover the complete generation before reading any of its base state.
     item_db_transaction.recover_item_db(item_db_transaction.configured_targets(ITEM_DB_PATH, SOURCE_VERSION_JSON, SOURCE_VERSION_HISTORY))
     ensure_data_paths()
+    if args.dry_run:
+        # A failed or interrupted preview must never reuse an earlier plan.
+        (CACHE_DIR / item_db_verification.UPDATE_REVIEW_PLAN_FILENAME).unlink(missing_ok=True)
+    try:
+        expected_hashes = item_db_verification.base_file_hashes(ITEM_DB_PATH, SOURCE_VERSION_JSON, SOURCE_VERSION_HISTORY)
+    except item_db_verification.UpdateReviewError as exc:
+        raise RuntimeError(tr("Die Item-Datenbank oder ihre Quellen konnten nicht gelesen werden.")) from exc
     review_paths = {
         "update_cache_dir": CACHE_DIR,
         "item_db_path": ITEM_DB_PATH,
         "source_version_path": SOURCE_VERSION_JSON,
         "source_version_history_path": SOURCE_VERSION_HISTORY,
         "scope": args.only,
+        "expected_hashes": expected_hashes,
     }
-    if args.dry_run:
-        # A failed or interrupted preview must never reuse an earlier plan.
-        (CACHE_DIR / item_db_verification.UPDATE_REVIEW_PLAN_FILENAME).unlink(missing_ok=True)
     reviewed_blocks = {}
     old_version = read_source_version()
     previous_quality = snapshot_update_quality(old_version.get("update_quality"))
@@ -3133,6 +3128,7 @@ def _run_update(args) -> int:
             scope=args.only,
             release=release,
             previous_release=old_version.get("resource_pack_release"),
+            previous_quality=previous_quality,
             sections={},
             metadata_changed=False,
             audit=None,
@@ -3198,7 +3194,12 @@ def _run_update(args) -> int:
 
     step(tr("2/4  Daten extrahieren und parsen"))
     report_progress("processing")
-    old_items, old_effects, old_enchants = read_all_dicts()
+    raw_db = _load_item_db_json()
+    for kind, conflict in numeric_key_conflicts(raw_db).items():
+        section = "enchants" if kind == "enchantments" else kind
+        if section in requested:
+            source_blocks.setdefault(section, tr(conflict["reason"]))
+    old_items, old_effects, old_enchants = read_all_dicts(raw_db)
     old_stack_limits = read_stack_limits()
     old_durability = read_durability()
     old_item_components = read_item_components()
@@ -3355,12 +3356,16 @@ def _run_update(args) -> int:
         sections["effects"] = (old_effects, final_effects)
     if not args.only or args.only == "enchants":
         sections["enchants"] = (old_enchants, final_enchants)
-    new_version = merge_source_metadata(
-        old_version,
-        release_info=release_info or None,
-        wiki_snapshot=wiki_snapshot,
-        item_listing_snapshot=item_listing_snapshot,
-    )
+    # A failed attempt belongs in the section diagnostics, not the history
+    # of sources that actually contributed to the stored catalog.
+    new_version = dict(old_version)
+    if checked_quality:
+        new_version = merge_source_metadata(
+            old_version,
+            release_info=release_info or None,
+            wiki_snapshot=wiki_snapshot,
+            item_listing_snapshot=item_listing_snapshot,
+        )
     blocked_by_section = {section: reason for label, reason in blocked_sections for section in requested if section_labels[section] == label}
     quality = update_source_quality.merge_quality(previous_quality, release_info.get("resource_pack_release"), requested, checked_quality, blocked_by_section)
     new_version["update_quality"] = quality
@@ -3378,6 +3383,7 @@ def _run_update(args) -> int:
         scope=args.only,
         release=release_info.get("resource_pack_release"),
         previous_release=old_version.get("resource_pack_release"),
+        previous_quality=previous_quality,
         sections=sections,
         metadata_changed=source_identity_changed or quality_changed or receipt_removed or old_behavior_item_source != final_behavior_item_source,
         audit=audit,
@@ -3398,6 +3404,30 @@ def _run_update(args) -> int:
             or any(quality["sections"][section] != old_sections.get(section) for section in checked_quality)
             or any(old_identity.get(field) != new_identity.get(field) for field in checked_source_fields)
         )
+    # Build once under the update lock. The report and transaction must use
+    # the same candidate, including the untouched sections of a partial run.
+    candidate = None
+    if changes:
+        candidate = build_item_db_payload(
+            final_items,
+            final_effects,
+            final_enchants,
+            block_only_items=final_block_only,
+            block_items=final_block_items,
+            addable_items=final_addable_items,
+            stack_limits=final_stack_limits,
+            durability=final_durability,
+            item_components=final_item_components,
+            behavior_item_source=final_behavior_item_source,
+            updated_sections=set(checked_quality),
+            confirmed_item_labels=final_confirmed_item_labels,
+        )
+    if args.json_summary and candidate is not None and report["status"] != "incomplete":
+        effective = effective_changes(ITEM_DB_PATH, BUNDLED_ITEM_DB_JSON, candidate, sections)
+        if effective is not None:
+            report["effective"] = effective
+            if effective["sections"]:
+                report["status"] = "available"
     if args.json_summary:
         print(REPORT_PREFIX + json.dumps(report, ensure_ascii=True))
     if source_identity_changed:
@@ -3434,22 +3464,11 @@ def _run_update(args) -> int:
             return report_blocked_sections(blocked_sections)
 
     commit_update_files(
-        final_items,
-        final_effects,
-        final_enchants,
-        block_only_items=final_block_only,
-        block_items=final_block_items,
-        addable_items=final_addable_items,
-        write_item_db=bool(changes),
+        item_db_payload=candidate,
         source_metadata=pending_source_version,
         append_source_history=source_identity_changed,
         verify_item_db=verification_eligible,
-        stack_limits=final_stack_limits,
-        durability=final_durability,
-        item_components=final_item_components,
-        behavior_item_source=final_behavior_item_source,
-        updated_sections=set(checked_quality),
-        confirmed_item_labels=final_confirmed_item_labels,
+        expected_hashes=expected_hashes,
     )
     # Publish the confirmed outcome after the atomic write, including partial
     # updates whose skipped sections still produce a nonzero exit code.
