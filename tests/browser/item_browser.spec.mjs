@@ -487,7 +487,7 @@ test("light item browser keeps readable colors and a stable width while scrollin
     const tooltip = document.createElement("div");
     tooltip.className = "slot-hover-card";
     tooltip.dataset.testid = "light-tooltip";
-    tooltip.textContent = "Potion details";
+    tooltip.innerHTML = 'Iron helmet<small class="tt-enchant">Protection I</small>';
     document.body.appendChild(tooltip);
   });
 
@@ -512,6 +512,7 @@ test("light item browser keeps readable colors and a stable width while scrollin
       navColor: navStyle.color,
       tooltipBackground: tooltipStyle.backgroundColor,
       tooltipColor: tooltipStyle.color,
+      enchantmentColor: getComputedStyle(document.querySelector('[data-testid="light-tooltip"] .tt-enchant')).color,
       worldPickerBackground: worldPickerStyle.backgroundColor,
       inventoryCardBackground: inventoryCardStyle.backgroundColor,
     };
@@ -523,6 +524,7 @@ test("light item browser keeps readable colors and a stable width while scrollin
     [before.itemColor, before.itemBackground],
     [before.navColor, before.navBackground],
     [before.tooltipColor, before.tooltipBackground],
+    [before.enchantmentColor, before.tooltipBackground],
   ]) {
     expect(colorComponents(background).a).toBe(1);
     expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
@@ -530,10 +532,10 @@ test("light item browser keeps readable colors and a stable width while scrollin
   expect(colorComponents(before.worldPickerBackground).a).toBe(1);
   expect(colorComponents(before.inventoryCardBackground).a).toBe(1);
 
-  const afterWidth = await page.evaluate(() => {
-    const grid = document.querySelector(".browser-grid");
+  const after = await page.locator("#browserGrid").evaluate(grid => {
     grid.scrollTop = grid.scrollHeight;
-    return grid.getBoundingClientRect().width;
+    return { top: grid.scrollTop, width: grid.getBoundingClientRect().width };
   });
-  expect(Math.abs(afterWidth - before.gridWidth)).toBeLessThanOrEqual(1);
+  expect(after.top).toBeGreaterThan(0);
+  expect(Math.abs(after.width - before.gridWidth)).toBeLessThanOrEqual(1);
 });

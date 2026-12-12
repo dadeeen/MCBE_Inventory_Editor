@@ -19,7 +19,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from mount_workspace_smoke import ROOT, assert_contained_controls, create_mount_page
+from design_polish_smoke import ROOT, apply_theme, rendered_layout
+from mount_workspace_smoke import assert_contained_controls, create_mount_page
 from playwright.sync_api import sync_playwright
 
 THEMES = (
@@ -138,15 +139,14 @@ def assert_keyboard_dismissal(page, context):
 
 def run_dialog_checks(browser, root, screenshots=None):
     observations = []
-    layout = "studio"
     for width, height in ((320, 568), (390, 740), (1440, 960)):
         for theme, scheme in THEMES:
-            context = (layout, width, theme, scheme)
+            context = (width, theme, scheme)
             page = browser.new_page(viewport={"width": width, "height": height}, color_scheme=scheme, reduced_motion="reduce")
             errors = []
             page.on("pageerror", lambda error, errors=errors: errors.append(str(error)))
-            create_mount_page(page, root=root, locale="en" if width == 320 else "de", layout=layout, loaded=True)
-            page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+            create_mount_page(page, root=root, locale="en" if width == 320 else "de", loaded=True)
+            apply_theme(page, theme)
             page.locator("#btnMountTechDetails").click()
             observed = assert_dialog_frame(page, context)
             open_all_details(page)
@@ -167,6 +167,7 @@ def run_dialog_checks(browser, root, screenshots=None):
                 assert page.evaluate("scrollY") == previous_scroll, (context, "underlying page scrolled")
                 assert_dialog_frame(page, (context, "scrolled details"))
             dialog.evaluate("node=>node.scrollTop=0")
+            layout = rendered_layout(page)
             if screenshots and (width == 1440 or (width == 320 and theme in ("dark", "light"))):
                 page.screenshot(path=str(screenshots / f"details-{layout}-{width}-{theme}-{scheme}.png"))
             assert_keyboard_dismissal(page, context)
@@ -294,7 +295,7 @@ def run_diagnostic_checks(browser, root, screenshots=None):
                 errors = []
                 page.on("pageerror", lambda error, errors=errors: errors.append(str(error)))
                 create_mount_page(page, root=root, locale=locale)
-                page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+                apply_theme(page, theme)
                 for codes in cases:
                     context = (locale, width, theme, codes)
                     issues = [placement_issue(code) for code in codes]

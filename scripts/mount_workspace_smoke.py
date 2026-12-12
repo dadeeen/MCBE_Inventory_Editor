@@ -16,7 +16,7 @@ import os
 import shutil
 from pathlib import Path
 
-from design_polish_smoke import ROOT, create_page
+from design_polish_smoke import ROOT, apply_theme, create_page, rendered_layout
 from playwright.sync_api import sync_playwright
 
 FIXTURE = r"""() => {
@@ -117,15 +117,15 @@ FIXTURE = r"""() => {
 }"""
 
 
-def create_mount_page(page, root=ROOT, locale="de", layout="studio", loaded=False):
+def create_mount_page(page, root=ROOT, locale="de", *, loaded=False):
     page.set_default_timeout(10000)
-    create_page(page, root=root, locale=locale, layout=layout, view="mounts")
+    create_page(page, root=root, locale=locale, view="mounts")
     # Additional code-native preview assets are optional for v15 before captures.
     for name in ("mount_workspace.css", "mount_model_preview.css"):
         source = root / "static" / name
         if source.is_file():
             page.add_style_tag(content=source.read_text("utf-8"))
-    for name in ("workflow_state.js", "mount_model_preview.js", "mount_view.js", "mount_controller.js"):
+    for name in ("mount_model_preview.js", "mount_view.js", "mount_controller.js"):
         source = root / "static" / name
         if source.is_file():
             page.add_script_tag(content=source.read_text("utf-8"))
@@ -224,10 +224,11 @@ def assert_technical_dialog(page, context):
 def capture(browser, root, output):
     output.mkdir(parents=True, exist_ok=True)
     observations = []
-    layout = "studio"
     for width, height in ((1440, 960), (390, 900)):
         page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
-        create_mount_page(page, root=root, layout=layout)
+        create_mount_page(page, root=root)
+        page.locator("#btnMountPreview").wait_for(state="visible")
+        layout = rendered_layout(page)
         page.screenshot(path=str(output / f"{layout}_mount_idle_{width}.png"), full_page=True)
         observations.append({"layout": layout, "width": width, "state": "idle", **mount_metrics(page)})
         page.locator("#btnMountPreview").click()
@@ -250,13 +251,12 @@ def capture(browser, root, output):
 def run_layout_checks(browser, root):
     checks = 0
     for locale in ("de", "en"):
-        layout = "studio"
         for width in (1440, 390):
             page = browser.new_page(viewport={"width": width, "height": 960}, reduced_motion="reduce")
             errors = []
             page.on("pageerror", lambda error, errors=errors: errors.append(str(error)))
-            create_mount_page(page, root=root, locale=locale, layout=layout)
-            context = (locale, layout, width)
+            create_mount_page(page, root=root, locale=locale)
+            context = (locale, width)
             assert_queue_unavailable(page, (context, "idle stage"))
             assert_contained_controls(page, context)
             page.locator("#mountHorseProfileMode").focus()
@@ -305,25 +305,23 @@ def run_layout_checks(browser, root):
             assert page.locator("[data-remove-pending-mount]").count() == 0
             assert page.evaluate("document.activeElement.id") == "btnMountCreate", (context, "last removal focus lost")
             for theme in ("dark", "light"):
-                page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+                apply_theme(page, theme)
                 assert_contained_controls(page, (context, theme))
-            if layout == "studio":
-                page.evaluate("""() => {
-                  window.polishShowPresence();
-                  const error=document.getElementById('loadErrorPanel');
-                  error.style.display='block';error.textContent='World load warning';
-                }""")
-                assert page.locator("#statusStackButton.warning").is_visible() and page.locator("#loadErrorPanel").is_visible(), context
+            page.evaluate("""() => {
+              window.polishShowPresence();
+              const error=document.getElementById('loadErrorPanel');
+              error.style.display='block';error.textContent='World load warning';
+            }""")
+            assert page.locator("#statusStackButton.warning").is_visible() and page.locator("#loadErrorPanel").is_visible(), context
             assert page.evaluate("window.mountTestState.writes") == 0
             assert not errors, (context, errors)
             checks += 1
             page.close()
-    print(f"Mount form, live model, keyboard, modal and queue: {checks} layout/locale/viewport scenarios passed", flush=True)
+    print(f"Mount form, live model, keyboard, modal and queue: {checks} locale/viewport scenarios passed", flush=True)
     return checks
 
 
 def run_state_checks(browser, root):
-    # These asynchronous cases use one layout because the state machine is shared.
     checks = 0
     page = browser.new_page(viewport={"width": 1440, "height": 960}, reduced_motion="reduce")
     create_mount_page(page, root=root, loaded=True)
@@ -448,12 +446,11 @@ def run_state_checks(browser, root):
 
     # Narrow reflow and the medium breakpoint previously hid oversized form
     # controls even while document.scrollWidth incorrectly looked healthy.
-    layout = "studio"
     for width in (320, 920):
         page = browser.new_page(viewport={"width": width, "height": 900}, reduced_motion="reduce")
-        create_mount_page(page, root=root, locale="en", layout=layout, loaded=True)
+        create_mount_page(page, root=root, locale="en", loaded=True)
         page.locator("#mountHorseProfileMode").select_option("custom")
-        assert_contained_controls(page, ("narrow/medium", layout, width))
+        assert_contained_controls(page, ("narrow/medium", width))
         if width == 920:
             stage = page.locator("#mountModelPreview .mount-model-stage")
             stage.scroll_into_view_if_needed()
@@ -497,12 +494,11 @@ def run_queue_checks(browser, root):
     # Final queue polish: readable narrow cards, keyboard disclosures, and focus
     # following the next removable card or the main action after the last one.
     checks = 0
-    layout = "studio"
     for width in (320, 390, 1440):
         locale = "en" if width == 320 else "de"
-        context = (layout, width, locale)
+        context = (width, locale)
         page = browser.new_page(viewport={"width": width, "height": 960}, reduced_motion="reduce")
-        create_mount_page(page, root=root, layout=layout, locale=locale, loaded=True)
+        create_mount_page(page, root=root, locale=locale, loaded=True)
         page.locator("#mountHorseProfileMode").select_option("custom")
         page.locator("#btnMountCreate").click()
         page.locator("#btnMountCreate").click()
@@ -540,13 +536,12 @@ def run_queue_checks(browser, root):
 def run_value_checks(browser, root):
     checks = 0
     fields = {"Health": 30, "Movement": 0.3375, "Jump": 1, "Temper": 99}
-    layout = "studio"
     for width, locale in ((1440, "de"), (390, "en")):
         for theme in ("dark", "light"):
-            context = (layout, width, locale, theme)
+            context = (width, locale, theme)
             page = browser.new_page(viewport={"width": width, "height": 960}, reduced_motion="reduce")
-            create_mount_page(page, root=root, layout=layout, locale=locale, loaded=True)
-            page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+            create_mount_page(page, root=root, locale=locale, loaded=True)
+            apply_theme(page, theme)
             page.locator("#mountHorseProfileMode").select_option("custom")
             details = page.locator('details[data-disclosure="horse-stats"]')
             assert details.evaluate("node=>node.open"), context

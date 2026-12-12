@@ -16,11 +16,12 @@ test("Studio uses one stable inspector track for empty, single and multiple slot
 
   const measurements = async () => page.evaluate(() => {
     const slot = document.querySelector('.main-inventory-grid [data-slot="9"]');
-    const workspace = document.querySelector(".workspace");
+    const inspector = document.querySelector(".workspace > .right-panel").getBoundingClientRect();
     return {
       slotWidth: slot.getBoundingClientRect().width,
       gridWidth: document.querySelector(".main-inventory-grid").getBoundingClientRect().width,
-      columns: getComputedStyle(workspace).gridTemplateColumns,
+      inspectorLeft: inspector.left,
+      inspectorWidth: inspector.width,
       overflow: document.documentElement.scrollWidth - innerWidth,
     };
   });
@@ -40,14 +41,17 @@ test("Studio uses one stable inspector track for empty, single and multiple slot
   const single = await measurements();
   expect(single.slotWidth).toBeCloseTo(initial.slotWidth, 1);
   expect(single.gridWidth).toBeCloseTo(initial.gridWidth, 1);
-  expect(single.columns).toBe(initial.columns);
+  expect(single.inspectorLeft).toBeCloseTo(initial.inspectorLeft, 1);
+  expect(single.inspectorWidth).toBeCloseTo(initial.inspectorWidth, 1);
 
   await page.locator('.main-inventory-grid [data-slot="10"]').click({ modifiers: ["Control"] });
   await expect(page.locator("#multiSelectPanel")).toBeVisible();
   await expect(page.locator("#studioInspectorStandby")).toBeHidden();
   const multiple = await measurements();
   expect(multiple.slotWidth).toBeCloseTo(initial.slotWidth, 1);
-  expect(multiple.columns).toBe(initial.columns);
+  expect(multiple.gridWidth).toBeCloseTo(initial.gridWidth, 1);
+  expect(multiple.inspectorLeft).toBeCloseTo(initial.inspectorLeft, 1);
+  expect(multiple.inspectorWidth).toBeCloseTo(initial.inspectorWidth, 1);
 
   await page.locator("#btnClearSelection").click();
   await expect(page.locator("#studioInspectorStandby")).toBeVisible();
@@ -60,30 +64,46 @@ test("Studio uses one stable inspector track for empty, single and multiple slot
 });
 
 for (const width of [390, 1440]) {
-test(`inventory review actions stay in the global change workflow (${width}px)`, async ({ page }) => {
-  await page.setViewportSize({width, height: 900});
-  await openDragFixture(page, {stack_limits: {"minecraft:stone": 64}});
-  if (width === 390) await selectSetting(page, 'themeSelect', 'light');
-  await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
-  const before = await page.locator('#inventoryContainer').evaluate(el => el.getBoundingClientRect().top + scrollY);
-  await page.locator('[data-slot="0"]').click();
+  test(`world indicators follow inventory changes through cancellation and discard (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({width, height: 900});
+    await openDragFixture(page, {stack_limits: {"minecraft:stone": 64}});
+    if (width === 390) await selectSetting(page, 'themeSelect', 'light');
+    await page.locator('.app-workflow-nav [data-workflow-view="inventory"]').click();
+    const before = await page.locator('#inventoryContainer').evaluate(el => el.getBoundingClientRect().top + scrollY);
+    await page.locator('[data-slot="0"]').click();
 
-  await page.locator('#detailCount').fill('3');
-  await page.locator("#slotQuickTitle").click();
-  await expect(page.locator('#safeEditBanner')).toBeHidden();
-  if (width > 1024) expect(await page.locator('#inventoryContainer').evaluate(el => el.getBoundingClientRect().top + scrollY)).toBeCloseTo(before, 0);
-  await page.locator('#layoutSaveAction').click();
-  await expect(page.locator('#btnReviewDiscardChanges')).toBeVisible();
-  await expect(page.locator('#btnReviewDiscardChanges')).toBeEnabled();
-  await page.locator('#btnReviewDiscardChanges').click();
-  await expect(page.locator('#confirmOverlay')).toBeVisible();
-  await page.locator('#confirmCancel').click();
-  await expect(page.locator('body')).toHaveClass(/app-dirty/);
-  await page.locator('#btnReviewDiscardChanges').click();
-  await page.locator('#confirmOk').click();
-  await expect(page.locator('body')).not.toHaveClass(/app-dirty/);
-  await expect(page.locator('#btnReviewDiscardChanges')).toBeDisabled();
-});
+    await page.locator('#detailCount').fill('3');
+    await page.locator("#slotQuickTitle").click();
+    await expect(page.locator('#safeEditBanner')).toBeHidden();
+    if (width > 1024) expect(await page.locator('#inventoryContainer').evaluate(el => el.getBoundingClientRect().top + scrollY)).toBeCloseTo(before, 0);
+    await page.locator('#layoutSaveAction').click();
+    await expect(page.locator('#btnReviewDiscardChanges')).toBeVisible();
+    await expect(page.locator('#btnReviewDiscardChanges')).toBeEnabled();
+    await page.locator('#btnReviewDiscardChanges').click();
+    await expect(page.locator('#confirmOverlay')).toBeVisible();
+    await page.locator('#confirmCancel').click();
+    await expect(page.locator('body')).toHaveClass(/app-dirty/);
+
+    const worlds = page.locator('.layout-context-chip[data-workflow-view="world"]');
+    const badge = page.locator('.world-card-dirty');
+    const note = page.locator('#selectedWorldSafetyNote');
+    await worlds.click();
+    await expect(page.locator('#dirtyBanner')).toBeHidden();
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveText('Ungespeichert');
+    await expect(note).toBeVisible();
+    await expect(note).toHaveText('Ungespeicherte Änderungen');
+
+    await page.locator('#layoutSaveAction').click();
+    await page.locator('#btnReviewDiscardChanges').click();
+    await page.locator('#confirmOk').click();
+    await expect(page.locator('body')).not.toHaveClass(/app-dirty/);
+    await expect(page.locator('#btnReviewDiscardChanges')).toBeDisabled();
+    await worlds.click();
+    await expect(page.locator('.world-card')).toBeVisible();
+    await expect(badge).toBeHidden();
+    await expect(note).toBeHidden();
+  });
 }
 
 test("Studio sidebar only scrolls internally when the available height really demands it", async ({ page }) => {
@@ -255,15 +275,15 @@ test("catalog conflicts lock effect editing while preserving other editor contro
   expect(errors).toEqual([]);
 });
 
-test(`main workflows retain their content across responsive breakpoints (studio)`, async ({ page }) => {
+test("main workflows retain their content across responsive breakpoints", async ({ page }) => {
   await openDragFixture(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
   for (const [view, content] of [['world', '#worldPicker'], ['player', '#playerManager'], ['inventory', '#inventoryContainer'], ['save', '#saveWorkflowPanel'], ['tools', '#dashboardPanel'], ['mounts', '#mountsPanel']]) {
-    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.locator(`button[data-workflow-view="${view}"]`).first().click();
-    for (const width of [1440, 1181, 1180, 1025, 1024, 1000, 761, 760, 390, 1025, 1440]) {
+    await expect(page.locator(content)).toBeVisible();
+    for (const width of [1181, 1180, 1025, 1024, 1000, 761, 760, 390, 1025, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
-      await expect(page.locator(content), `studio/${view}/${width}`).toBeVisible();
+      await expect(page.locator(content), `${view}/${width}`).toBeVisible();
     }
   }
 });
@@ -283,11 +303,10 @@ test("compact inventory preserves the chosen editor panel through resizes and na
 });
 
 for (const width of [390, 1024, 1440]) {
-  test(`design transitions preserve pending edits and the active editor (${width}px)`, async ({ page }) => {
+  test(`theme changes preserve pending edits and the active editor (${width}px)`, async ({ page }) => {
     const errors = collectBrowserErrors(page);
     await page.setViewportSize({ width, height: 900 });
     await openDragFixture(page, { stack_limits: { "minecraft:stone": 64, __default__: 64 } });
-    if (width === 1024) await selectSetting(page, 'themeSelect', 'light');
     await page.locator('[data-slot="0"]').click();
     await page.locator('#detailCount').fill('12');
     await page.locator("#slotQuickTitle").click();
@@ -335,7 +354,7 @@ for (const width of [390, 1024, 1440]) {
   });
 }
 
-test(`conversion can be reverted before applying and globally undone after applying (studio)`, async ({ page }) => {
+test("conversion can be reverted before applying and globally undone after applying", async ({ page }) => {
   await openDragFixture(page, { stats: { pos: [94.41, 71.62, 93.52], dimension_id: 0, health: 20, xp_level: 0, xp_progress: 0, food_level: 20, food_saturation: 5, gamemode: 0 } });
   await page.locator(`.app-workflow-nav [data-workflow-view="player-edit"]`).click();
   const convert = page.locator('#btnConvertOverworldNether');
@@ -366,7 +385,7 @@ test(`conversion can be reverted before applying and globally undone after apply
   await expect(page.locator('#statPosX')).toHaveValue('11.80');
 });
 
-test('effect cards use one to three columns based on available width in every design', async ({ page }) => {
+test('effect cards wrap into one to three columns without horizontal scrolling', async ({ page }) => {
   await openDragFixture(page, {
     effects: [1, 2, 3, 4].map(id => ({ id, amplifier: 0, duration: 600, show_particles: true })),
     effects_db: {1: ['Tempo', 'Speed'], 2: ['Langsamkeit', 'Slowness'], 3: ['Eile', 'Haste'], 4: ['Abbaulähmung', 'Mining Fatigue']},
@@ -376,19 +395,13 @@ test('effect cards use one to three columns based on available width in every de
   await expandAbilities(page);
   for (const theme of ['dark', 'light']) {
     await selectSetting(page, 'themeSelect', theme);
-    for (const width of [390, 1024, 1830, 2560]) {
+    for (const [width, columns] of [[390, 1], [1024, 2], [1830, 3], [2560, 3]]) {
       await page.setViewportSize({width, height: 1000});
-      const grid = page.locator('#effectsContainer');
-      await expect(grid).toBeVisible();
-      const geometry = await grid.evaluate(el => {
-        const style = getComputedStyle(el);
-        return { columns: style.gridTemplateColumns.split(' ').length, width: el.clientWidth,
-          overflow: document.documentElement.scrollWidth - innerWidth };
-      });
-      const min = 23 * await page.locator('html').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
-      const expected = Math.min(3, Math.max(1, Math.floor((geometry.width + 12) / (min + 12))));
-      expect(geometry.columns, `studio/${theme}/${width}`).toBe(expected);
-      expect(geometry.overflow).toBeLessThanOrEqual(1);
+      const cards = page.locator('#effectsContainer .effect-row:visible');
+      await expect(cards).toHaveCount(4);
+      const positions = await cards.evaluateAll(rows => rows.map(row => row.getBoundingClientRect().left));
+      expect(new Set(positions).size, theme + '/' + width).toBe(columns);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     }
   }
 });

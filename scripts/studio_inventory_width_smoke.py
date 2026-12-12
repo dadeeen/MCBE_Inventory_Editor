@@ -9,20 +9,16 @@ from __future__ import annotations
 
 import os
 import shutil
-from pathlib import Path
 
+from design_polish_smoke import add_workspace_styles
 from playwright.sync_api import sync_playwright
 from studio_scroll_smoke import render_template
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def prepare_page(page):
     page.set_content(render_template())
-    for asset in ("style.css", "layout_variants.css", "focus_workspace.css"):
-        page.add_style_tag(content=(ROOT / "static" / asset).read_text(encoding="utf-8"))
+    add_workspace_styles(page)
     page.evaluate("""() => {
-        document.documentElement.dataset.layout = 'studio';
         document.documentElement.dataset.theme = 'dark';
         document.body.classList.add('app-world-loaded', 'app-player-loaded');
         document.body.dataset.workflowView = 'inventory';

@@ -48,9 +48,9 @@ for (const language of ['de', 'en']) {
   });
 }
 
-for (const [layout, theme] of [['studio', 'dark'], ['studio', 'light']]) {
-  for (const language of ['de', 'en']) {
-    test(`update failures stay visible in their own tab (${layout}/${theme}/${language})`, async ({page}) => {
+for (const language of ['de', 'en']) {
+  for (const width of [390, 1440]) {
+    test(`update failures stay visible in their own tab (${language}/${width}px)`, async ({page}) => {
       test.setTimeout(60_000);
       const browserErrors = [];
       page.on('pageerror', error => browserErrors.push(error.message));
@@ -81,88 +81,92 @@ for (const [layout, theme] of [['studio', 'dark'], ['studio', 'light']]) {
         iconRequests += 1;
         return route.fulfill({json: iconResult});
       });
+      await page.setViewportSize({width, height: 1000});
       await openAppWithEmptyWorldScan(page);
-      await selectSetting(page, 'themeSelect', theme);
       await page.locator('.app-workflow-nav [data-workflow-view="tools"]').click();
       const runIcons = async () => {
         await page.locator('#btnUpdateVanillaIcons').click();
         await expect(page.locator('#loadingOverlay')).toBeHidden();
       };
 
-      for (const width of [390, 1440]) {
-        await page.setViewportSize({width, height: 1000});
-        await page.locator('[data-tab-dash="dashUpdate"]').click();
-        await page.locator('#btnUpdateDbDryRun').click();
-        await expect(page.locator('#updateDbResult')).toContainText(limit);
-        await expect(page.locator('#updateDbResult')).not.toContainText(hint);
-        await expect(page.locator('#updateDbAudit')).toContainText(limit);
-        await expect(page.locator('#updateDbAudit')).toContainText(hint);
-        await expect(page.locator('#updateDbAudit')).toBeHidden();
-        await page.locator('#updateDbDetails > summary').focus();
-        await page.keyboard.press('Enter');
-        await expect(page.locator('#updateDbAudit')).toBeVisible();
-        expect(dbRequests.at(-1).dry_run).toBe(true);
-        await page.locator('#btnUpdateDbApply').click();
-        await page.locator('#confirmOk').click();
-        await expect(page.locator('#loadingOverlay')).toBeHidden();
-        expect(dbRequests.at(-1).dry_run).toBe(false);
-        await expect(page.locator('#updateDbResult')).toContainText(limit);
-        await expect(page.locator('#updateDbResult')).not.toContainText(hint);
-        await expect(page.locator('#updateDbAudit')).toContainText(limit);
-        await expect(page.locator('#updateDbAudit')).toBeHidden();
-        await expect(page.locator('#updateDbOutput')).toBeHidden();
-        const dbOutput = await page.locator('#updateDbOutput').textContent();
+      await page.locator('[data-tab-dash="dashUpdate"]').click();
+      await page.locator('#btnUpdateDbDryRun').click();
+      await expect(page.locator('#updateDbResult')).toContainText(limit);
+      await expect(page.locator('#updateDbResult')).not.toContainText(hint);
+      await expect(page.locator('#updateDbAudit')).toContainText(limit);
+      await expect(page.locator('#updateDbAudit')).toContainText(hint);
+      await expect(page.locator('#updateDbAudit')).toBeHidden();
+      await page.locator('#updateDbDetails > summary').press('Enter');
+      await expect(page.locator('#updateDbAudit')).toBeVisible();
+      expect(dbRequests.at(-1).dry_run).toBe(true);
+      await page.locator('#btnUpdateDbApply').click();
+      await page.locator('#confirmOk').click();
+      await expect(page.locator('#loadingOverlay')).toBeHidden();
+      expect(dbRequests.at(-1).dry_run).toBe(false);
+      await expect(page.locator('#updateDbResult')).toContainText(limit);
+      await expect(page.locator('#updateDbResult')).not.toContainText(hint);
+      await expect(page.locator('#updateDbAudit')).toContainText(limit);
+      await expect(page.locator('#updateDbAudit')).toBeHidden();
+      await expect(page.locator('#updateDbOutput')).toBeHidden();
+      const dbOutput = await page.locator('#updateDbOutput').textContent();
 
-        await page.locator('[data-tab-dash="dashIcons"]').click();
-        iconResult = failure;
-        await runIcons();
+      await page.locator('[data-tab-dash="dashIcons"]').click();
+      await runIcons();
+      const details = page.locator('#iconUpdateDetails > summary');
+      const log = page.locator('#iconUpdateLogDetails > summary');
+      for (const theme of ['dark', 'light']) {
+        await selectSetting(page, 'themeSelect', theme);
         await expect(page.locator('#iconUpdateResult')).toHaveText(language === 'en' ? 'Icon check incomplete. See the details.' : 'Icon-Prüfung unvollständig. Details prüfen.');
         await expect(page.locator('#iconUpdateReason')).toHaveText(limit);
         await expect(page.locator('#iconUpdateReason')).toBeHidden();
         await expect(page.locator('#iconUpdateHint')).toHaveText(hint);
         await expect(page.locator('#iconUpdateOutput')).toBeHidden();
-        await captureBrowserEvidence(page, `update-error-${layout}-${theme}-${language}-${width}`, '#dashIcons');
-        await page.locator('#iconUpdateDetails > summary').focus();
-        await page.keyboard.press('Enter');
+        await captureBrowserEvidence(page, `update-error-studio-${theme}-${language}-${width}`, '#dashIcons');
+        await details.press('Enter');
         await expect(page.locator('#iconUpdateReason')).toBeVisible();
         await expect(page.locator('#iconUpdateHint')).toBeVisible();
-        await page.locator('#iconUpdateLogDetails > summary').focus();
-        await page.keyboard.press('Enter');
+        await log.press('Enter');
         await expect(page.locator('#iconUpdateOutput')).toBeVisible();
         await expect(page.locator('#iconUpdateOutput')).toContainText(protocol);
         await expect(page.locator('#iconUpdateOutput script')).toHaveCount(0);
         await expect(page.locator('#updateDbOutput')).toHaveText(dbOutput);
-        await captureBrowserEvidence(page, `update-log-${layout}-${theme}-${language}-${width}`, '#iconUpdateFeedback');
+        await captureBrowserEvidence(page, `update-log-studio-${theme}-${language}-${width}`, '#iconUpdateFeedback');
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-
-        await page.locator('[data-tab-dash="dashUpdate"]').click();
-        await expect(page.locator('#updateDbAudit')).toContainText(limit);
-        await page.locator('[data-tab-dash="dashIcons"]').click();
-        await expect(page.locator('#iconUpdateReason')).toHaveText(limit);
-
-        // A later failure without Retry-After must not retain an old deadline.
-        iconResult = {...failure, hint: undefined, retry_at: undefined, error: 'HTTP 404', output: 'missing source'};
-        await runIcons();
-        await expect(page.locator('#iconUpdateReason')).toHaveText('HTTP 404');
-        await expect(page.locator('#iconUpdateReason')).toBeHidden();
-        await expect(page.locator('#iconUpdateHint')).toBeHidden();
-        await expect(page.locator('#iconUpdateOutput')).not.toContainText('2033');
-
-        // Recovery replaces the failure and leaves both update actions usable.
-        iconResult = {...icons, output: 'Icons loaded', manifest: {mapped_items: 1, known_items: 1}};
-        await runIcons();
-        await expect(page.locator('#iconUpdateResult')).toHaveAttribute('data-state', 'success');
-        await expect(page.locator('#iconUpdateResult')).not.toContainText(limit);
-        await expect(page.locator('#btnUpdateVanillaIcons')).toBeEnabled();
-        await expect(page.locator('#iconUpdateOutput')).not.toContainText('missing source');
-        await page.locator('#btnClearIconUpdateOutput').focus();
-        await page.keyboard.press('Enter');
-        await expect(page.locator('#iconUpdateFeedback')).toBeHidden();
-        await expect(page.locator('#btnUpdateVanillaIcons')).toBeFocused();
-        await expect(page.locator('#updateDbOutput')).toHaveText(dbOutput);
+        // Leave the last log open: the next failure must collapse stale details.
+        if (theme === 'dark') {
+          await log.press('Enter');
+          await details.press('Enter');
+        }
       }
-      expect(iconRequests).toBe(6);
-      expect(dbRequests).toHaveLength(4);
+
+      await page.locator('[data-tab-dash="dashUpdate"]').click();
+      await expect(page.locator('#updateDbAudit')).toContainText(limit);
+      await page.locator('[data-tab-dash="dashIcons"]').click();
+      await expect(page.locator('#iconUpdateReason')).toHaveText(limit);
+
+      // A later failure without Retry-After must not retain an old deadline.
+      iconResult = {...failure, hint: undefined, retry_at: undefined, error: 'HTTP 404', output: 'missing source'};
+      await runIcons();
+      await expect(page.locator('#iconUpdateReason')).toHaveText('HTTP 404');
+      await expect(page.locator('#iconUpdateReason')).toBeHidden();
+      await expect(page.locator('#iconUpdateHint')).toBeHidden();
+      await expect(page.locator('#iconUpdateOutput')).toBeHidden();
+      await expect(page.locator('#iconUpdateOutput')).toContainText('missing source');
+      await expect(page.locator('#iconUpdateOutput')).not.toContainText('2033');
+
+      // Recovery replaces the failure and leaves both update actions usable.
+      iconResult = {...icons, output: 'Icons loaded', manifest: {mapped_items: 1, known_items: 1}};
+      await runIcons();
+      await expect(page.locator('#iconUpdateResult')).toHaveAttribute('data-state', 'success');
+      await expect(page.locator('#iconUpdateResult')).not.toContainText(limit);
+      await expect(page.locator('#btnUpdateVanillaIcons')).toBeEnabled();
+      await expect(page.locator('#iconUpdateOutput')).not.toContainText('missing source');
+      await page.locator('#btnClearIconUpdateOutput').press('Enter');
+      await expect(page.locator('#iconUpdateFeedback')).toBeHidden();
+      await expect(page.locator('#btnUpdateVanillaIcons')).toBeFocused();
+      await expect(page.locator('#updateDbOutput')).toHaveText(dbOutput);
+      expect(iconRequests).toBe(3);
+      expect(dbRequests).toHaveLength(2);
       expect(browserErrors).toEqual([]);
     });
   }

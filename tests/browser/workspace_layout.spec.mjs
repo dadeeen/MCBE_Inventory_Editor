@@ -7,7 +7,14 @@ import {
   selectSetting,
 } from "./fixtures/app.mjs";
 
-test("Studio preserves live warnings without duplicate world cards in player selection and save review", async ({ page }) => {
+// Headless Chromium hides scrollbars, masking width changes when results shrink.
+test.use({
+  launchOptions: async ({ launchOptions }, use) => {
+    await use({ ...launchOptions, ignoreDefaultArgs: ["--hide-scrollbars"] });
+  },
+});
+
+test("Studio keeps warnings visible and shows the current world only once across views", async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await page.route("**/api/world/presence", route => route.fulfill({ json: {
     success: true, other_sessions: 1, same_player_sessions: 1,
@@ -29,19 +36,18 @@ test("Studio preserves live warnings without duplicate world cards in player sel
       const selector = view === "player" ? '.layout-context-chip[data-workflow-view="player"]'
         : view === "save" ? "#layoutSaveAction" : `.app-workflow-nav [data-workflow-view="${view}"]`;
       await page.locator(selector).click();
-      const host = "#worldSection";
       const warning = page.locator("#statusStackButton");
       await expect(warning).toBeVisible();
       await expect(warning).toHaveAttribute("data-focus-label", "Parallel bearbeitet");
       await warning.click();
       await expect(page.locator("#statusStackPanel")).toContainText("Eine andere Sitzung hat ungespeicherte Änderungen");
       await page.keyboard.press("Escape");
-      await expect(page.locator(`${host} #loadErrorPanel`)).toBeVisible();
+      await expect(page.locator("#worldSection #loadErrorPanel")).toBeVisible();
+      await expect(page.locator("#selectedWorldBar")).toBeHidden();
+      await expect(page.locator("#layoutCurrentWorld")).toBeVisible();
       await expect(page.locator(".toast").filter({ hasText: "andere Sitzung" })).toHaveCount(0);
       await expect(page.locator("#loadErrorPanel")).toHaveCount(1);
       if (view === "player" || view === "save") {
-        await expect(page.locator("#selectedWorldBar")).toBeHidden();
-        await expect(page.locator("#layoutCurrentWorld")).toBeVisible();
         expect(await page.locator("#layoutCurrentWorld").evaluate(node => {
           const style = getComputedStyle(node);
           return node.getBoundingClientRect().height <= parseFloat(style.lineHeight) * 2 + 1
@@ -80,7 +86,14 @@ test("Studio keeps warning details readable and its status log inside narrow win
       expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
     }
     const server = page.locator("#serverStatusBadge");
-    await expect(server).toHaveCSS("font-size", "0px");
+    await expect(server).toBeInViewport();
+    await expect(server).toHaveAttribute("data-focus-label", /\S/);
+    // The full status text belongs in the popover, not next to the short label.
+    expect(await server.evaluate(node => {
+      const text = document.createRange();
+      text.selectNodeContents(node);
+      return text.getBoundingClientRect().width;
+    })).toBe(0);
     await server.press("Enter");
     await expect(page.locator("#focusServerStatusPanel")).toBeVisible();
     await expect(page.locator("#focusServerStatusText")).toHaveText(await server.textContent());
@@ -100,14 +113,14 @@ test("Studio keeps warning details readable and its status log inside narrow win
   }
 });
 
-const stickyTop = 18;
-test(`studio keeps the inspector in view while scrolling and locks the page for the item browser`, async ({ page }) => {
+test("Studio keeps the inspector in view while scrolling and locks the page for the item browser", async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openDragFixture(page);
   await page.locator('[data-slot="0"]').click();
   await page.evaluate(() => window.scrollTo(0, 0));
   const inspector = page.locator(".workspace > .right-panel");
+  const stickyTop = (await page.locator(".layout-controls").boundingBox()).y;
   const initialTop = (await inspector.boundingBox()).y;
   await page.evaluate(top => window.scrollTo(0, top + 60), initialTop);
   // The available scroll distance varies with the platform's font metrics.
@@ -121,8 +134,12 @@ test(`studio keeps the inspector in view while scrolling and locks the page for 
   await trigger.click();
   await expect(page.locator("#itemBrowserOverlay")).toBeVisible();
   await expect(page.locator("#browserSearchInput")).toBeFocused();
-  await expect(page.locator("body")).toHaveCSS("overflow-y", "hidden");
-  await expect(page.locator("body")).toHaveCSS("position", "fixed");
+  const grid = page.locator(".main-inventory-grid");
+  const gridTop = (await grid.boundingBox()).y;
+  await page.mouse.move(8, 8);
+  await page.mouse.wheel(0, -500);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect((await grid.boundingBox()).y).toBeCloseTo(gridTop, 1);
   await page.keyboard.press("Escape");
   await expect(page.locator("#itemBrowserOverlay")).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -153,7 +170,6 @@ test("adaptive item icons keep equipment numbers separate across screen sizes", 
   await page.evaluate(() => loadLocalIconIndex({ rescan: false }));
   await expect(page.locator('.armor-slot[data-slot="103"] .item-visual img')).toBeVisible();
 
-  await page.setViewportSize({ width: 1440, height: 900 });
   for (const width of [1440, 1024, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const numbers of [true, false]) {
@@ -162,11 +178,15 @@ test("adaptive item icons keep equipment numbers separate across screen sizes", 
         const image = slot.querySelector(".item-visual img");
         const badge = slot.querySelector(".slot-number-badge");
         const s = slot.getBoundingClientRect(), i = image.getBoundingClientRect(), b = badge?.getBoundingClientRect();
-        const caption = slot.querySelector(".studio-equipment-label").getBoundingClientRect();
+        const label = slot.querySelector(".studio-equipment-label");
+        const caption = label.getBoundingClientRect();
+        const hit = document.elementFromPoint(caption.x + caption.width / 2, caption.y + caption.height / 2);
         const frame = slot.closest(".armor-offhand-layout").getBoundingClientRect();
         const offhand = document.querySelector(".offhand-slot-container").getBoundingClientRect();
         return { slot: slot.dataset.slot, w: i.width, h: i.height, badge: !!badge,
           gap: b ? i.top - b.bottom : null,
+          captionVisible: label.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !!hit,
+          captionInterceptsClick: label.contains(hit),
           captionFrameGap: frame.bottom - caption.bottom,
           captionSeparatorGap: slot.classList.contains("armor-slot") ? offhand.left - caption.right : null,
           centered: (i.top + i.bottom - s.top - s.bottom) / 2,
@@ -180,6 +200,8 @@ test("adaptive item icons keep equipment numbers separate across screen sizes", 
         expect(item.w, context).toBeLessThanOrEqual(32);
         expect(Math.abs(item.w - item.h), context).toBeLessThan(0.5);
         expect(item.inside, context).toBe(true);
+        expect(item.captionVisible, context).toBe(true);
+        expect(item.captionInterceptsClick, context).toBe(false);
         expect(item.captionFrameGap, context).toBeGreaterThanOrEqual(8);
         if (item.captionSeparatorGap !== null) {
           expect(item.captionSeparatorGap, context).toBeGreaterThanOrEqual(10);
@@ -298,6 +320,8 @@ test("Studio world selection keeps the card and world list stationary", async ({
   await expect(selection).toBeVisible();
   await expect(selection).toContainText("Keine Welt ausgewählt");
   await expect(page.locator("#btnLoad")).toBeDisabled();
+  await expect(page.locator("#btnCopySelectedWorldPath")).toBeDisabled();
+  await expect(page.locator("#btnOpenSelectedWorld")).toBeDisabled();
   const geometry = async () => page.evaluate(() => ({
     card: document.getElementById("selectedWorldBar").getBoundingClientRect().toJSON(),
     picker: document.getElementById("worldPicker").getBoundingClientRect().toJSON(),
@@ -422,62 +446,60 @@ test("Studio keeps the world load action in view while long search results scrol
   }));
   await page.route("**/api/scan_worlds", route => route.fulfill({ json: { success: true, worlds } }));
   await openAppAndWaitForScan(page);
-  await page.locator(".world-card").first().click();
-  await expect(page.locator("#btnLoad")).toBeVisible();
-
-  const initial = await page.evaluate(() => {
-    const list = document.getElementById("worldList");
-    const button = document.getElementById("btnLoad");
-    return {
-      scrollHeight: list.scrollHeight,
-      clientHeight: list.clientHeight,
-      listTop: list.getBoundingClientRect().top,
-      buttonBottom: button.getBoundingClientRect().bottom,
-      overflowY: getComputedStyle(list).overflowY,
-      sidePosition: getComputedStyle(document.querySelector(".layout-controls")).position,
-    };
+  const cards = page.locator(".world-card");
+  const list = page.locator("#worldList");
+  const load = page.locator("#btnLoad");
+  await cards.first().click();
+  await expect(load).toBeInViewport({ ratio: 1 });
+  const before = await load.boundingBox();
+  expect(before.y + before.height).toBeLessThan((await list.boundingBox()).y);
+  await cards.first().press("End");
+  await expect(cards.last()).toBeFocused();
+  await expect(cards.last()).toBeInViewport({ ratio: 1 });
+  // The card can be fully visible even when the list clips its focus ring.
+  const focus = await cards.last().evaluate(card => {
+    const list = card.closest("#worldList");
+    const style = getComputedStyle(card);
+    const width = parseFloat(style.outlineWidth);
+    const bottom = card.getBoundingClientRect().bottom + width + parseFloat(style.outlineOffset);
+    const listBottom = list.getBoundingClientRect().top + list.clientTop + list.clientHeight;
+    return { width, clipped: bottom - listBottom };
   });
-  expect(initial.scrollHeight).toBeGreaterThan(initial.clientHeight);
-  expect(initial.overflowY).toBe("auto");
-  expect(initial.buttonBottom).toBeLessThan(initial.listTop);
-  expect(initial.buttonBottom).toBeLessThan(900);
-  expect(initial.sidePosition).toBe("sticky");
+  expect(focus.width).toBeGreaterThan(0);
+  expect(focus.clipped).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
 
-  // Scrolling worlds does not scroll the page or move the load button.
-  const afterListScroll = await page.evaluate(() => {
-    const list = document.getElementById("worldList");
-    const button = document.getElementById("btnLoad");
-    const before = button.getBoundingClientRect().top;
-    list.scrollTop = list.scrollHeight;
-    return { listScrollTop: list.scrollTop, before, after: button.getBoundingClientRect().top };
-  });
-  expect(afterListScroll.listScrollTop).toBeGreaterThan(0);
-  expect(afterListScroll.after).toBe(afterListScroll.before);
+  // Focusing a card can scroll even a list that ignores the mouse wheel.
+  const lastScroll = await list.evaluate(el => el.scrollTop);
+  expect(lastScroll).toBeGreaterThan(0);
+  await list.hover();
+  await page.mouse.wheel(0, -300);
+  await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeLessThan(lastScroll);
+  expect((await load.boundingBox()).y).toBe(before.y);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  const search = page.locator("#worldSearchInput");
+  const query = worlds.at(-1).name;
+  const match = cards.filter({ hasText: query });
+  const widthBeforeFilter = (await match.boundingBox()).width;
+  await search.fill(query);
+  await expect(cards).toHaveCount(1);
+  expect(await list.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+  expect(Math.abs((await match.boundingBox()).width - widthBeforeFilter)).toBeLessThanOrEqual(1);
+  await search.clear();
+  await expect(cards).toHaveCount(worlds.length);
 
   // Expanded controls can naturally exceed the viewport. The sidebar follows
   // the page while the world list retains its own bounded scroll region.
   await page.setViewportSize({ width: 1440, height: 650 });
   await page.locator("#btnToggleManualWorld").click();
   await page.locator("#btnScanPaths").click();
+  const sidebar = page.locator(".layout-controls");
+  const top = (await sidebar.boundingBox()).y;
   await page.evaluate(() => {
     window.scrollTo(0, document.documentElement.scrollHeight);
   });
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
-  const sidebarTop = await page.locator(".layout-controls").evaluate(el => el.getBoundingClientRect().top);
-  expect(Math.abs(sidebarTop - 18)).toBeLessThanOrEqual(2);
-});
-
-test("Studio omits duplicate world summaries in player data and inventory", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await openDragFixture(page);
-  for (const view of ["player-edit", "inventory"]) {
-    await page.locator(`.app-workflow-nav button[data-workflow-view="${view}"]`).click();
-    await expect(page.locator("#selectedWorldBar")).toBeHidden();
-    const borders = await page.evaluate(() => ({
-      outer: getComputedStyle(document.getElementById("worldSection")).borderTopWidth,
-      inner: getComputedStyle(document.getElementById("selectedWorldBar")).borderTopWidth,
-    }));
-    expect(borders.outer, `outer world-card border in ${view}`).toBe("0px");
-    expect(borders.inner, `missing selected-world card border in ${view}`).toBe("1px");
-  }
+  await expect(sidebar).toBeInViewport({ ratio: 1 });
+  expect(Math.abs((await sidebar.boundingBox()).y - top)).toBeLessThanOrEqual(1);
 });

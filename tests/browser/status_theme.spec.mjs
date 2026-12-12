@@ -10,7 +10,7 @@ import {
   selectSetting,
 } from "./fixtures/app.mjs";
 
-test("player stats, abilities and hints remain inside every layout on mobile", async ({ page }) => {
+test("player stats, abilities and hints fit on desktop and mobile", async ({ page }) => {
   test.setTimeout(90_000);
   const errors = collectBrowserErrors(page);
   await page.route("**/api/world/presence", route => route.fulfill({ json: { success: true, other_sessions: [] } }));
@@ -36,7 +36,7 @@ test("player stats, abilities and hints remain inside every layout on mobile", a
             return rect.left < panel.left - 1 || rect.right > panel.right + 1;
           }).map(field => field.id || field.textContent);
         });
-        expect(clipped, `${locale}/studio/${tab}/${width}`).toEqual([]);
+        expect(clipped, `${locale}/${tab}/${width}`).toEqual([]);
         if (process.env.MCBE_BROWSER_EVIDENCE_DIR) await panel.screenshot({
           path: `${process.env.MCBE_BROWSER_EVIDENCE_DIR}/player-values-${locale}-studio-${tab}-${width}.png`,
           animations: "disabled",
@@ -88,70 +88,53 @@ test("help and long confirmations remain reachable in narrow and short windows",
   expect(browserErrors).toEqual([]);
 });
 
-test("status entries keep the color of their kind and stay readable in every theme", async ({ page }) => {
+test("status entries stay distinct and readable in light and dark mode", async ({ page }) => {
   await openAppWithEmptyWorldScan(page);
-  for (const theme of ["dark", "system", "light"]) {
-    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
-    const entries = await page.evaluate(() => {
-      const panel = document.getElementById("statusStackPanel");
-      const rgba = value => {
-        const [r, g, b, a = 1] = value.match(/[\d.]+/g).map(Number);
-        return { r, g, b, a };
-      };
-      const over = (top, bottom) => Object.fromEntries(["r", "g", "b"].map(channel => [
-        channel, top[channel] * top.a + bottom[channel] * (1 - top.a),
-      ]).concat([["a", 1]]));
-      const luminance = color => ["r", "g", "b"].map(channel => {
-        const value = color[channel] / 255;
-        return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-      }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
-      const contrast = (first, second) => {
-        const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a);
-        return (light + 0.05) / (dark + 0.05);
-      };
-      const page = document.createElement("div");
-      page.style.color = "var(--bg-main)";
-      panel.appendChild(page);
-      const panelBackground = over(rgba(getComputedStyle(panel).backgroundColor), rgba(getComputedStyle(page).color));
-      page.remove();
-      return Object.fromEntries(["success", "info", "warning", "error"].map(kind => {
-        const probe = document.createElement("div");
-        probe.className = `status-stack-entry save-status ${kind}`;
-        probe.innerHTML = '<span class="status-stack-time">12:00</span>';
-        panel.appendChild(probe);
-        const style = getComputedStyle(probe);
-        const background = over(rgba(style.backgroundColor), panelBackground);
-        const entry = {
-          color: style.color,
-          text: Number(contrast(rgba(style.color), background).toFixed(2)),
-          time: Number(contrast(rgba(getComputedStyle(probe.firstChild).color), background).toFixed(2)),
-        };
-        probe.remove();
-        return [kind, entry];
-      }));
-    });
-    const detail = `${theme}: ${JSON.stringify(entries)}`;
-    // An error or a plain information must not look like a success.
-    expect(new Set(Object.values(entries).map(entry => entry.color)).size, detail).toBe(4);
-    for (const entry of Object.values(entries)) {
-      expect(entry.text, detail).toBeGreaterThanOrEqual(4.5);
-      expect(entry.time, detail).toBeGreaterThanOrEqual(4.5);
+  await page.evaluate(() => {
+    for (const kind of ["success", "info", "warning", "error"]) logStatus("Contrast sample " + kind, kind);
+  });
+  const panel = page.locator("#statusStackPanel");
+  const rows = panel.locator(".status-stack-entry").filter({ hasText: "Contrast sample" });
+  for (const theme of ["dark", "light"]) {
+    await selectSetting(page, "themeSelect", theme);
+    await page.locator("#statusStackButton").click();
+    await expect(panel).toBeVisible();
+    await expect(rows).toHaveCount(4);
+    const panelBackground = await panel.evaluate(node => getComputedStyle(node).backgroundColor);
+    expect(colorComponents(panelBackground).a).toBe(1);
+    const entries = await rows.evaluateAll(nodes => nodes.map(node => ({
+      background: getComputedStyle(node).backgroundColor,
+      color: getComputedStyle(node.querySelector(".status-stack-message")).color,
+      time: getComputedStyle(node.querySelector(".status-stack-time")).color,
+    })));
+    const detail = theme + " " + JSON.stringify(entries);
+    expect(new Set(entries.map(entry => entry.color)).size, detail).toBe(4);
+    for (const entry of entries) {
+      const background = compositeColor(entry.background, panelBackground);
+      expect(contrastRatio(entry.color, background), detail).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(entry.time, background), detail).toBeGreaterThanOrEqual(4.5);
     }
+    await page.keyboard.press("Escape");
   }
 });
 
 test("system theme matches explicit themes and follows preference changes", async ({ page }) => {
   await page.route("**/api/world/presence", route => route.fulfill({ json: { success: true, other_sessions: [] } }));
   await openDragFixture(page);
-  const colors = () => page.evaluate(() => ["body", "#inventoryContainer", "#detailEditorPanel"].map(selector => {
-    const style = getComputedStyle(document.querySelector(selector));
-    return { color: style.color, background: style.backgroundColor, border: style.borderColor };
+  const colors = () => page.evaluate(() => ({
+    title: getComputedStyle(document.querySelector(".logo h1")).webkitTextFillColor,
+    panels: ["body", "#inventoryContainer", "#detailEditorPanel"].map(selector => {
+      const style = getComputedStyle(document.querySelector(selector));
+      return { color: style.color, background: style.backgroundColor, border: style.borderColor };
+    }),
   }));
   const expected = {};
   for (const theme of ["light", "dark"]) {
     await selectSetting(page, "themeSelect", theme);
     expected[theme] = await colors();
+    expect(colorComponents(expected[theme].title).a).toBe(1);
   }
+  expect(expected.light.title).not.toBe(expected.dark.title);
   await selectSetting(page, "themeSelect", "system");
   for (const colorScheme of ["light", "dark", "light"]) {
     await page.emulateMedia({ colorScheme });
@@ -178,7 +161,6 @@ test("load errors and notifications stay opaque and readable in both themes", as
   });
   for (const [theme, colorScheme] of [["dark", "dark"], ["light", "light"], ["system", "light"]]) {
     await page.emulateMedia({ colorScheme });
-    if (!(await page.locator("#themeSelect").isVisible())) await page.locator("#focusSettingsToggle").click();
     await selectSetting(page, "themeSelect", theme);
     const samples = await page.evaluate(() => {
       const panel = document.getElementById("loadErrorPanel");
@@ -193,18 +175,16 @@ test("load errors and notifications stay opaque and readable in both themes", as
         base, ancestors,
         error: getComputedStyle(panel.querySelector(".load-error-title")).color,
         errorBackgrounds: getComputedStyle(panel).backgroundImage.match(/rgba?\([^)]+\)/g),
-        logBackground: getComputedStyle(document.getElementById("statusStackPanel")).backgroundColor,
         toasts: [...document.querySelectorAll(".toast")].map(node => ({
           kind: node.className, color: getComputedStyle(node).color, background: getComputedStyle(node).backgroundColor,
         })),
       };
     });
-    const detail = `studio/${theme}/${colorScheme}`;
+    const detail = `${theme}/${colorScheme}`;
     const parentBackground = samples.ancestors.reduce((background, layer) => compositeColor(layer, background), colorComponents(samples.base));
     for (const layer of samples.errorBackgrounds) {
       expect(contrastRatio(samples.error, compositeColor(layer, parentBackground)), `${detail} load error`).toBeGreaterThanOrEqual(4.5);
     }
-    expect(colorComponents(samples.logBackground).a, `${detail} status log opacity`).toBe(1);
     for (const toast of samples.toasts) {
       expect(colorComponents(toast.background).a, `${detail} ${toast.kind} opacity`).toBe(1);
       expect(contrastRatio(toast.color, toast.background), `${detail} ${toast.kind} contrast`).toBeGreaterThanOrEqual(4.5);

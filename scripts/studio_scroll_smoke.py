@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path
 
 from browser_fixture import without_automatic_assets
+from design_polish_smoke import add_workspace_styles
 from jinja2 import Environment, FileSystemLoader
 from playwright.sync_api import sync_playwright
 
@@ -54,11 +55,11 @@ def main():
         )
         page = browser.new_page(viewport={"width": 1600, "height": 960})
         page.set_content(render_template())
-        for asset in ["style.css", "layout_variants.css", "focus_workspace.css"]:
-            page.add_style_tag(content=(ROOT / "static" / asset).read_text(encoding="utf-8"))
+        add_workspace_styles(page)
         page.add_script_tag(content=(ROOT / "static" / "world_cards_view.js").read_text(encoding="utf-8"))
         page.evaluate("""() => {
             document.getElementById('worldPicker').style.display='block';
+            document.documentElement.dataset.theme='dark';
             document.body.dataset.workflowView='world';
             const names=['TameWorld2','Ausrüstung Equipped','Dennis-Testwelt','Meine Survival-Welt',
               'Nether-Projekte','MC Bedrock 02','Testworld','Spruce Cabin','Berg Dorf','Erkundung'];
@@ -91,65 +92,45 @@ def main():
             (1600, 750),
             (1181, 650),
         ]
-        layout = "studio"
         for width, height in sizes:
             page.set_viewport_size({"width": width, "height": height})
-            for selected in (False, True):
-                page.evaluate(
-                    """([layout, selected]) => {
-                    document.documentElement.dataset.layout=layout;
-                    document.documentElement.dataset.theme='dark';
-                    const bar=document.getElementById('selectedWorldBar');
-                    bar.style.display=selected?'flex':'none';
-                    window.scrollTo(0,0);
-                }""",
-                    [layout, selected],
-                )
-                values = page.evaluate("""() => {
-                    const d=document.documentElement,
-                        l=document.getElementById('worldList'),
-                        g=l.querySelector('.world-source-group'),
-                        rail=document.querySelector('.layout-controls'),
-                        load=document.getElementById('btnLoad'),
-                        bar=document.getElementById('selectedWorldBar'),
-                        picker=document.getElementById('worldPicker');
-                    return {
-                        pageRange:d.scrollHeight-innerHeight,
-                        horizontalRange:d.scrollWidth-innerWidth,
-                        railRange:rail.scrollHeight-rail.clientHeight,
-                        listRange:l.scrollHeight-l.clientHeight,
-                        sourceGroupDisplay:getComputedStyle(g).display,
-                        sourceGroupDirection:getComputedStyle(g).flexDirection,
-                        firstCardWidth:g.querySelector('.world-card').getBoundingClientRect().width,
-                        groupWidth:g.getBoundingClientRect().width,
-                        listVisible:getComputedStyle(picker).display!=='none',
-                        loadAboveList:bar.getBoundingClientRect().bottom<=l.getBoundingClientRect().top,
-                        loadVisible:getComputedStyle(bar).display!=='none',
-                    };
-                }""")
-                assert values["horizontalRange"] <= 1, (layout, width, height, selected, values)
-                if width >= 1366 and height >= 900 and not selected:
-                    assert values["pageRange"] <= 1, ("unexpected page scrollbar", width, height, values)
-                    if width >= 1440:
-                        assert values["listRange"] <= 1, ("ten worlds should fit without scrolling", width, height, values)
-                    assert values["railRange"] <= 1, ("unexpected sidebar scrollbar", width, height, values)
-                if width >= 1181:
-                    assert values["sourceGroupDisplay"] == "flex" and values["sourceGroupDirection"] == "column", (
-                        "single-column world list",
-                        width,
-                        height,
-                        values,
-                    )
-                    assert abs(values["firstCardWidth"] - values["groupWidth"]) <= 2, ("full-width world cards", width, height, values)
-                if width >= 1181 and selected:
-                    assert values["loadVisible"] and values["loadAboveList"], ("world load location", width, height, values)
-                checks += 1
+            # This fixture measures the initial list. The selection flows use
+            # the world controller in workspace_revision_v18_smoke.py.
+            values = page.evaluate("""() => {
+                const list = document.getElementById('worldList');
+                const group = list.querySelector('.world-source-group');
+                const rail = document.querySelector('.layout-controls');
+                const load = document.getElementById('btnLoad').getBoundingClientRect();
+                const cards = [...group.querySelectorAll('.world-card')];
+                const rows = cards.map(card => card.getBoundingClientRect());
+                const groupWidth = group.getBoundingClientRect().width;
+                return {
+                    pageRange: document.documentElement.scrollHeight - innerHeight,
+                    horizontalRange: document.documentElement.scrollWidth - innerWidth,
+                    railRange: rail.scrollHeight - rail.clientHeight,
+                    listRange: list.scrollHeight - list.clientHeight,
+                    allVisible: cards.length === 10 && cards.every((card, i) =>
+                        rows[i].width > 0 && rows[i].height > 0 && card.checkVisibility({opacityProperty: true, visibilityProperty: true})),
+                    fullRows: rows.every((row, i) =>
+                        Math.abs(row.width - groupWidth) <= 2 && (!i || row.top >= rows[i - 1].bottom - 1)),
+                    loadAboveList: load.top >= 0 && load.bottom <= Math.min(innerHeight, list.getBoundingClientRect().top),
+                };
+            }""")
+            assert values["allVisible"], ("ten visible world cards", width, height, values)
+            assert values["horizontalRange"] <= 1, (width, height, values)
+            if width >= 1366 and height >= 900:
+                assert values["pageRange"] <= 1, ("unexpected page scrollbar", width, height, values)
+                if width >= 1440:
+                    assert values["listRange"] <= 1, ("ten worlds should fit without scrolling", width, height, values)
+                assert values["railRange"] <= 1, ("unexpected sidebar scrollbar", width, height, values)
+            if width >= 1181:
+                assert values["fullRows"], ("full-width world cards", width, height, values)
+                assert page.locator("#btnLoad").is_visible() and values["loadAboveList"], ("world load location", width, height, values)
+            checks += 1
 
         # The world chooser must remain scrollable for many results; do not just hide scrollbars.
         page.set_viewport_size({"width": 1600, "height": 960})
-        page.evaluate("""() => { document.documentElement.dataset.layout='studio';
-          document.getElementById('selectedWorldBar').style.display='none';
-          window.showTestWorlds(80); }""")
+        page.evaluate("window.showTestWorlds(80)")
         many = page.evaluate("""() => {
           const l=document.getElementById('worldList');l.scrollTop=500;
           return {scrollRange:l.scrollHeight-l.clientHeight, scrollTop:l.scrollTop};

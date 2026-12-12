@@ -31,29 +31,6 @@ def _assert_order(before: str, after: str) -> None:
     assert scripts.index(before) < scripts.index(after)
 
 
-def test_dirty_banner_is_hidden_on_world_view() -> None:
-    css = _read("static/style.css")
-
-    assert 'body[data-workflow-view="world"] .dirty-banner' in css
-
-
-def test_dirty_loaded_world_is_marked_inline() -> None:
-    app_js = _read("static/app.js")
-    world_cards_js = _read("static/world_cards_view.js")
-    world_status_js = _read("static/world_status_view.js")
-    css = _read("static/style.css")
-
-    assert "window.MCBEWorldStatusView.createInventoryWorldStatusController" in app_js
-    assert "window.MCBEWorldBrowser.createInventoryWorldBrowserController" in app_js
-    assert "updateSelectedWorld," in app_js
-    assert "selectedWorldDirtyHint" in world_status_js
-    assert "applySelectedWorldDirtyHint" in world_status_js
-    assert "hasUnsavedChanges" in world_cards_js
-    assert "world-card-dirty" in world_cards_js
-    assert "world-card-badges" in css
-    assert "selected-world-safety-note" in css
-
-
 def test_dirty_header_notice_is_transient() -> None:
     app_js = _read("static/app.js")
     session_log_js = _read("static/session_log.js")

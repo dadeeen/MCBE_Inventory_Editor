@@ -1,4 +1,4 @@
-"""Offline browser regression checks for the three editor designs.
+"""Offline browser regression checks for the Studio workspace.
 
 Run: python scripts/design_polish_smoke.py
 Dependencies: Jinja2 and Python Playwright, plus Chromium (playwright install
@@ -21,12 +21,13 @@ from jinja2 import Environment, FileSystemLoader
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-STYLES = ("style.css", "layout_variants.css", "focus_workspace.css", "special_item_editor.css")
 SCRIPTS = (
     "i18n.js",
+    "theme_controller.js",
     "html_utils.js",
     "status_stack_view.js",
     "selection_state.js",
+    "workflow_state.js",
     "slot_display.js",
     "slot_interaction_logic.js",
     "inventory_rendering.js",
@@ -71,23 +72,60 @@ def settle(page):
     }""")
 
 
-def create_page(page, root=ROOT, locale="de", layout="studio", view="inventory", *, authenticated=False):
+def add_workspace_styles(page, root=ROOT):
+    styles = ["style.css", "layout_variants.css", "focus_workspace.css", "special_item_editor.css"]
+    # In templates with villagers, this stylesheet also hides the panel in other views.
+    if page.locator("#villagersPanel").count():
+        styles.append("villagers.css")
+    for name in styles:
+        page.add_style_tag(content=(root / "static" / name).read_text("utf-8"))
+
+
+def apply_theme(page, theme):
+    effective = page.evaluate(
+        """theme => {
+        window.previewTheme ??= MCBEThemeController.createConfiguredThemeController();
+        window.previewTheme.applyTheme(theme);
+        return document.documentElement.dataset.theme;
+    }""",
+        theme,
+    )
+    expected = theme
+    if theme == "system":
+        expected = "light" if page.evaluate("matchMedia('(prefers-color-scheme: light)').matches") else "dark"
+    assert effective == expected, (theme, expected, effective)
+
+
+def rendered_layout(page):
+    # Archived releases can choose their own default during initialization.
+    layout = page.locator("html").get_attribute("data-layout")
+    if layout not in ("classic", "focus", "studio"):
+        raise ValueError(f"Cannot identify the rendered layout: {layout!r}")
+    return layout
+
+
+def initialize_workspace(page, root):
+    for name in ("layout_controller.js", "focus_workspace.js"):
+        page.add_script_tag(content=(root / "static" / name).read_text("utf-8"))
+    # Older layouts rely on the startup code to make the active mobile panel visible.
+    page.evaluate("MCBEWorkflowState.createInventoryEditorWorkflowShell().responsivePanelController?.wire()")
+    settle(page)
+
+
+def create_page(page, root=ROOT, locale="de", *, view="inventory", authenticated=False):
     html = render_template(root, locale, authenticated=authenticated)
     page.route(
         "**/*",
         lambda route: route.fulfill(status=200, content_type="text/html", body=html) if route.request.url == "http://mcbe-preview.test/" else route.abort(),
     )
     page.goto("http://mcbe-preview.test/")
-    for name in STYLES:
-        page.add_style_tag(content=(root / "static" / name).read_text("utf-8"))
+    add_workspace_styles(page, root)
     for name in SCRIPTS:
         page.add_script_tag(content=(root / "static" / name).read_text("utf-8"))
+    apply_theme(page, "dark")
     page.evaluate(
-        """({layout,view,locale}) => {
+        """({view,locale}) => {
       const byId=id=>document.getElementById(id);
-      document.documentElement.dataset.layout=layout;
-      document.documentElement.dataset.theme='dark';
-      byId('themeSelect').value='dark';
       byId('languageSelect').value=locale;
       document.body.dataset.workflowView=view;
       document.body.classList.toggle('app-world-loaded',view!=='world');
@@ -173,11 +211,9 @@ def create_page(page, root=ROOT, locale="de", layout="studio", view="inventory",
       selectWorld(view==='world'?null:{name:'Survival – Bergdorf',path:'/synthetic/survival',
         folder:'Survival',source_label:window.t('Minecraft-Standardordner')});
     }""",
-        {"layout": layout, "view": view, "locale": locale},
+        {"view": view, "locale": locale},
     )
-    for name in ("layout_controller.js", "focus_workspace.js"):
-        page.add_script_tag(content=(root / "static" / name).read_text("utf-8"))
-    settle(page)
+    initialize_workspace(page, root)
 
 
 def metrics(page):
@@ -219,16 +255,15 @@ def check_header_statuses(browser, root):
     checks = 0
     for locale in ("de", "en"):
         for authenticated in (False, True):
-            layout = "studio"
             page = browser.new_page(viewport={"width": 1920, "height": 1080}, reduced_motion="reduce")
-            create_page(page, root, locale, layout, authenticated=authenticated)
+            create_page(page, root, locale, authenticated=authenticated)
             apply_header_warning(page, root)
             for width in (1920, 1440, 1181, 1024, 900, 761, 760, 601, 600, 390, 320):
                 page.set_viewport_size({"width": width, "height": 1080})
                 for theme in ("dark", "light"):
-                    page.evaluate("theme=>{document.documentElement.dataset.theme=theme;document.getElementById('themeSelect').value=theme;}", theme)
+                    apply_theme(page, theme)
                     settle(page)
-                    context = (locale, authenticated, layout, width, theme)
+                    context = (locale, authenticated, width, theme)
                     observed = page.evaluate("""() => {
                       const box=selector=>{
                         const el=document.querySelector(selector),r=el.getBoundingClientRect();
@@ -236,16 +271,14 @@ def check_header_statuses(browser, root):
                           clipped:el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1};
                       };
                       return {overflow:document.documentElement.scrollWidth-innerWidth,
-                        header:box('.app-header'),logo:box('.logo'),actions:box('.focus-command-bar'),
-                        commands:box('.focus-command-bar'),undo:box('.undo-redo-btns'),
+                        header:box('.app-header'),logo:box('.logo'),commands:box('.focus-command-bar'),
                         area:box('.header-status-area'),badge:box('#serverStatusBadge'),
-                        status:box('#statusStackButton'),summary:box('#statusStackSummary'),
-                        selects:['#themeSelect','#languageSelect'].map(box)};
+                        status:box('#statusStackButton'),summary:box('#statusStackSummary')};
                     }""")
                     assert observed["overflow"] <= 1, (*context, observed)
                     for first, second in (("logo", "commands"), ("area", "commands"), ("badge", "status")):
                         assert not overlap(observed[first], observed[second]), (*context, first, second, observed)
-                    assert observed["actions"]["right"] <= observed["header"]["right"], (*context, observed)
+                    assert observed["commands"]["right"] <= observed["header"]["right"], (*context, observed)
                     assert not observed["summary"]["clipped"], (*context, observed)
                     if width >= 1440:
                         assert observed["status"]["height"] <= 60, (*context, observed)
@@ -292,10 +325,11 @@ def check_header_statuses(browser, root):
 def capture(browser, root, output):
     output.mkdir(parents=True, exist_ok=True)
     summary = []
-    layout = "studio"
     for width, height in ((1600, 960), (1200, 800), (390, 900)):
         page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
-        create_page(page, root, layout=layout)
+        create_page(page, root)
+        page.locator("#inventoryContainer").wait_for(state="visible")
+        layout = rendered_layout(page)
         summary.append({"layout": layout, "width": width, **metrics(page)})
         page.screenshot(path=str(output / f"{layout}_inventory_{width}.png"), full_page=width == 390)
         if width == 1600:
@@ -303,7 +337,9 @@ def capture(browser, root, output):
             page.screenshot(path=str(output / f"{layout}_selected_{width}.png"))
         page.close()
     page = browser.new_page(viewport={"width": 1600, "height": 960}, reduced_motion="reduce")
-    create_page(page, root, layout=layout, view="world")
+    create_page(page, root, view="world")
+    page.locator("#worldPicker").wait_for(state="visible")
+    layout = rendered_layout(page)
     page.screenshot(path=str(output / f"{layout}_worlds_1600.png"))
     summary.append({"layout": layout, "view": "world", "width": 1600, **metrics(page)})
     page.close()
@@ -316,11 +352,10 @@ def run_checks(browser, root):
     # Empty, normal and enchanted equipment must have one readable label and
     # a separate glint. Real rendering removes title attributes as it does in app.
     for locale in ("de", "en"):
-        layout = "studio"
         page = browser.new_page(viewport={"width": 1600, "height": 960}, reduced_motion="reduce")
-        create_page(page, root, locale, layout)
+        create_page(page, root, locale)
         for theme in ("dark", "light"):
-            page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+            apply_theme(page, theme)
             for state in ("empty", "normal", "enchanted"):
                 page.evaluate(
                     """state=>{
@@ -344,14 +379,13 @@ def run_checks(browser, root):
                 })""")
                 assert len(observed) == 5 and all(item["visible"] and item["label"] and not item["duplicate"] for item in observed), (
                     locale,
-                    layout,
                     theme,
                     state,
                     observed,
                 )
-                assert all(item["enchanted"] == (state == "enchanted") for item in observed), (locale, layout, state, observed)
+                assert all(item["enchanted"] == (state == "enchanted") for item in observed), (locale, state, observed)
                 if state == "enchanted":
-                    assert all(item["glint"] for item in observed), (locale, layout, theme, observed)
+                    assert all(item["glint"] for item in observed), (locale, theme, observed)
                 assert observed[0]["label"] == ("Helmet" if locale == "en" else "Helm"), (locale, observed)
                 checks += 1
         page.close()
@@ -360,17 +394,16 @@ def run_checks(browser, root):
     # The exact breakpoint interval previously placed the inspector below the
     # grid but disabled the scroll assistance. Use real pointer and Ctrl clicks.
     for locale in ("de", "en"):
-        layout = "studio"
         widths = (390, 760, 1180, 1181, 1200, 1279, 1280, 1320, 1321, 1600)
         for width in widths:
             page = browser.new_page(viewport={"width": width, "height": 900 if width == 390 else 800}, reduced_motion="reduce")
-            create_page(page, root, locale, layout)
+            create_page(page, root, locale)
             before = metrics(page)
-            assert before["pageOverflow"] <= 1, (locale, layout, width, before)
-            assert not overlap(before["title"], before["commands"]), (locale, layout, width, before)
+            assert before["pageOverflow"] <= 1, (locale, width, before)
+            assert not overlap(before["title"], before["commands"]), (locale, width, before)
             if width == 390:
-                assert before["firstSlot"]["width"] >= 32, ("click target", locale, layout, before)
-                assert before["firstSlot"]["y"] < 950, ("inventory access", locale, layout, before)
+                assert before["firstSlot"]["width"] >= 32, ("click target", locale, before)
+                assert before["firstSlot"]["y"] < 950, ("inventory access", locale, before)
             page.locator('.main-inventory-grid [data-slot="15"]').click()
             page.wait_for_function("getComputedStyle(document.getElementById('detailEditorPanel')).display!=='none'")
             if width < 1181:
@@ -379,8 +412,8 @@ def run_checks(browser, root):
                     timeout=2000,
                 )
             assert page.locator("#detailSlotNum").text_content() == "15"
-            assert page.locator("#studioInspectorStandby").is_hidden(), (locale, layout, width)
-            assert page.locator("#multiSelectPanel").is_hidden(), (locale, layout, width)
+            assert page.locator("#studioInspectorStandby").is_hidden(), (locale, width)
+            assert page.locator("#multiSelectPanel").is_hidden(), (locale, width)
             if width == 1600:
                 page.locator("#slotAdvanced summary").first.click()
                 desired = "Description (lore – one line per entry)" if locale == "en" else "Beschreibung (Lore – eine Zeile pro Eintrag)"
@@ -391,7 +424,7 @@ def run_checks(browser, root):
                   const box=el.getBoundingClientRect(),panel=document.getElementById('detailEditorPanel').getBoundingClientRect();
                   return {scroll:el.scrollTop,range:el.scrollHeight-el.clientHeight,width:box.width,panelWidth:panel.width};
                 }""")
-                assert lore["scroll"] > 0 and lore["range"] > 0 and lore["width"] <= lore["panelWidth"], (locale, layout, lore)
+                assert lore["scroll"] > 0 and lore["range"] > 0 and lore["width"] <= lore["panelWidth"], (locale, lore)
             page.locator('.main-inventory-grid [data-slot="17"]').click(modifiers=["Control"])
             if width < 1181:
                 page.wait_for_function(
@@ -407,7 +440,7 @@ def run_checks(browser, root):
     for locale in ("de", "en"):
         for width, height in ((1366, 900), (1440, 900), (1600, 960), (1920, 1080)):
             page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
-            create_page(page, root, locale, "studio", "world")
+            create_page(page, root, locale, view="world")
             before = metrics(page)
             assert before["pageRange"] <= 1 and before["pageOverflow"] <= 1, (locale, width, height, before)
             assert page.locator("#btnLoad").is_disabled()
@@ -432,7 +465,7 @@ def run_checks(browser, root):
     # desktop height. Long names, source groups and narrow screens still reflow.
     for locale in ("de", "en"):
         page = browser.new_page(viewport={"width": 1984, "height": 1100}, reduced_motion="reduce")
-        create_page(page, root, locale, "studio", "world")
+        create_page(page, root, locale, view="world")
         page.evaluate("""() => {
           window.polishShowWorlds(28);
           window.polishTestState.worlds.forEach((world,index)=>{
@@ -445,7 +478,8 @@ def run_checks(browser, root):
         for width, height in ((1984, 1100), (1440, 900), (1181, 900), (1180, 800), (1030, 768), (1024, 768), (760, 900), (390, 844), (320, 740)):
             page.set_viewport_size({"width": width, "height": height})
             for theme in ("dark", "light"):
-                page.evaluate("theme=>{document.documentElement.dataset.theme=theme;window.polishSelectWorld(null);window.scrollTo(0,0);}", theme)
+                apply_theme(page, theme)
+                page.evaluate("window.polishSelectWorld(null);window.scrollTo(0,0);")
                 settle(page)
                 before = metrics(page)
                 page.evaluate("window.polishSelectWorld(window.polishTestState.worlds[0])")
@@ -464,7 +498,7 @@ def run_checks(browser, root):
     for locale in ("de", "en"):
         for width in (390, 1181, 1200, 1320):
             page = browser.new_page(viewport={"width": width, "height": 800}, reduced_motion="reduce")
-            create_page(page, root, locale, "studio", "player")
+            create_page(page, root, locale, view="player")
             page.locator("#playerManagerSearch").fill("no-such-player-123")
             assert page.locator("#playerManagerSearchEmpty").is_visible()
             assert page.locator("#playersList .player-row:visible").count() == 0
@@ -473,21 +507,20 @@ def run_checks(browser, root):
             assert page.locator("#playersList .player-row:visible").count() == 1
             for expanded in (False, True):
                 page.evaluate("expanded=>document.querySelectorAll('#playerManager details').forEach(el=>el.open=expanded)", expanded)
-                assert metrics(page)["pageOverflow"] <= 1, (locale, "studio", width, expanded, metrics(page))
+                assert metrics(page)["pageOverflow"] <= 1, (locale, width, expanded, metrics(page))
                 page.evaluate("window.scrollTo(999,0)")
-                assert page.evaluate("scrollX") == 0, (locale, "studio", width, expanded)
+                assert page.evaluate("scrollX") == 0, (locale, width, expanded)
                 checks += 1
             page.close()
 
     for locale in ("de", "en"):
-        layout = "studio"
         page = browser.new_page(viewport={"width": 1600, "height": 960}, reduced_motion="reduce")
-        create_page(page, root, locale, layout)
+        create_page(page, root, locale)
         page.evaluate("""()=>{
           window.polishShowPresence();
           const error=document.getElementById('loadErrorPanel');error.style.display='block';error.textContent='World load warning';
         }""")
-        assert page.locator("#statusStackButton.warning").is_visible() and page.locator("#loadErrorPanel").is_visible(), (locale, layout)
+        assert page.locator("#statusStackButton.warning").is_visible() and page.locator("#loadErrorPanel").is_visible(), locale
         checks += 1
         page.close()
     checks += check_header_statuses(browser, root)

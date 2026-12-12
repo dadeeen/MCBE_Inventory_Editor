@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { expandSlotDetails, openSpecialFixture, NORMAL_BASE_URL, collectBrowserErrors } from "./fixtures/app.mjs";
 
-for (const [locale, width, layout] of [["de", 1440, "studio"], ["en", 1024, "studio"], ["de", 390, "studio"]]) {
-  test(`valid slot input applies directly with grouped undo (${locale}/${width}/${layout})`, async ({ page }) => {
+for (const [locale, width] of [["de", 1440], ["en", 1024], ["de", 390]]) {
+  test(`valid slot input applies directly with grouped undo (${locale}/${width})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 950 });
     await page.context().addCookies([{ name: "mcbe_locale", value: locale, url: NORMAL_BASE_URL }]);
     const errors = collectBrowserErrors(page);
@@ -43,7 +43,7 @@ for (const [locale, width, layout] of [["de", 1440, "studio"], ["en", 1024, "stu
       mkdirSync(process.env.MCBE_QA_SLOT_DIR, { recursive: true });
       await expect(page.locator(".toast-container .toast")).toHaveCount(0, { timeout: 6000 });
       await page.locator("#detailEditorPanel .hint-text").last().scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${process.env.MCBE_QA_SLOT_DIR}/${locale}-${width}-${layout}.png`, animations: "disabled" });
+      await page.screenshot({ path: `${process.env.MCBE_QA_SLOT_DIR}/${locale}-${width}-studio.png`, animations: "disabled" });
     }
     expect(writes).toBe(0);
     await page.keyboard.press("Control+s");

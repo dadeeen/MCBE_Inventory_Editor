@@ -748,12 +748,12 @@ test("item inspector supports touch navigation on a mobile viewport", async ({ b
   }
 });
 
-for (const [layout, theme, width, height] of [
-  ["studio", "dark", 2246, 1124],
-  ["studio", "dark", 1440, 1000], ["studio", "light", 1024, 768],
-  ["studio", "dark", 390, 844], ["studio", "light", 320, 568],
+for (const [theme, width, height] of [
+  ["dark", 2246, 1124],
+  ["dark", 1440, 1000], ["light", 1024, 768],
+  ["dark", 390, 844], ["light", 320, 568],
 ]) {
-  test(`item inspector fits ${layout} ${theme} at ${width}px and keeps all actions reachable`, async ({ page }) => {
+  test(`item inspector fits ${theme} at ${width}px and keeps all actions reachable`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const errors = await openInspectorFixture(page);
     await selectSetting(page, "themeSelect", theme);
@@ -788,7 +788,7 @@ for (const [layout, theme, width, height] of [
       expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.client + 1);
       await expect(dialog.locator("#btnCloseSlotInspector")).toBeInViewport();
       if (process.env.MCBE_QA_INSPECTOR_DIR) {
-        await page.screenshot({ path: path.join(process.env.MCBE_QA_INSPECTOR_DIR, `${layout}-${theme}-${width}-${name}.png`), animations: "disabled" });
+        await page.screenshot({ path: path.join(process.env.MCBE_QA_INSPECTOR_DIR, `studio-${theme}-${width}-${name}.png`), animations: "disabled" });
       }
     }
     const close = dialog.locator("#btnCloseSlotInspector");

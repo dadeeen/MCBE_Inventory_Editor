@@ -5,7 +5,6 @@ import { test } from "node:test";
 
 const source = fs.readFileSync("static/world_status_view.js", "utf8");
 const template = fs.readFileSync("templates/index.html", "utf8");
-const css = fs.readFileSync("static/layout_variants.css", "utf8");
 const english = JSON.parse(fs.readFileSync("static/i18n/en.json", "utf8"));
 
 function viewForLanguage(language) {
@@ -45,8 +44,6 @@ test("Studio has a localized, non-interactive selection placeholder from first r
   assert.match(template, /id="btnLoad"[^>]*disabled/);
   assert.match(template, /id="btnCopySelectedWorldPath"[^>]*disabled/);
   assert.match(template, /id="btnOpenSelectedWorld"[^>]*disabled/);
-  assert.match(css, /:root\[data-layout="studio"\] body\[data-workflow-view="world"\] #selectedWorldBar \{\s*display: flex !important;/);
-  assert.doesNotMatch(css, /:root\[data-layout="focus"\] body\[data-workflow-view="world"\] #selectedWorldBar \{\s*display: flex !important;/);
 });
 
 for (const language of ["de", "en"]) {
@@ -61,15 +58,13 @@ for (const language of ["de", "en"]) {
     assert.equal(empty.name, language === "de" ? "Keine Welt ausgewählt" : "No world selected");
     assert.equal(empty.pathText, language === "de" ? "Wähle unten eine Welt aus, um sie zu laden." : "Select a world below to load it.");
     assert.equal(view.applySelectedWorldBarModel(ui, empty), false);
-    assert.equal(ui.bar.style.display, "none"); // Classic/Focus stay hidden
-    assert.equal(ui.bar.classes.has("is-empty"), true); // Studio uses the CSS override
+    assert.equal(ui.bar.classes.has("is-empty"), true);
     assert.equal(ui.loadButton.disabled, true);
     assert.equal(ui.copyButton.disabled, true);
     assert.equal(ui.openButton.disabled, true);
     assert.equal(ui.kicker.textContent, language === "de" ? "Welt auswählen" : "Choose world");
     const selected = view.selectedWorldBarModel({selectedWorld: {name: "Survival", folder: "world123", path: "C:/world123"}});
     assert.equal(view.applySelectedWorldBarModel(ui, selected), true);
-    assert.equal(ui.bar.style.display, "flex");
     assert.equal(ui.bar.classes.has("is-empty"), false);
     assert.equal(ui.loadButton.disabled, false);
     assert.equal(ui.copyButton.disabled, false);

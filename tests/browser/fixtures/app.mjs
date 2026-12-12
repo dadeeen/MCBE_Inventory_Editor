@@ -106,8 +106,8 @@ export function contrastRatio(foreground, background) {
     const normalized = value / 255;
     return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
   };
-  const fg = typeof foreground === "string" ? colorComponents(foreground) : foreground;
   const bg = typeof background === "string" ? colorComponents(background) : background;
+  const fg = compositeColor(foreground, bg);
   const luminance = color => 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
   const lighter = Math.max(luminance(fg), luminance(bg));
   const darker = Math.min(luminance(fg), luminance(bg));
