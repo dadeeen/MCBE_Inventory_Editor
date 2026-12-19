@@ -85,6 +85,7 @@ _check_item_enchantment_compatibility = _core._check_item_enchantment_compatibil
 _is_compound_tag = _core._is_compound_tag
 _is_list_tag = _core._is_list_tag
 _item_control_field_type_issues = _core._item_control_field_type_issues
+_item_entry_has_editable_shape = _core._item_entry_has_editable_shape
 _item_entry_is_empty_placeholder = _core._item_entry_is_empty_placeholder
 _parse_item_slot = _core._parse_item_slot
 _read_item_slot = _core._read_item_slot
@@ -533,7 +534,7 @@ def _build_item_nbt_list(
         if _core._read_item_slot(item) in ambiguous_slots and _core._item_entry_has_editable_shape(item)
     }
     ambiguous_slots = set(visible_ambiguous_items)
-    protected_only_slots = _core._protected_only_item_slots(original_sequence, valid_slots)
+    occupied_slots, protected_only_slots = _core._original_item_slot_sets(original_sequence, valid_slots)
     source_item_maps = source_item_maps or {}
     expected_source_container = "ender_chest" if is_ender_chest else "inventory"
     new_items_by_slot = {}
@@ -600,7 +601,9 @@ def _build_item_nbt_list(
     if missing_ambiguous := ambiguous_slots - seen_slots:
         raise _ambiguous_item_slot_error(duplicate_label, min(missing_ambiguous))
     return _core.nbt.ListTag(
-        _core._merge_items_into_original_sequence(original_sequence, valid_slots, new_items_by_slot, preserved_slots=ambiguous_slots),
+        _core._merge_items_into_original_sequence(
+            original_sequence, valid_slots, new_items_by_slot, occupied_slots=occupied_slots, preserved_slots=ambiguous_slots
+        ),
         original_tag.list_data_type if _core._is_list_tag(original_tag) else 1,
     )
 

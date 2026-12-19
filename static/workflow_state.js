@@ -126,14 +126,14 @@
             });
         }
 
-        function updateAppMode() {
+        function updateAppMode({ summary } = {}) {
             const classModel = appBodyClassModel(currentContext());
             Object.entries(classModel).forEach(([className, enabled]) => {
                 body.classList.toggle(className, enabled);
             });
             setActiveView(resolvedView(getActiveView(), currentContext()));
             applyShellState();
-            renderSaveWorkflowPanel();
+            renderSaveWorkflowPanel(summary);
         }
 
         function setWorkflowView(view, { scroll = true, user = false, preserveEditor = false } = {}) {
@@ -217,7 +217,7 @@
         return {
             workflowShellController,
             setWorkflowView: (view, options = {}) => workflowShellController.setWorkflowView(view, options),
-            updateAppMode: () => workflowShellController.updateAppMode(),
+            updateAppMode: options => workflowShellController.updateAppMode(options),
             refreshNavigation: () => workflowShellController.refreshNavigation(),
         };
     }
@@ -478,13 +478,13 @@
         updateWriteControls = () => {},
         renderPlayerInventorySummary = () => {},
         renderStatusCenter = () => {},
-        renderSaveWorkflowPanel = () => {},
         updateAppMode = () => {},
     } = {}) {
         function setDirty(dirty) {
             const changed = getIsDirty() !== dirty;
             setIsDirty(Boolean(dirty));
-            updateWriteControls();
+            // The final mode refresh renders the review once, from this edit.
+            const summary = updateWriteControls({ deferReview: true });
             renderPlayerInventorySummary();
             if (changed && getWorldPath()) scheduleWorldPresenceUpdate();
             if (dirty) {
@@ -503,8 +503,7 @@
                 clearStatus(transientDirtyNoticeCategory);
             }
             renderStatusCenter();
-            renderSaveWorkflowPanel();
-            updateAppMode();
+            updateAppMode({ summary });
         }
 
         return { setDirty };

@@ -47,19 +47,20 @@ def journal_path(targets: Sequence[Path]) -> Path:
 
 
 @contextmanager
-def item_db_update_operation(targets: tuple[Path, ...], *, allow_parent_lock: bool = False) -> Iterator[None]:
+def item_db_update_operation(targets: tuple[Path, ...], *, allow_parent_lock: bool = False) -> Iterator[bool]:
     """Keep input reads, worker completion and recovery acknowledgement together.
 
     Only the updater CLI accepts the runner's exact-target marker. Its parent
     holds this outer lock while waiting; the child still takes the separate
-    publication lock. Bootstrap and direct runner calls always acquire it.
+    publication lock. Yield whether the parent owns recovery acknowledgement.
+    Bootstrap and direct runner calls always acquire the lock.
     """
     targets = configured_targets(*targets)
     if allow_parent_lock and os.environ.get(PARENT_LOCK_ENV) == str(targets[0]):
-        yield
+        yield True
     else:
         with locked_operation("item-db-update", root=targets[0].parent):
-            yield
+            yield False
 
 
 def _snapshot(path: Path) -> bytes | None:

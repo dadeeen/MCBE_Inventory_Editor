@@ -263,7 +263,7 @@ Der Editor beendet oder startet Minecraft beziehungsweise einen Bedrock-Server n
 
 Unter **Spielerdaten → Vergleichen & Übernehmen** ist der geladene Spieler das Ziel. Wähle einen zweiten bearbeitbaren Spieler als Quelle. Übernimm zuerst offene Eingaben. **Vergleich anzeigen** stellt die Spieler nebeneinander. Die Vorschau zeigt vor dem Bestätigen, was ersetzt wird. Geschützte Plätze bleiben erhalten. Die Position wird nur mit ihrer Dimension übernommen, wenn beides bei Quelle und Ziel zuverlässig lesbar und beim Ziel bearbeitbar ist. Die Änderungen bleiben bis zum Speichern im Entwurf.
 
-Die **Migration lokal ↔ Multiplayer** überträgt ausgewählte Spielerdaten und bewahrt die Identität des Zielspielers. Der Multiplayer-Zielspieler muss der Welt bereits einmal beigetreten sein. Der Quellspieler bleibt erhalten; Haustierbesitz wird nicht übertragen.
+Die **Migration lokal ↔ Multiplayer** überträgt ausgewählte Spielerdaten und bewahrt die Identität des Zielspielers. Der Multiplayer-Zielspieler muss der Welt bereits einmal beigetreten sein. Der Quellspieler bleibt erhalten. Haustierbesitz wird nicht übertragen. Bleibt der Zieldatensatz unverändert, entfallen Backup und Schreibvorgang.
 
 Ein `.mcbe-player.zip`-Import ersetzt den vollständigen Spielerdatensatz durch den exportierten Stand. Prüfe den Zielspieler anschließend in Minecraft.
 
@@ -297,6 +297,7 @@ Erst beim Speichern werden Spieleränderungen und vorgemerkte Reittiere gemeinsa
 - Bei einer unterbrochenen Wiederherstellung oder ungewissem Ausgang behalte Backup und Wiederherstellungsdateien und folge vor weiteren Bearbeitungen der [Recovery-Anleitung](SECURITY.de.md#unterbrochene-wiederherstellungen).
 - Weltordner müssen reguläre Dateien und Verzeichnisse enthalten. Symlinks, Windows-Junctions und andere Reparse-Points werden nicht unterstützt.
 - Backups und Wiederherstellungen sind standardmäßig auf **1 GiB unkomprimiert** und **50.000 Einträge** pro Archiv begrenzt. Prüfe das Größenlimit unter **Werkzeuge → Backup-Manager** und halte genügend freien Speicher für Backup- und Restore-Kopien bereit.
+- Die automatische Bereinigung überspringt ZIP-Dateien ohne erkennbare Bedrock-Datenbank. Vor dem Austausch der Welt prüft der Editor die entpackte Datenbank. Das kann bei großen Welten einige Zeit dauern.
 - Welten, Backups, Exporte und Diagnosedaten können persönliche Angaben enthalten. Halte sie privat.
 
 Die [Sicherheitsrichtlinie](SECURITY.de.md) beschreibt Betrieb, Wiederherstellung und Sicherheitsmeldungen. Der [Speichervertrag](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docs/save_contract.md#backups-and-restore) erläutert Backup-Limits und Prüfungen im Detail.

@@ -336,9 +336,9 @@ const workflowShell = window.MCBEWorkflowState.createConfiguredInventoryEditorWo
     },
 });
 function setWorkflowView(view, options = {}) { return workflowShell.setWorkflowView(view, options); }
-function updateAppMode() {
-    const result = workflowShell.updateAppMode();
-    document.body.dataset.changeCount = String(isDirty ? buildChangeSummary({ limit: 0, includeSections: true }).total : 0);
+function updateAppMode({ summary } = {}) {
+    const result = workflowShell.updateAppMode({ summary });
+    document.body.dataset.changeCount = String(isDirty ? (summary || buildChangeSummary({ limit: 0, includeSections: true })).total : 0);
     syncSlotDraftStatus();
     window.MCBEFocusWorkspace?.sync();
     return result;
@@ -573,7 +573,10 @@ const dataSourceController = window.MCBEDataSourceView.createInventoryDataSource
         switchDashTab("dashUpdate");
     },
     renderStatusCenter,
-    onItemDbStatusApplied: () => firstRunSetupController?.render(),
+    onItemDbStatusApplied: status => {
+        updateDbController.syncDatabaseStatus(status);
+        firstRunSetupController?.render();
+    },
     logStatus,
 });
 
@@ -737,7 +740,7 @@ const saveWorkflowController = window.MCBESaveWorkflowView.createInventorySaveWo
     copyTextToClipboard,
     saveCurrentPlayer,
 });
-function renderSaveWorkflowPanel() { return saveWorkflowController.render(); }
+function renderSaveWorkflowPanel(summary) { return saveWorkflowController.render(summary); }
 let saveAppController = null;
 
 function getSaveAppController() {
@@ -871,7 +874,6 @@ const dirtyStateController = window.MCBEWorkflowState.createDirtyStateController
     updateWriteControls,
     renderPlayerInventorySummary,
     renderStatusCenter,
-    renderSaveWorkflowPanel,
     updateAppMode,
 });
 function setDirty(dirty) {
@@ -1633,6 +1635,9 @@ const bulkEditController = window.MCBEBulkEditLogic.createInventoryBulkEditContr
         logStatus,
         recordAction,
         showToast,
+        showConfirmDialog,
+        slotDisplayName,
+        itemDisplayName,
         clearSelection,
         guardEditingAction,
     },
@@ -1775,7 +1780,7 @@ const updateDbController = window.MCBEUpdateDbView.createInventoryUpdateDbContro
     onApplyResult(result) {
         if (result.update_committed && !result.reloaded) {
             // A receipt read before this write cannot confirm the new generation.
-            dataSourceController.applyItemDbStatus({status: "unavailable", message: result.reload_warning, counts: {}});
+            dataSourceController.applyItemDbStatus({status: "unavailable", message: result.reload_warning, reload_warning: result.reload_warning, counts: {}});
         }
         return firstRunSetupController?.onItemDbApply(result);
     },
@@ -1921,8 +1926,8 @@ const itemBrowserController = window.MCBEItemBrowserController.createInventoryIt
     getBlockOnlyItems: () => blockOnlyItems,
     getBlockItems: () => blockItems,
     getItemAvailability: itemAvailabilityCatalog.badgeFor,
-    getEquipmentTargets: detail => selectedEnderSlot >= 0 ? []
-        : (detail ? selectedSlots.slice(0, 1) : selectedSlots)
+    getEquipmentTargets: detail => !detail ? bulkEditController.selectedBulkTargets()
+        : selectedEnderSlot >= 0 ? [] : selectedSlots.slice(0, 1)
             .map(slotId => ({ slotId, container: "inventory" })),
     onDetailItemChanged: resetDetailFormForNewItem,
     onDetailItemVariantSelected: selectDetailItemVariant,

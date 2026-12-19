@@ -1320,7 +1320,8 @@ def test_effects_only_update_can_commit_new_resource_pack_metadata(monkeypatch, 
 
     assert update_db.main() == (1 if blocked else 0)
 
-    validate_cached_archive.assert_called_once_with(archive)
+    validate_cached_archive.assert_called_once()
+    assert validate_cached_archive.call_args.args[0].getvalue() == archive.read_bytes()
     from mcbe_editor.update_db_report import extract_report
 
     _, report = extract_report(capsys.readouterr().out)
@@ -1400,6 +1401,7 @@ def test_update_accepts_registry_additions_before_public_localizations(monkeypat
         lambda *, reuse_cached: ({"stone": "Stone"}, {}),
     )
     update_db.ensure_data_paths()
+    update_db.ITEM_DB_PATH.write_text('{"items": {}, "addable_items": ["minecraft:stone"]}', encoding="utf-8")
     original = update_db.ITEM_DB_PATH.read_bytes()
 
     monkeypatch.setattr(sys, "argv", ["update_db.py", "--json-summary", "--dry-run"])
@@ -1454,7 +1456,7 @@ def test_full_update_verifies_only_complete_sources_and_valid_limits(monkeypatch
     cache_dir.mkdir()
     # Use one empty catalog for both the raw metadata and the parsed sections.
     database = tmp_path / "item_db.json"
-    database.write_text('{"items": {}}', encoding="utf-8")
+    database.write_text('{"items": {}, "addable_items": ["minecraft:stone"], "behavior_item_source": {"resource_pack_release":"current"}}', encoding="utf-8")
     monkeypatch.setattr(update_db, "ITEM_DB_PATH", database)
     archive = cache_dir / "bedrock_resource_pack.zip"
     members = {
@@ -1486,16 +1488,11 @@ def test_full_update_verifies_only_complete_sources_and_valid_limits(monkeypatch
     }
     old_version = {**release, **item_listing, "generated_at": "old-time"}
     item_components = {component: {} for component in update_db.TRACKED_ITEM_COMPONENTS}
-    behavior_source = update_db.build_behavior_item_source(release, {}, {})
     committed = mock.Mock()
 
     monkeypatch.setattr(update_db, "CACHE_DIR", cache_dir)
     monkeypatch.setattr(update_db, "ensure_data_paths", lambda: None)
     monkeypatch.setattr(update_db, "read_release_metadata", lambda: release)
-    monkeypatch.setattr(update_db, "read_stack_limits", lambda: {})
-    monkeypatch.setattr(update_db, "read_durability", lambda: {})
-    monkeypatch.setattr(update_db, "read_item_components", lambda: item_components)
-    monkeypatch.setattr(update_db, "read_behavior_item_source", lambda: behavior_source)
     monkeypatch.setattr(update_db, "parse_json_item_serialization_aliases", lambda _zf: {})
     monkeypatch.setattr(
         update_db,
@@ -1504,13 +1501,9 @@ def test_full_update_verifies_only_complete_sources_and_valid_limits(monkeypatch
     )
     monkeypatch.setattr(update_db, "merge_items", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(update_db, "compute_block_only_item_ids", lambda *_args: [])
-    monkeypatch.setattr(update_db, "read_block_only_item_ids", lambda: [])
-    monkeypatch.setattr(update_db, "compute_addable_item_ids", lambda *_args: [])
-    monkeypatch.setattr(update_db, "read_addable_item_ids", lambda: [])
     monkeypatch.setattr(update_db, "parse_json_item_components", lambda _zf: ({}, {}, item_components))
     monkeypatch.setattr(update_db, "merge_item_limits", lambda *_args, **_kwargs: ({"minecraft:test": 0} if invalid_limit else {}, {}))
     monkeypatch.setattr(update_db, "compute_block_item_ids", lambda *_args: [])
-    monkeypatch.setattr(update_db, "read_block_item_ids", lambda: [])
     monkeypatch.setattr(update_db, "parse_json_effects", lambda _zf: [])
     monkeypatch.setattr(update_db, "merge_effects", lambda *_args: {})
     monkeypatch.setattr(update_db, "parse_json_enchantments", lambda _zf: {})

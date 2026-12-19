@@ -91,18 +91,20 @@ def updater(monkeypatch, tmp_path, capsys):
         def run(self, *options):
             monkeypatch.setattr(sys, "argv", ["update_db.py", "--cache", "--force", "--json-summary", *options])
             code = update_db.main()
-            # The API parent acknowledges the committed generation after the
-            # worker exits. This in-process CLI harness must do the same before
-            # simulating a later edit to an existing installation.
-            update_db.item_db_transaction.recover_item_db(
-                update_db.item_db_transaction.configured_targets(update_db.ITEM_DB_PATH, update_db.SOURCE_VERSION_JSON, update_db.SOURCE_VERSION_HISTORY)
-            )
             _, report = extract_report(capsys.readouterr().out)
             assert report is not None
             assert snapshot_update_quality(report["quality"]) == report["quality"]
             return code, report
 
     instance = Updater()
+    # Match the tiny source's registry and lack of data-driven components.
+    # Production-size drops are exercised separately with the shipped catalog.
+    database = instance.read_db()
+    database["addable_items"] = ["minecraft:stone"]
+    database["block_items"] = ["minecraft:stone"]
+    database["behavior_item_source"] = update_db.build_behavior_item_source(release, {}, {})
+    database["item_components"] = {}
+    instance.write_db(database)
     instance.write_source()
     return instance
 

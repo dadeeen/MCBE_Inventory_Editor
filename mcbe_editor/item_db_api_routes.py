@@ -135,6 +135,10 @@ def update_db(data: dict, deps: ItemDbRouteDeps):
             dry_run and returncode == 1 and report and report.get("blocked") and report.get("sections") and not interruption and not http_failure
         )
         resolved_review = update_review_snapshot(deps, only) if dry_run and (returncode == 0 or reviewable_partial) else {}
+        # A different catalog sharing this cache can publish its own preview
+        # between worker exit and the API's final check of the reviewed files.
+        if dry_run and report and "review_token" in report and report.pop("review_token") != resolved_review.get("token"):
+            resolved_review = {}
         if dry_run and resolved_review:
             result.update(
                 {

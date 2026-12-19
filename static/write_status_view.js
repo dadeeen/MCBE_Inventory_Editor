@@ -419,11 +419,10 @@
             });
             showToast(reason, "error", 7000);
             updateWriteControls();
-            renderSaveWorkflowPanel();
             renderStatusCenter();
         }
 
-        function updateWriteControls() {
+        function updateWriteControls({ deferReview = false } = {}) {
             const gate = effectiveWriteGate();
             const confirm = gate?.requires_unknown_server_confirmation === true && !gate?.allowed;
             if (serverStatusBadge?.dataset) serverStatusBadge.dataset.confirmBeforeWrite = String(confirm);
@@ -443,14 +442,15 @@
                 blocked,
                 blockedReason: busy ? editingBlockedReason() : gate?.reason || "",
                 hasEditablePlayer: busy || Boolean(getCurrentPlayerKey()),
-                summary: buildChangeSummary({ limit: 3, includeSections: false }),
             });
             applyWriteControlModel({ saveButtons, restoreButtons, backupCreateButtons, editControls }, model);
             onEditControlsUpdated();
             updateImportControls();
             updatePlayerTransferControls();
-            renderSaveWorkflowPanel();
-            updateDirtyBanner();
+            const summary = buildChangeSummary({ limit: Infinity, includeSections: true });
+            if (!deferReview) renderSaveWorkflowPanel(summary);
+            updateDirtyBanner(summary);
+            return summary;
         }
 
         function renderServerStatus(payload, { requestOrder = null, authoritativeBlock = false } = {}) {

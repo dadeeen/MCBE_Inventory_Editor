@@ -18,7 +18,7 @@ def test_fallback_names_cannot_establish_an_official_label_bridge(monkeypatch, o
     label = identifier if origin == "identifier" else "Diamond"
     old = {identifier: ("Diamond", "Diamond")} if origin == "existing" else {}
     if origin == "curated":
-        monkeypatch.setitem(update_db._bundled_limits["items"], identifier, ("Diamond", "Diamond"))
+        monkeypatch.setitem(update_db._bundled_limits()["items"], identifier, ("Diamond", "Diamond"))
     de_names = {"future_probe": label} if origin == "other_language" else {}
     localizations = {"unrelated.variant": ("Fremder Quellenname", label)}
     aliases = {"future_probe": "missing_legacy_key"}

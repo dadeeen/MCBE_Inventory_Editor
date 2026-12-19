@@ -263,7 +263,7 @@ The editor does not stop or start Minecraft or a Bedrock server itself.
 
 In **Player data → Compare & copy**, the loaded player is the target. Choose a second editable player as the source. Apply pending inputs first. **Show comparison** displays both players side by side. The preview shows what will change before you confirm. Protected slots retain their contents. Copying a location requires a readable position and dimension on both players and permission to edit both on the target. The changes stay in your draft until you save.
 
-**Local ↔ multiplayer migration** transfers selected player data while preserving the destination player's identity. The destination multiplayer player must already have joined the world once. The source player is retained; pet ownership is not transferred.
+**Local ↔ multiplayer migration** transfers selected player data while preserving the destination player's identity. The destination multiplayer player must already have joined the world once. The source player is retained. Pet ownership is not transferred. If the destination record would stay unchanged, the editor skips the backup and write.
 
 A `.mcbe-player.zip` import replaces the complete player record with the exported data. Verify the resulting player in Minecraft.
 
@@ -297,6 +297,7 @@ Player changes and staged mounts are written to the world together when you save
 - If a restore is interrupted or its outcome is uncertain, keep the backup and recovery files and follow the [recovery instructions](SECURITY.md#interrupted-restores) before editing further.
 - World folders must contain ordinary files and directories. Symlinks, Windows junctions and other reparse points are unsupported.
 - Backups and restores default to **1 GiB uncompressed** and **50,000 entries** per archive. Check the size limit under **Tools → Backup Manager** and keep enough free disk space for backup and restore copies.
+- Automatic cleanup skips ZIP files without a recognizable Bedrock database. Before replacing a world, the editor checks the extracted database. This can take time for large worlds.
 - Worlds, backups, exports and diagnostics can contain personal information. Keep them private.
 
 The [security policy](SECURITY.md) covers deployment, recovery and vulnerability reports. The [save contract](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docs/save_contract.md#backups-and-restore) describes backup limits and validation in detail.

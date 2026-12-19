@@ -62,6 +62,11 @@
             return data.outcome === "partial" ? t("Teilweise aktualisiert. Details prüfen.") : t("Änderungen gespeichert. Hinweise in den Details.");
         }
         if (data.client_warning || data.reload_warning) return t("Datenbank aktualisiert. Anzeige noch nicht erneuert. Details prüfen.");
+        // The outstanding restart has its own persistent warning. A successful
+        // preview must not announce the restart request as its success message.
+        if (data.restart_required && dryRun) {
+            return quality.hasWarnings ? t("Prüfung abgeschlossen mit Hinweisen.") : t("Prüfung abgeschlossen. Keine Änderungen übernommen.");
+        }
         if (data.summary?.status === "current") {
             if (data.verification_required) return t("Prüfung abgeschlossen. Bestätigung erforderlich.");
             return quality.hasWarnings ? t("Bereits aktuell. Hinweise in den Details.") : t("Bereits aktuell.");
@@ -90,7 +95,7 @@
         const state = !data.success ? "incomplete" : report?.status || "unknown";
         const effective = ["available", "metadata_only"].includes(state) ? report.effective : null;
         const fileOnly = effective && !Object.keys(effective.sections).length;
-        const needsRestart = !dryRun && data.success && data.update_committed && !data.reloaded && data.reload_warning;
+        const needsRestart = !dryRun && data.outcome !== "failed" && data.update_committed && !data.reloaded && data.reload_warning;
         result.dataset.state = !data.success && !catalogDataSaved(data) ? "failed" : state;
         const titles = {
             available: fileOnly ? t("Nur die gespeicherte Datei ändert sich") : effective ? t("Änderungen im Editor") : t("Datenbank-Aktualisierung verfügbar"),
@@ -105,7 +110,7 @@
             : data.success ? t("Aktualisierung abgeschlossen")
                 : data.update_committed ? t("Aktualisierung teilweise übernommen") : t("Aktualisierung fehlgeschlagen");
         add(result, title, "strong");
-        if (state === "current" && !needsRestart) {
+        if (state === "current" && !needsRestart && !data.restart_required) {
             add(result, currentResultMessage(data.verification_required === true, only), "p").className = "update-db-mode";
         } else if (dryRun && ["available", "metadata_only"].includes(state)) {
             add(result, t("Vorschau – noch nicht übernommen"), "p").className = "update-db-mode";
@@ -143,7 +148,7 @@
             for (const line of quality.details) add(auditEl, line);
         }
         for (const message of new Set([data.error, data.hint, data.reload_warning, data.client_warning, data.pending_reload_warning].filter(Boolean))) add(auditEl, message);
-        if (data.reload_warning) add(result, t("Bitte den Editor neu starten."));
+        if (data.reload_warning || data.restart_required) add(result, t("Bitte den Editor neu starten."));
         else if (data.client_warning) add(result, t("Hinweise zum weiteren Vorgehen stehen in den Details."));
         else if (sourceFailureMessage(data)) add(result, sourceFailureMessage(data));
         if (effective) {
@@ -324,7 +329,7 @@
             };
         }
 
-        const reloaded = await loadPlayer(currentPlayerKey, true, { showLoadingOverlay: false });
+        const reloaded = await loadPlayer(currentPlayerKey, true, { showLoadingOverlay: false, refreshIcons: false });
         if (reloaded) return {};
         return {
             warning: t("Die Item-Datenbank ist aktualisiert, aber der geladene Spieler konnte nicht automatisch neu geladen werden. Lade ihn manuell neu."),
@@ -359,9 +364,22 @@
         let confirming = false;
         const unresolvedRuns = new Map();
         let pendingReloadWarning = "";
+        // The active database is global. Changing scope or checking the saved
+        // file again cannot activate it, even when the preview succeeds.
+        let serverReloadWarning = "";
+
+        function syncDatabaseStatus(status) {
+            if (status?.reload_warning) serverReloadWarning = status.reload_warning;
+            else if (serverReloadWarning && status?.status === "ok") {
+                serverReloadWarning = "";
+                currentResult = null;
+                reviewedSources = null;
+            }
+            setUpdateControlsDisabled(updateRunning);
+        }
 
         function isApplyUnnecessary(only = onlySelect?.value || null) {
-            return previewExpired || (currentResult?.only === only && (!currentResult.verificationRequired || only !== null));
+            return Boolean(serverReloadWarning) || previewExpired || (currentResult?.only === only && (!currentResult.verificationRequired || only !== null));
         }
 
         function setUpdateControlsDisabled(disabled) {
@@ -374,8 +392,8 @@
             if (clearButton) clearButton.disabled = disabled;
             if (!actionHint) return;
             if (locked) actionHint.textContent = t("Nur ansehen: Diese Instanz darf keine App-Daten schreiben.");
+            else if (serverReloadWarning) actionHint.textContent = t("Bitte den Editor neu starten.") + " " + t("Ein erneutes Anwenden ist nicht nötig.");
             else if (previewExpired) actionHint.textContent = t("Bereich geändert. Bitte die Vorschau erneut starten.");
-            else if (current && currentResult.needsRestart) actionHint.textContent = t("Ein erneutes Anwenden ist nicht nötig.");
             else if (current && currentResult.saved) actionHint.textContent = t("Gespeichert. Für einen neuen Abgleich „Update-Vorschau“ wählen.");
             else if (current && currentResult.verificationRequired) actionHint.textContent = currentResultMessage(true, only);
             else if (current) actionHint.textContent = t("Keine Änderungen bei der letzten Prüfung. Für einen neuen Abgleich „Update-Vorschau“ wählen.");
@@ -499,16 +517,17 @@
                 }
                 // A later preview must not erase the still-active explanation
                 // for an earlier saved update whose view could not be refreshed.
-                const reloadWarning = data.reload_warning || (!dryRun && data.success && data.update_committed && !data.reloaded
+                const savedWithoutReload = !dryRun && data.update_committed && !data.reloaded
+                    && (data.success || (data.outcome === "partial" && data.reloaded === false));
+                const reloadWarning = data.reload_warning || (savedWithoutReload
                     ? t("Die Item-Datenbank wurde gespeichert. Bitte den Editor neu starten, um sie zu laden.") : "");
                 needsReload = Boolean(clientWarning || reloadWarning);
-                if (data.outcome !== "failed") {
-                    if (!dryRun && data.reloaded && !clientWarning && !reloadWarning) pendingReloadWarning = "";
-                    if (clientWarning || reloadWarning) pendingReloadWarning = clientWarning || reloadWarning;
-                }
-                const feedbackData = { ...data, reload_warning: reloadWarning, client_warning: clientWarning, pending_reload_warning: pendingReloadWarning };
+                if (!dryRun && (data.reloaded || (data.update_committed && reloadWarning))) serverReloadWarning = reloadWarning;
+                if (data.outcome !== "failed" && !dryRun && data.reloaded) pendingReloadWarning = clientWarning;
+                const feedbackData = { ...data, reload_warning: reloadWarning, client_warning: clientWarning,
+                    restart_required: Boolean(serverReloadWarning), pending_reload_warning: serverReloadWarning || pendingReloadWarning };
                 statusDetails = [...new Set([
-                    data.error, data.hint, reloadWarning, clientWarning, pendingReloadWarning,
+                    data.error, data.hint, reloadWarning, clientWarning, feedbackData.pending_reload_warning,
                     quality.summary, ...(quality.lines || []),
                     ...(data.summary?.blocked || []).map(entry => `${t(sectionLabels[entry.section] || entry.section)}: ${entry.reason}`),
                 ].filter(Boolean))].join("\n\n");
@@ -531,16 +550,14 @@
                         previewExpired = false;
                     }
                     // A player-view warning does not invalidate the confirmed database state.
-                    if (!dryRun && data.update_committed && !data.reloaded && reloadWarning) {
-                        currentResult = {only, saved: true, needsRestart: true};
-                    } else if (data.summary?.status === "current" && !reloadWarning) {
+                    if (data.summary?.status === "current" && !reloadWarning) {
                         currentResult = {only, verificationRequired: data.verification_required === true};
                     } else if (!dryRun && data.update_committed && data.reloaded && !reloadWarning &&
                         ["available", "metadata_only"].includes(data.summary?.status) && (only || data.verification_required !== true)) {
                         currentResult = {only, saved: true};
                     }
                     if (currentResult && !currentResult.saved && !clientWarning) {
-                        const message = [currentResultMessage(currentResult.verificationRequired, only), quality.summary].filter(Boolean).join(" ");
+                        const message = [serverReloadWarning || currentResultMessage(currentResult.verificationRequired, only), quality.summary].filter(Boolean).join(" ");
                         append("\n" + message);
                         showToast(notice, quality.hasWarnings ? "warning" : "success", 3000);
                         updateStatus(notice, quality.hasWarnings ? "warning" : "success", Boolean(quality.hasWarnings));
@@ -597,7 +614,7 @@
                 const notice = compactUpdateMessage(result, dryRun);
                 updateStatus(notice, "error", true);
                 showToast(notice, "error", 5000);
-                renderResult(outputEl, {...result, pending_reload_warning: pendingReloadWarning}, dryRun, selectedScopeText(onlySelect, only), only);
+                renderResult(outputEl, {...result, pending_reload_warning: serverReloadWarning || pendingReloadWarning}, dryRun, selectedScopeText(onlySelect, only), only);
                 return result;
             } finally {
                 if (!dryRun && result) {
@@ -651,6 +668,7 @@
         return {
             appendOutput: append,
             isRunning: () => updateRunning,
+            syncDatabaseStatus,
             run,
         };
     }

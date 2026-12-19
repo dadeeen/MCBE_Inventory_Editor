@@ -540,6 +540,12 @@ def build_player_state_transfer_plan(source_tag: nbt.CompoundTag, target_tag: nb
 
 
 def merge_player_state(source_raw: bytes, target_raw: bytes) -> tuple[bytes, dict]:
+    merged_raw, plan, _validation = prepare_player_state_transfer(source_raw, target_raw)
+    return merged_raw, plan
+
+
+def prepare_player_state_transfer(source_raw: bytes, target_raw: bytes) -> tuple[bytes, dict, dict]:
+    """Prepare a verified result before opening a writer or making a backup."""
     source_named = load_player_nbt(source_raw)
     target_named = load_player_nbt(target_raw)
     source_tag = source_named.tag
@@ -549,14 +555,14 @@ def merge_player_state(source_raw: bytes, target_raw: bytes) -> tuple[bytes, dic
     _apply_transferable_state(source_tag, target_tag)
 
     merged_raw = save_player_nbt(target_named)
-    validate_player_state_transfer(
+    validation = validate_player_state_transfer(
         source_raw,
         target_raw,
         merged_raw,
         source_after_raw=save_player_nbt(source_named),
         expected_plan=plan,
     )
-    return merged_raw, plan
+    return merged_raw, plan, validation
 
 
 def validate_player_state_transfer(

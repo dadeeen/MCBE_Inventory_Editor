@@ -600,7 +600,7 @@ def test_loaded_player_refresh_policy_preserves_dirty_state_and_refreshes_clean_
                 assert.strictEqual(calls.length, 1);
                 assert.strictEqual(
                     JSON.stringify(calls[0]),
-                    JSON.stringify(["local_player", true, { showLoadingOverlay: false }]),
+                    JSON.stringify(["local_player", true, { showLoadingOverlay: false, refreshIcons: false }]),
                 );
 
                 const failed = await refresh({
@@ -737,6 +737,7 @@ def test_dry_run_does_not_resolve_apply_reload_warning() -> None:
                 assert.strictEqual(applyNotice.active, true);
                 assert.strictEqual(applyNotice.message, "Datenbank aktualisiert. Anzeige noch nicht erneuert. Details prüfen.");
                 assert.strictEqual(dryRunNotice.type, "success");
+                assert.strictEqual(dryRunNotice.message, "Prüfung abgeschlossen. Keine Änderungen übernommen.");
                 assert.strictEqual(dryRunNotice.active, false);
             })().catch(error => { console.error(error); process.exit(1); });
             """

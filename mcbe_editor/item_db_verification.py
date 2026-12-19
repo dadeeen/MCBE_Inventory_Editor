@@ -56,7 +56,7 @@ VERIFICATION_SCHEMA_VERSION = 1
 UPDATER_CONTRACT_VERSION = 12
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
-UPDATE_REVIEW_SCHEMA_VERSION = 4
+UPDATE_REVIEW_SCHEMA_VERSION = 5
 ENCHANTMENT_MAX_LEVELS_PATH = BUNDLED_ITEM_DB_JSON.with_name("enchantment_max_levels.json")
 UPDATE_REVIEW_PLAN_FILENAME = "update_review_plan.json"
 ITEM_LISTING_CACHE_SCHEMA_VERSION = 1
@@ -180,7 +180,7 @@ def _review_file_state(path: Path, *, required: bool) -> dict[str, Any]:
         raise UpdateReviewError(f"Dry-Run-Ausgangsdatei kann nicht geprüft werden: {path.name}") from exc
 
 
-def _review_item_listing_state(path: Path) -> tuple[dict[str, Any], str | None]:
+def _review_item_listing_state(path: Path, *, expected: Mapping[str, Any] | None = None) -> tuple[dict[str, Any], str | None]:
     """Bind the optional input's exact bytes without certifying their contents.
 
     A blocked items section may never consume this input. Missing or malformed
@@ -192,6 +192,8 @@ def _review_item_listing_state(path: Path) -> tuple[dict[str, Any], str | None]:
         with path.open("rb") as source:
             content = source.read(MAX_ITEM_LISTING_CACHE_BYTES + 1)
     except FileNotFoundError:
+        if expected is not None:
+            raise ItemDbChangedError from None
         return {"exists": False}, None
     except OSError as exc:
         raise UpdateReviewError("Der Microsoft-Itemlisten-Snapshot kann nicht gelesen werden.") from exc
@@ -203,7 +205,11 @@ def _review_item_listing_state(path: Path) -> tuple[dict[str, Any], str | None]:
     try:
         _, metadata = parse_item_listing_cache_payload(json.loads(content))
     except (UnicodeDecodeError, ValueError, RecursionError):
+        if expected is not None:
+            raise ItemDbChangedError from None
         return state, None
+    if expected is not None and metadata != expected:
+        raise ItemDbChangedError
     return state, metadata["microsoft_item_listing_content_hash"]
 
 
@@ -211,7 +217,7 @@ def resource_pack_pending_path(archive: Path) -> Path:
     return archive.with_name(f".{archive.name}.pending")
 
 
-def validate_resource_pack_archive(archive: Path, metadata: Mapping[str, Any]) -> str:
+def validate_resource_pack_archive(archive: Path, metadata: Mapping[str, Any], *, content: bytes | None = None) -> str:
     """Validate the archive/metadata pair for both direct and reviewed replay."""
     expected_size = metadata.get("resource_pack_asset_size")
     if type(expected_size) is not int or not 0 < expected_size <= MAX_REVIEW_RESOURCE_PACK_BYTES:
@@ -219,9 +225,9 @@ def validate_resource_pack_archive(archive: Path, metadata: Mapping[str, Any]) -
     try:
         if resource_pack_pending_path(archive).exists():
             raise UpdateReviewError("Der Resource-Pack-Cache wurde unvollständig aktualisiert. Bitte die Quellen erneut herunterladen.")
-        if not archive.is_file() or archive.stat().st_size != expected_size:
+        if not archive.is_file() or (archive.stat().st_size if content is None else len(content)) != expected_size:
             raise UpdateReviewError("Das gecachte Resource-Pack passt nicht zu seinen Release-Metadaten.")
-        archive_hash = file_sha256(archive)
+        archive_hash = file_sha256(archive) if content is None else hashlib.sha256(content).hexdigest()
     except OSError as exc:
         raise UpdateReviewError("Das gecachte Resource-Pack kann nicht geprüft werden.") from exc
     expected_hash = metadata.get("resource_pack_archive_sha256")
@@ -249,6 +255,8 @@ def _update_input_snapshot(
     source_version_history_path: Path,
     scope: str | None,
     expected_hashes: tuple[str | None, ...] | None = None,
+    expected_archive_hash: str | None = None,
+    expected_listing: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Bind a dry run to mutable input states, independently of source validity."""
 
@@ -286,11 +294,13 @@ def _update_input_snapshot(
     if not resource_pack_url.startswith("https://"):
         raise UpdateReviewError("Die Resource-Pack-URL ist ungültig.")
     archive_hash = validate_resource_pack_archive(archive_path, metadata)
+    if expected_archive_hash is not None and archive_hash != expected_archive_hash:
+        raise ItemDbChangedError
 
     item_listing: dict[str, Any] | None = None
     item_listing_content_hash = None
     if normalized_scope in {"all", "items"}:
-        item_listing, item_listing_content_hash = _review_item_listing_state(update_cache_dir / ITEM_LISTING_CACHE_FILENAME)
+        item_listing, item_listing_content_hash = _review_item_listing_state(update_cache_dir / ITEM_LISTING_CACHE_FILENAME, expected=expected_listing)
 
     # A persistent preview cache can outlive the image that supplied the
     # reviewed limits, names and numeric IDs. Only the short-lived plan is
@@ -320,16 +330,31 @@ def _update_input_snapshot(
     }
 
 
-def record_update_review_plan(*, blocked: Mapping[str, str], **paths: Any) -> None:
+def review_result_hash(candidate: dict[str, Any] | None, metadata: Mapping[str, Any], archive_hash: str) -> str:
+    """Bind the exact reviewed candidate without timestamps generated at publication."""
+    return _canonical_sha256(
+        {
+            "catalog": candidate,
+            "archive": archive_hash,
+            "sources": source_identity_from_metadata(metadata),
+            "quality": metadata.get("update_quality"),
+        }
+    )
+
+
+def record_update_review_plan(*, blocked: Mapping[str, str], result_hash: str, **paths: Any) -> str:
     """Record the permitted sections together with the preview's exact inputs."""
     snapshot = _update_input_snapshot(**paths)
-    plan = {"scope": snapshot["scope"], "input_token": snapshot["token"], "blocked": dict(blocked)}
+    plan = {"scope": snapshot["scope"], "input_token": snapshot["token"], "blocked": dict(blocked), "result_hash": result_hash}
     _validate_review_plan(plan, snapshot)
     atomic_write_private_text(Path(paths["update_cache_dir"]) / UPDATE_REVIEW_PLAN_FILENAME, json.dumps(plan, ensure_ascii=True, sort_keys=True))
+    return _canonical_sha256(plan)
 
 
 def _validate_review_plan(plan: object, snapshot: Mapping[str, Any]) -> dict[str, str]:
-    if not isinstance(plan, dict) or set(plan) != {"scope", "input_token", "blocked"} or plan["scope"] != snapshot["scope"]:
+    if not isinstance(plan, dict) or set(plan) != {"scope", "input_token", "blocked", "result_hash"} or plan["scope"] != snapshot["scope"]:
+        raise UpdateReviewError("Der gespeicherte Dry-Run-Prüfplan ist ungültig.")
+    if not isinstance(plan["result_hash"], str) or not _SHA256_PATTERN.fullmatch(plan["result_hash"]):
         raise UpdateReviewError("Der gespeicherte Dry-Run-Prüfplan ist ungültig.")
     token = plan["input_token"]
     if not isinstance(token, str) or not _SHA256_PATTERN.fullmatch(token) or not hmac.compare_digest(token, snapshot["token"]):
@@ -359,7 +384,7 @@ def update_review_snapshot(**paths: Any) -> dict[str, Any]:
     except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise UpdateReviewError("Der gespeicherte Dry-Run-Prüfplan kann nicht gelesen werden.") from exc
     blocked = _validate_review_plan(plan, snapshot)
-    return {**snapshot, "token": _canonical_sha256(plan), "blocked_sections": blocked}
+    return {**snapshot, "token": _canonical_sha256(plan), "blocked_sections": blocked, "result_hash": plan["result_hash"]}
 
 
 def source_identity_from_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:

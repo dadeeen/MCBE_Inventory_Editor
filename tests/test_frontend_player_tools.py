@@ -624,6 +624,7 @@ def test_frontend_player_tools_previews_and_applies_state_transfer_with_backup()
                 const apiCalls = [];
                 const loading = [];
                 let acceptPresenceConflict = false;
+                let alreadyMigrated = false;
                 const token = {
                     version: 4,
                     source_player_key: "local",
@@ -711,6 +712,7 @@ def test_frontend_player_tools_previews_and_applies_state_transfer_with_backup()
                         },
                         applyStateTransfer: async payload => {
                             apiCalls.push(["apply", payload]);
+                            if (alreadyMigrated) return { success: true, no_op: true, backup_file: null };
                             if (payload.confirmPresenceConflict !== true) {
                                 return {
                                     success: false,
@@ -774,8 +776,18 @@ def test_frontend_player_tools_previews_and_applies_state_transfer_with_backup()
                 assert.strictEqual(applyButton.disabled, true);
                 assert.strictEqual(applyButton.textContent, "Migration gespeichert");
                 assert.strictEqual(detailsButton.style.display, "none");
-                assert.ok(loading.some(entry => entry[0] === "show" && entry[1].includes("Backup erstellen")));
+                assert.ok(loading.some(entry => entry[0] === "show" && entry[1].includes("Spielermigration läuft")));
                 assert.ok(loading.some(entry => entry[0] === "show" && entry[1].includes("Spieleransicht")));
+                assert.strictEqual(loading.at(-1)[0], "hide");
+
+                alreadyMigrated = true;
+                loading.length = 0;
+                assert.strictEqual(await controller.previewStateTransfer(), true);
+                assert.strictEqual(await controller.applyStateTransfer(), true);
+                assert.ok(previewPanel.textContent.includes("kein Backup erstellt"));
+                assert.strictEqual(applyButton.textContent, "Keine Änderungen");
+                assert.strictEqual(applyButton.disabled, true);
+                assert.ok(!loading.some(([action, text]) => action === "show" && text.includes("Spieleransicht")));
                 assert.strictEqual(loading.at(-1)[0], "hide");
             })().catch(error => {
                 console.error(error);

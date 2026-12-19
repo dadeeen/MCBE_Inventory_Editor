@@ -44,7 +44,7 @@ def snapshot_update_quality(value: object) -> dict[str, Any]:
         return {}
     sections = {}
     for name, entry in value["sections"].items():
-        if name not in {"items", "effects", "enchants"} or not isinstance(entry, dict) or entry.get("status") not in {"checked", "blocked"}:
+        if name not in {"items", "effects", "enchants"} or not isinstance(entry, dict) or entry.get("status") not in ("checked", "blocked"):
             return {}
         if any(entry.get(key) is not None and not isinstance(entry[key], str) for key in ("release", "attempted_release", "reason")):
             return {}
@@ -140,11 +140,13 @@ def _catalog_sections(db: dict, limit_keys: set[str]) -> dict[str, dict]:
     }
 
 
-def effective_changes(path: Path, bundled_path: Path, candidate: dict, sections: dict) -> dict | None:
+def effective_changes(
+    path: Path, bundled_path: Path, candidate: dict, sections: dict, *, original_db: dict | None = None, bundled_db: dict | None = None
+) -> dict | None:
     """Compare the catalogs the editor would load, including source precedence changes."""
     try:
-        before = read_catalog_file(path, bundled_path=bundled_path)
-        after = read_catalog_file(path, bundled_path=bundled_path, candidate=candidate)
+        before = read_catalog_file(path, bundled_path=bundled_path, candidate=original_db, bundled_candidate=bundled_db)
+        after = read_catalog_file(path, bundled_path=bundled_path, candidate=candidate, bundled_candidate=bundled_db)
     except (OSError, ValueError):
         return None
     if before["ITEM_DB_CONFLICTS"] or after["ITEM_DB_CONFLICTS"]:

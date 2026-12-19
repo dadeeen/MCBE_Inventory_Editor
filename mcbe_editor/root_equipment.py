@@ -10,6 +10,7 @@ from .inventory import (
     _is_compound_tag,
     _is_list_tag,
     _item_control_field_type_issues,
+    _item_entry_has_editable_shape,
     _item_source_digest,
     _normalized_source_item_digest,
     _parse_item_slot,
@@ -102,18 +103,7 @@ def _root_entry_may_contain_item(item) -> bool:
 
 
 def _root_entry_is_visible_item(item) -> bool:
-    if not _is_compound_tag(item):
-        return False
-    if _item_control_field_type_issues(item):
-        return False
-    name = _root_item_name(item)
-    if not name or name in {"air", "minecraft:air"}:
-        return False
-    try:
-        count = int(get_tag_value(item.get("Count"), 0))
-    except (OverflowError, TypeError, ValueError):
-        return False
-    return count > 0
+    return _item_entry_has_editable_shape(item, require_slot=False)
 
 
 def _root_entry_is_empty_placeholder(item) -> bool:

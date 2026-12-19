@@ -189,7 +189,7 @@
             runButton = null,
         } = elements;
 
-        function render() {
+        function render(preparedSummary) {
             if (!panel || !summary) return;
             const hasPlayer = window.MCBEWorkflowState.hasLoadedEditablePlayer(workflowStateContext());
             if (!workflowStateContext().worldPath) {
@@ -206,7 +206,7 @@
                 });
                 return;
             }
-            const changeSummary = buildChangeSummary({ limit: Infinity, includeSections: true });
+            const changeSummary = preparedSummary || buildChangeSummary({ limit: Infinity, includeSections: true });
             const validation = validateInventoryState({ limit: 16 });
             const page = Number(summary.querySelector?.("#saveResidentPage")?.value || 0);
             const residentPage = page * RESIDENTS_PER_PAGE < changeSummary.villagerCount ? page : 0;

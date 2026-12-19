@@ -320,7 +320,8 @@ test("restore review traps keyboard focus and requires its confirmation before r
   const backup = { filename, kind: "manual", size_mb: 1, date: "17.10.2026", file_count: 4,
     dir_count: 1, uncompressed_mb: 2, has_db: true, top_level_entries: ["db", "level.dat"] };
   await page.route("**/api/world/presence", route => route.fulfill({ json: { success: true, other_sessions: [] } }));
-  await page.route("**/api/backups", route => route.fulfill({ json: { success: true, backups: [backup] } }));
+  const unrelated = { filename: "unrelated.zip", restorable: false, size_mb: 1, date: backup.date };
+  await page.route("**/api/backups", route => route.fulfill({ json: { success: true, backups: [backup, unrelated] } }));
   await page.route("**/api/backup/restore_preview", route => route.fulfill({ json: {
     success: true, backup, backup_token: "synthetic-preview", effects: [], target_world: { name: "Drag Test World" },
   } }));
@@ -340,6 +341,13 @@ test("restore review traps keyboard focus and requires its confirmation before r
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 844 });
     // Resizing updates the responsive panel on the next browser frame.
+    const invalid = page.locator(".backup-row").filter({ hasText: unrelated.filename });
+    await expect(invalid.locator(".backup-kind-invalid")).toHaveText("Keine vollständige Bedrock-Welt");
+    await expect(invalid.getByRole("button", { name: "Wiederherstellen" })).toBeDisabled();
+    await invalid.locator("summary").click();
+    await expect(invalid.locator(".backup-kind-explanation")).toContainText("nicht zum Backup-Limit");
+    expect(await invalid.evaluate(row => row.scrollWidth <= row.clientWidth + 1)).toBe(true);
+    await invalid.locator("summary").click();
     await expect(trigger).toBeVisible();
     await expect(trigger).toBeEnabled();
     await trigger.focus();

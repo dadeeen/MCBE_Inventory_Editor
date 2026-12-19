@@ -12,6 +12,7 @@ import pytest
 from mcbe_editor import backup, world
 from mcbe_editor.backup_consistency import source_snapshot
 from mcbe_editor.path_safety import is_linklike, is_linklike_stat
+from tests.backup_fixtures import add_backup_db, write_backup_db
 
 
 @contextmanager
@@ -138,7 +139,8 @@ def test_windows_name_rules_do_not_apply_to_posix_worlds(monkeypatch, name):
 @pytest.mark.skipif(os.name == "nt", reason="Windows cannot create these names")
 def test_posix_world_with_windows_reserved_names_can_be_backed_up_and_restored(tmp_path, monkeypatch):
     world_path = tmp_path / "world"
-    names = ["db/CURRENT", "resource_packs/Pack/textures/aux.png", "behavior_packs/My Pack: Remastered/manifest.json", "resource_packs/Pack v1./pack.json"]
+    write_backup_db(world_path)
+    names = ["db/other.dat", "resource_packs/Pack/textures/aux.png", "behavior_packs/My Pack: Remastered/manifest.json", "resource_packs/Pack v1./pack.json"]
     for name in names:
         (world_path / name).parent.mkdir(parents=True, exist_ok=True)
         (world_path / name).write_bytes(name.encode())
@@ -186,6 +188,7 @@ def test_restore_alias_collision_preserves_current_world(tmp_path, monkeypatch):
     backups_dir.mkdir(parents=True)
     archive = backups_dir / "aliased.zip"
     with zipfile.ZipFile(archive, "w") as zf:
+        add_backup_db(zf)
         zf.writestr("db/LongFilename.txt", b"first member")
         zf.writestr("db/LONGFI~1.TXT", b"second member")
     real_open = open

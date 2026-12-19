@@ -5,11 +5,13 @@
 
     function cloneComparableItem(item) {
         if (!item || !item.name || item.name === "minecraft:air") return null;
-        const cloned = JSON.parse(JSON.stringify(item));
+        // Only top-level provenance is ignored. Nested data is read-only here.
+        const cloned = { ...item };
         delete cloned.source_player_key;
         delete cloned.source_container;
         delete cloned.source_world_path;
         delete cloned.source_slot;
+        delete cloned.source_damage;
         return cloned;
     }
 
@@ -30,6 +32,7 @@
             currentPlayerLabel,
             getCleanSnapshot = () => null,
             getCreateRequiresConfirmation,
+            getCurrentPlayerKey = () => "",
             getCurrentWriteGate,
             getEnchantmentsDb = () => ({}),
             getEffectsDb = () => ({}),
@@ -49,6 +52,7 @@
             getMaxStack,
             hasVerifiedStackLimit = () => true,
             hasMeaningfulObjectKeys,
+            itemCatalog,
             itemDisplayName,
             itemIsVisiblePresent,
             isKnownItemId,
@@ -66,7 +70,7 @@
 
         function originalItemForValidation(item, slot, containerName) {
             const cleanSnapshot = getCleanSnapshot();
-            if (!cleanSnapshot || !item || typeof item !== "object") return null;
+            if (!cleanSnapshot || !item || typeof item !== "object" || item.replace_original_nbt) return null;
             const requestedSourceContainer = String(item.source_container || "");
             const sourceContainer = requestedSourceContainer === "inventory" || requestedSourceContainer === "ender_chest"
                 ? requestedSourceContainer
@@ -79,6 +83,7 @@
             const sourceMap = sourceContainer === "ender_chest" ? cleanSnapshot.ec : cleanSnapshot.inv;
             const original = sourceMap?.[sourceSlot] ?? null;
             if (normalizedItemName(original?.name) !== normalizedItemName(item.name)) return null;
+            if (item.source_player_key && original?.source_player_key && item.source_player_key !== original.source_player_key) return null;
             return original;
         }
 
@@ -96,8 +101,8 @@
                 const before = beforeItems[String(slot)] || beforeItems[slot] || null;
                 const after = afterItems[String(slot)] || afterItems[slot] || null;
                 if (sameComparableItem(before, after)) return;
-                const beforeEmpty = !cloneComparableItem(before);
-                const afterEmpty = !cloneComparableItem(after);
+                const beforeEmpty = !before?.name || before.name === "minecraft:air";
+                const afterEmpty = !after?.name || after.name === "minecraft:air";
                 let kind = "changed";
                 if (beforeEmpty && !afterEmpty) kind = "added";
                 else if (!beforeEmpty && afterEmpty) kind = "removed";
@@ -107,7 +112,7 @@
                     container: containerName,
                     slot,
                     ...comparison(slotDisplayName(slot, containerName), itemDisplayName(before), itemDisplayName(after),
-                        window.MCBESpecialItemLogic?.changeLabel(before, after)),
+                        window.MCBESpecialItemLogic?.changeLabel(before, after, itemDisplayName)),
                 });
             });
             return changes;
@@ -380,7 +385,7 @@
             return lines.join("\n");
         }
 
-        function validateItemInSlot(item, slot, containerName) {
+        function validateItemInSlot(item, slot, containerName, usedOversized = new Set()) {
             const issues = [];
             if (!item || !item.name || item.name === "minecraft:air") return issues;
             const label = slotDisplayName(slot, containerName);
@@ -390,11 +395,15 @@
             const maxDmg = getMaxDamage(item.name);
             const itemSlot = Number(item.slot);
             const technicalId = String(item.name || "").trim();
-            const originalItem = originalItemForValidation(item, slot, containerName);
+            const playerKey = getCurrentPlayerKey();
+            const externalSource = playerKey && item.source_player_key && item.source_player_key !== playerKey;
+            const originalItem = externalSource ? null : originalItemForValidation(item, slot, containerName);
+            const originalDamage = externalSource && !item.replace_original_nbt && !item.origin_world_mismatch
+                && /^[0-9a-f]{64}$/i.test(item.source_item_digest) ? item.source_damage : originalItem?.damage;
             const preservesOriginalCount = Number.isFinite(count)
                 && Number(originalItem?.count) === count;
             const preservesOriginalDamage = Number.isFinite(damage)
-                && Number(originalItem?.damage) === damage;
+                && Number(originalDamage) === damage;
 
             if (item.origin_world_mismatch === true) {
                 issues.push({
@@ -407,18 +416,28 @@
             } else if (!isKnownItemId(technicalId)) {
                 issues.push({ level: "warning", label: `${label}: ${t("unbekannte Item-ID '{id}', wird als future/modded Item erhalten.", { id: technicalId })}` });
             }
-            if (!Number.isFinite(count) || count < 1 || count > maxBedrockStackCount) {
+            if (!Number.isInteger(count) || count < 1 || count > maxBedrockStackCount) {
                 issues.push({ level: "error", label: `${label}: ${t("ungültige Menge {count}; erlaubt sind 1 bis {max}.", { count: item.count, max: maxBedrockStackCount })}` });
-            } else if (count > maxStack && !preservesOriginalCount) {
+            } else if (count > maxStack && preservesOriginalCount) {
+                if (usedOversized.has(originalItem)) {
+                    issues.push({ level: "error", label: `${label}: ${t("Stapel über dem Stacklimit dürfen verschoben, aber nicht kopiert werden.")}` });
+                }
+                usedOversized.add(originalItem);
+            } else if (count > maxStack) {
                 const message = hasVerifiedStackLimit(item.name)
                     ? t("Menge {count} überschreitet das speicherbare Stacklimit {max} für {id}.", { count, max: maxStack, id: technicalId })
                     : t("Stacklimit ungeprüft. Neue Stapel sind nur mit Menge 1 erlaubt; vorhandene Mengen bleiben unverändert erhalten.");
                 issues.push({ level: "error", label: `${label}: ${message}` });
             }
-            if (!Number.isFinite(damage) || (damage < 0 && !preservesOriginalDamage)) {
+            if (!Number.isInteger(damage) || (damage < 0 && !preservesOriginalDamage)) {
                 issues.push({ level: "error", label: `${label}: ${t("ungültige Abnutzung bzw. ungültiger Datenwert {damage}.", { damage: item.damage })}` });
             } else if (damage > maxDmg && maxDmg > 0 && !preservesOriginalDamage) {
                 issues.push({ level: "error", label: `${label}: ${t("Abnutzung/Datenwert {damage} überschreitet den speicherbaren Maximalwert {max} für {id}.", { damage, max: maxDmg, id: technicalId })}` });
+            } else if (itemCatalog && !preservesOriginalDamage && damage !== 0) {
+                const model = window.MCBESlotDetailLogic?.itemDamageEditorModel({
+                    catalog: itemCatalog, itemName: technicalId, damageValue: damage, sourceItem: originalItem,
+                });
+                if (model?.error) issues.push({ level: "error", label: `${label}: ${model.error}` });
             }
             const enchantments = item.enchantments ?? [];
             const hasVisibleItemMetadata = Boolean(
@@ -471,7 +490,11 @@
                     issues.push({ level: "warning", label: `${label}: ${t("Zusatz-NBT hat keine sichere Originalquelle; Speichern wird serverseitig blockiert, falls diese Quelle nicht auflösbar ist.")}` });
                 }
             }
-            if (item.protected_nbt_dropped === true) {
+            const previous = item.replace_original_nbt && getCleanSnapshot()?.[containerName === "ender_chest" ? "ec" : "inv"]?.[slot];
+            const replacementLoss = previous && window.MCBESpecialItemLogic?.replacementLoss(previous, itemDisplayName);
+            if (replacementLoss) {
+                issues.push({ level: "warning", label: `${label}: ${replacementLoss}` });
+            } else if (item.protected_nbt_dropped === true) {
                 const previousName = item.previous_name ? ` (${item.previous_name} -> ${item.name})` : "";
                 issues.push({ level: "warning", label: `${label}: ${t("Itemtyp wurde geändert{previous}; Zusatz-NBT vom vorherigen Item wird nicht übernommen.", { previous: previousName })}` });
             }
@@ -490,6 +513,9 @@
 
         function validateInventoryState({ limit = 12 } = {}) {
             const issues = [];
+            // Moving one legacy stack between containers is valid. Two targets
+            // must never both claim the same original from the clean snapshot.
+            const usedOversized = new Set();
             getPendingVillagers().forEach(entry => {
                 if (entry.staleReason) issues.push({ level: "error", label: entry.staleReason });
                 if (entry.expiresAt <= Date.now()) issues.push({ level: "error", label: t("Eine Dorfbewohner-Vorschau ist abgelaufen. Entferne die Vormerkung und erstelle eine neue Vorschau.") });
@@ -501,7 +527,7 @@
                         issues.push({ level: "error", label: `${containerName}: ${t("nicht numerischer Slot '{slot}'.", { slot: slotKey })}` });
                         return;
                     }
-                    issues.push(...validateItemInSlot(item, slot, containerName));
+                    issues.push(...validateItemInSlot(item, slot, containerName, usedOversized));
                 });
             };
             const inventory = getInventory();

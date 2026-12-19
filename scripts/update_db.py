@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import hmac
 import html
+import io
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from datetime import UTC, datetime
+from functools import cache
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -177,24 +179,25 @@ CURATED_ENGINE_DURABILITY = {
     "minecraft:wolf_armor": 64,
 }
 
-# Include explicit 64s from the reviewed snapshot as well. Registry membership
-# or an item name never proves a stack size. Do not retain data-driven values
-# here: a later Mojang release may remove those components again.
-_bundled_limits = json.loads(BUNDLED_ITEM_DB_JSON.read_text(encoding="utf-8"))
-_bundled_component_ids = set(_bundled_limits.get("behavior_item_source", {}).get("stack_limit_items", []))
-CURATED_ENGINE_STACK_LIMITS = {
-    **CURATED_ENGINE_STACK_LIMITS,
-    **{item_id: limit for item_id, limit in _bundled_limits.get("stack_limits", {}).items() if item_id not in _bundled_component_ids},
-}
 
-# The engine suite also verifies every durability component. Keep those reviewed
-# facts when updating an older persistent database; current explicit components
-# still take precedence in merge_item_limits.
-_bundled_durability_ids = set(_bundled_limits.get("behavior_item_source", {}).get("durability_items", []))
-CURATED_ENGINE_DURABILITY = {
-    **CURATED_ENGINE_DURABILITY,
-    **{item_id: limit for item_id, limit in _bundled_limits.get("durability", {}).items() if item_id not in _bundled_durability_ids},
-}
+@cache
+def _bundled_limits() -> dict:
+    """Load on demand. A standalone CLI can recover this very file before use."""
+    return _load_item_db_json(BUNDLED_ITEM_DB_JSON)
+
+
+def _curated_engine_limits() -> tuple[dict[str, int], dict[str, int]]:
+    # Keep every reviewed value (including explicit 64s), excluding facts
+    # supplied by components that a newer release may legitimately remove.
+    bundled = _bundled_limits()
+    source = bundled.get("behavior_item_source", {})
+    stack_ids = set(source.get("stack_limit_items", []))
+    durability_ids = set(source.get("durability_items", []))
+    return (
+        {**CURATED_ENGINE_STACK_LIMITS, **{key: value for key, value in bundled.get("stack_limits", {}).items() if key not in stack_ids}},
+        {**CURATED_ENGINE_DURABILITY, **{key: value for key, value in bundled.get("durability", {}).items() if key not in durability_ids}},
+    )
+
 
 # Nur Komponenten, die im Editor tatsächlich eine Entscheidung treffen:
 # ``enchantable`` bestimmt die Verzauberungs-Kompatibilität, ``wearable`` die
@@ -738,9 +741,9 @@ def load_local_enchantment_numeric_ids(path: Path | None = None) -> dict[str, in
     return dict(sorted(numeric_ids.items()))
 
 
-def load_local_effect_numeric_ids(path: Path = BUNDLED_ITEM_DB_JSON) -> dict[str, int]:
+def load_local_effect_numeric_ids(path: Path | None = None) -> dict[str, int]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = _bundled_limits() if path is None else json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise RuntimeError(tr("Lokale numerische Effekt-IDs fehlen: {path}", path=path)) from exc
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
@@ -909,7 +912,7 @@ def _parse_roman_max_level(text: str) -> int | None:
     return total
 
 
-def _validate_downloaded_zip(path: Path) -> None:
+def _validate_downloaded_zip(path: Path | io.BytesIO) -> None:
     try:
         with zipfile.ZipFile(path) as archive:
             members = archive.infolist()
@@ -1064,7 +1067,7 @@ def resolve_latest_rp(dest: Path) -> dict:
     return download_latest_rp(dest, release_info=latest_info)
 
 
-def open_zip(zip_path: Path) -> zipfile.ZipFile:
+def open_zip(zip_path: Path | io.BytesIO) -> zipfile.ZipFile:
     """Open the min zip and return the ZipFile object."""
     try:
         return zipfile.ZipFile(zip_path, "r")
@@ -1284,8 +1287,9 @@ def merge_item_limits(
 
     retained_stack_limits = {item_id: value for item_id, value in existing_stack_limits.items() if item_id not in previous_component_stack_items}
     retained_durability = {item_id: value for item_id, value in existing_durability.items() if item_id not in previous_component_durability_items}
-    stack_limits = {**retained_stack_limits, **CURATED_ENGINE_STACK_LIMITS, **component_stack_limits}
-    durability = {**retained_durability, **CURATED_ENGINE_DURABILITY, **component_durability}
+    curated_stack, curated_durability = _curated_engine_limits()
+    stack_limits = {**retained_stack_limits, **curated_stack, **component_stack_limits}
+    durability = {**retained_durability, **curated_durability, **component_durability}
     return dict(sorted(stack_limits.items())), dict(sorted(durability.items()))
 
 
@@ -1425,12 +1429,13 @@ def fetch_microsoft_item_listing_snapshot(url: str = MICROSOFT_ITEM_LISTINGS_URL
         raise RuntimeError(tr("Fehler beim Laden der Microsoft-Learn-Itemliste: {error}", error=exc)) from exc
 
 
-def write_microsoft_item_listing_cache(items: dict[str, str], snapshot: dict) -> None:
+def write_microsoft_item_listing_cache(items: dict[str, str], snapshot: dict) -> dict:
     try:
         payload = item_db_verification.build_item_listing_cache_payload(items, snapshot)
     except item_db_verification.UpdateReviewError as exc:
         raise RuntimeError(tr("Microsoft-Itemlisten-Snapshot ist ungültig: {error}", error=exc)) from exc
     atomic_write_text(ITEM_LISTING_CACHE_PATH, json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    return {key: value for key, value in payload.items() if key not in ("items", "schema_version")}
 
 
 def read_microsoft_item_listing_cache() -> tuple[dict[str, str], dict]:
@@ -1453,8 +1458,7 @@ def resolve_microsoft_item_listing_snapshot(*, reuse_cached: bool) -> tuple[dict
         log(f"  {Colors.YELLOW}{tr('Verwende im Dry-Run geprüfte Microsoft-Learn-Itemliste ({count} Einträge)', count=len(items))}{Colors.END}")
         return items, snapshot
     items, snapshot = fetch_microsoft_item_listing_snapshot()
-    write_microsoft_item_listing_cache(items, snapshot)
-    return items, snapshot
+    return items, write_microsoft_item_listing_cache(items, snapshot)
 
 
 def _normalize_item_key(value: object) -> str:
@@ -1862,7 +1866,7 @@ def _resolved_item_names(
     keys = _candidate_item_keys(item_id, serialization_aliases)
     has_source = item_id in (source_labels or {})
     full_id = f"minecraft:{item_id}"
-    curated = _bundled_limits.get("items", {}).get(full_id, ("", ""))
+    curated = _bundled_limits().get("items", {}).get(full_id, ("", ""))
     previous = old.get(full_id, ("", ""))
     localized_names = _localized_names_for_item_key(item_id, item_localizations)
 
@@ -1913,13 +1917,13 @@ def _resolved_item_names(
         if reason == "ambiguous":
             official[locale] = ""
     names, sources = update_source_quality.resolve_names(full_id, official, curated, existing, secondary, composed=source.get("composed"))
-    variant_names = reviewed_variant_name_overrides(full_id, _bundled_limits["items"], official)
+    variant_names = reviewed_variant_name_overrides(full_id, _bundled_limits()["items"], official)
     names = tuple(variant_names.get(locale, names[index]) for index, locale in enumerate(("de", "en")))
     sources = tuple("curated" if locale in variant_names else sources[index] for index, locale in enumerate(("de", "en")))
     # Preserve the existing exact shipped-label migration even when a reviewed
     # German fallback means the intermediate pair is no longer English-only.
     if not official["de"] and not (has_source and official["en"]):
-        repaired = reviewed_item_label_repairs({full_id: (names[1], names[1])}, _bundled_limits.get("items", {})).get(full_id)
+        repaired = reviewed_item_label_repairs({full_id: (names[1], names[1])}, _bundled_limits().get("items", {})).get(full_id)
         if repaired:
             names = repaired
             sources = ("curated", "curated")
@@ -1952,7 +1956,7 @@ def merge_items(
     """
     merged = {item_id: names for item_id, names in old.items() if not is_non_item_lang_key_id(item_id)}
     # Repair exact shipped pairs before a fallback changes only one language.
-    catalog = _bundled_limits.get("items", {})
+    catalog = _bundled_limits().get("items", {})
     previous_confirmed = previous_confirmed or {}
     microsoft_items = microsoft_items or {}
     if label_records is None:
@@ -2109,7 +2113,7 @@ def _numeric_label_inputs(identifier, numeric_id, old, bundled, numeric_ids, en_
 
 
 def numeric_label_quality(old, merged, identifiers, numeric_ids, en_names, de_names, *, kind):
-    bundled = json.loads(BUNDLED_ITEM_DB_JSON.read_text(encoding="utf-8"))[kind]
+    bundled = _bundled_limits()[kind]
     canonical = _canonical_effect_identifier if kind == "effects" else _canonical_enchantment_identifier
     records = []
     for identifier in sorted({canonical(value) for value in identifiers}):
@@ -2137,7 +2141,7 @@ def item_label_quality(
         )
         actual = items.get(full_id)
         if actual:
-            curated = _bundled_limits["items"].get(full_id, (None, None))
+            curated = _bundled_limits()["items"].get(full_id, (None, None))
             actual_sources = update_source_quality.display_name_sources(actual, official, curated, (source_labels or {}).get(identifier, {}).get("composed"))
             sources = tuple(
                 actual_sources[index] if actual[index] != names[index] or actual_sources[index] == "official" else source
@@ -2171,7 +2175,7 @@ def item_label_quality(
                 fallback["reason"] = "composed"
             elif (
                 identifier in item_localization.CATEGORY_ITEM_NAMES
-                and items.get(fallback["id"], ("", ""))[index] == _bundled_limits["items"].get(fallback["id"], (None, None))[index]
+                and items.get(fallback["id"], ("", ""))[index] == _bundled_limits()["items"].get(fallback["id"], (None, None))[index]
             ):
                 fallback["reason"] = "category"
     return quality
@@ -2190,7 +2194,7 @@ def merge_effects(
     if missing:
         raise RuntimeError(tr("Lokale numerische IDs fehlen für neue Mojang-Effekte: {identifiers}", identifiers=", ".join(missing)))
     _validate_numeric_targets(identifiers, local_numeric_ids)
-    bundled = json.loads(BUNDLED_ITEM_DB_JSON.read_text(encoding="utf-8"))["effects"]
+    bundled = _bundled_limits()["effects"]
     # Engine-reviewed effects can precede the stable samples registry. Seed the
     # same curated facts used by runtime loading, then prefer Mojang labels for
     # identifiers actually present in this release. This does not change source
@@ -2278,7 +2282,7 @@ def merge_enchantments(
         raise RuntimeError(tr("Lokale numerische IDs fehlen für neue Mojang-Verzauberungen: {identifiers}", identifiers=", ".join(missing_numeric_ids)))
 
     _validate_numeric_targets(mojang_identifiers, local_numeric_ids)
-    bundled = json.loads(BUNDLED_ITEM_DB_JSON.read_text(encoding="utf-8"))["enchantments"]
+    bundled = _bundled_limits()["enchantments"]
     reviewed = {}
     for json_name, _ in json_list:
         identifier = _canonical_enchantment_identifier(json_name)
@@ -2300,15 +2304,20 @@ def _cap(s: str) -> str:
 # ─── JSON DATABASE READING/WRITING ──────────────────────────────────────────
 
 
-def _load_item_db_json() -> dict:
+def _load_item_db_json(path: Path | None = None) -> dict:
+    from mcbe_editor.item_catalog_file import DuplicateCatalogKeyError, InvalidItemDatabaseError, parse_catalog_json
+
+    path = path or ITEM_DB_PATH
     try:
-        data = json.loads(ITEM_DB_PATH.read_text(encoding="utf-8"))
+        data, _ = parse_catalog_json(path.read_text(encoding="utf-8"), for_update=True)
     except FileNotFoundError as exc:
-        raise RuntimeError(tr("Item-DB JSON nicht gefunden: {path}", path=ITEM_DB_PATH)) from exc
+        raise RuntimeError(tr("Item-DB JSON nicht gefunden: {path}", path=path)) from exc
+    except DuplicateCatalogKeyError as exc:
+        raise RuntimeError(tr("Die Item-DB enthält den doppelten JSON-Schlüssel „{key}“. Bitte vor dem Update bereinigen.", key=str(exc))) from exc
+    except InvalidItemDatabaseError as exc:
+        raise RuntimeError(tr("Item-DB JSON muss ein Objekt sein.")) from exc
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
-        raise RuntimeError(tr("Item-DB JSON ist ungültig: {path}", path=ITEM_DB_PATH)) from exc
-    if not isinstance(data, dict):
-        raise RuntimeError(tr("Item-DB JSON muss ein Objekt sein."))
+        raise RuntimeError(tr("Item-DB JSON ist ungültig: {path}", path=path)) from exc
     return data
 
 
@@ -2376,29 +2385,15 @@ def read_all_dicts(
     return _read_str_pair_map(data, "items"), _read_effect_map(data), _read_enchantment_map(data)
 
 
-def read_block_only_item_ids() -> list[str]:
-    raw = _load_item_db_json().get("block_only_items", [])
+def _read_item_ids(data: dict, key: str) -> list[str]:
+    raw = data.get(key, [])
     if not isinstance(raw, list):
         return []
     return sorted({str(entry).strip().lower() for entry in raw if str(entry).strip()})
 
 
-def read_block_item_ids() -> list[str]:
-    raw = _load_item_db_json().get("block_items", [])
-    if not isinstance(raw, list):
-        return []
-    return sorted({str(entry).strip().lower() for entry in raw if str(entry).strip()})
-
-
-def read_addable_item_ids() -> list[str]:
-    raw = _load_item_db_json().get("addable_items", [])
-    if not isinstance(raw, list):
-        return []
-    return sorted({str(entry).strip().lower() for entry in raw if str(entry).strip()})
-
-
-def _read_positive_int_map(key: str, *, allow_zero: bool = False) -> dict[str, int]:
-    raw = _load_item_db_json().get(key, {})
+def _read_positive_int_map(data: dict, key: str, *, allow_zero: bool = False) -> dict[str, int]:
+    raw = data.get(key, {})
     if not isinstance(raw, dict):
         return {}
     minimum = 0 if allow_zero else 1
@@ -2409,16 +2404,8 @@ def _read_positive_int_map(key: str, *, allow_zero: bool = False) -> dict[str, i
     return dict(sorted(result.items()))
 
 
-def read_stack_limits() -> dict[str, int]:
-    return _read_positive_int_map("stack_limits")
-
-
-def read_durability() -> dict[str, int]:
-    return _read_positive_int_map("durability", allow_zero=True)
-
-
-def read_item_components() -> dict[str, dict[str, dict]]:
-    raw = _load_item_db_json().get("item_components", {})
+def read_item_components(data: dict) -> dict[str, dict[str, dict]]:
+    raw = data.get("item_components", {})
     if not isinstance(raw, dict):
         return {component: {} for component in TRACKED_ITEM_COMPONENTS}
     result: dict[str, dict[str, dict]] = {}
@@ -2458,10 +2445,6 @@ def normalize_behavior_item_source(raw: object) -> dict:
     return result
 
 
-def read_behavior_item_source() -> dict:
-    return normalize_behavior_item_source(_load_item_db_json().get("behavior_item_source", {}))
-
-
 def build_behavior_item_source(
     release_info: dict,
     component_stack_limits: dict[str, int],
@@ -2487,8 +2470,9 @@ def build_item_db_payload(
     behavior_item_source: dict | None = None,
     updated_sections: set[str] | None = None,
     confirmed_item_labels: dict | None = None,
+    original_db: dict | None = None,
 ) -> dict:
-    data = _load_item_db_json()
+    data = _load_item_db_json() if original_db is None else dict(original_db)
     selected = {"items", "effects", "enchants"} if updated_sections is None else updated_sections
     data["schema_version"] = 3
     # Preserve unselected and blocked sections directly from the old payload.
@@ -2496,7 +2480,7 @@ def build_item_db_payload(
     if "items" in selected:
         if not isinstance(data.get("defaults"), dict):
             data["defaults"] = {"max_damage": 1561, "max_data_value": 32767}
-        data["defaults"]["max_stack"] = 1
+        data["defaults"] = {**data["defaults"], "max_stack": 1}
         data.setdefault("stack_limits", {})
         data.setdefault("durability", {})
         data.setdefault("item_components", {component: {} for component in TRACKED_ITEM_COMPONENTS})
@@ -2798,9 +2782,13 @@ def main() -> int:
             raise RuntimeError(tr("Der Dry-Run-Prüfbeleg ist ungültig."))
 
     targets = item_db_transaction.configured_targets(ITEM_DB_PATH, SOURCE_VERSION_JSON, SOURCE_VERSION_HISTORY)
-    with item_db_transaction.item_db_update_operation(targets, allow_parent_lock=True):
+    with item_db_transaction.item_db_update_operation(targets, allow_parent_lock=True) as parent_managed:
         try:
-            return _run_update(args)
+            code = _run_update(args)
+            if not parent_managed and not args.dry_run:
+                # No parent will acknowledge the committed journal after exit.
+                item_db_transaction.recover_item_db(targets)
+            return code
         except item_db_transaction.ItemDbChangedError as exc:
             raise RuntimeError(tr("Die Item-Datenbank oder ihre Quellen haben sich während der Prüfung geändert. Bitte erneut prüfen.")) from exc
 
@@ -2821,7 +2809,7 @@ def _previous_item_label_records(stored, items, locales, metadata):
             # Learn publishes the identifier. Its rendered title is reproducible
             # even when the next release no longer lists it.
             title = _friendly_name_from_identifier(key.removeprefix("minecraft:"))
-            reviewed = _bundled_limits["items"].get(key, (None, None))
+            reviewed = _bundled_limits()["items"].get(key, (None, None))
             records[key] = {"names": [title, title], "borrowed": "de"} if borrowed.get(key) == "de" else [reviewed[0], title]
     # Older quality reports identify the borrowed locale but omit the actual
     # wording. Recover it only from the exact file the report verified.
@@ -2853,6 +2841,7 @@ def _prepare_item_update(
     old_durability,
     old_item_components,
     old_behavior_item_source,
+    raw_db,
     previous_item_locales,
     previous_metadata,
 ):
@@ -2869,6 +2858,28 @@ def _prepare_item_update(
     sections = {}
     step(tr("3/4 · Items verarbeiten"))
     component_stack_limits, component_durability, new_item_components = parse_json_item_components(zf)
+    old_addable_items = _read_item_ids(raw_db, "addable_items")
+    new_addable_items = compute_addable_item_ids(zf, old_items)
+    # A renamed or truncated source tree must not erase the existing registry.
+    # Compare like-for-like positive IDs, not legacy names or translated labels.
+    if not new_addable_items or (old_behavior_item_source["resource_pack_release"] and len(new_addable_items) * 2 < len(old_addable_items)):
+        raise RuntimeError(
+            tr(
+                "Die Item-Registry ist unvollständig. Bisher waren {old_count} Items hinzufügbar, jetzt sind es {new_count}.",
+                old_count=len(old_addable_items),
+                new_count=len(new_addable_items),
+            )
+        )
+    # Individual items may omit optional components. A total loss of all
+    # previously sourced facts is different, even if some JSON files remain.
+    # Legacy catalogs may contain local components with no Mojang provenance.
+    had_components = (
+        old_behavior_item_source["stack_limit_items"]
+        or old_behavior_item_source["durability_items"]
+        or (old_behavior_item_source["resource_pack_release"] and any(old_item_components.values()))
+    )
+    if had_components and not (component_stack_limits or component_durability or any(new_item_components.values())):
+        raise RuntimeError(tr("Im Quellpaket fehlen verwertbare Itemkomponenten unter behavior_pack/items/."))
     en_item_names, de_item_names = parse_lang_items(en_lang, de_lang) if en_lang else ({}, {})
     item_localizations = parse_lang_item_localizations(en_lang, de_lang) if en_lang else {}
     item_serialization_aliases = parse_json_item_serialization_aliases(zf)
@@ -2877,7 +2888,6 @@ def _prepare_item_update(
     log(f"  {Colors.GREEN}{tr('Vollständige Item-Lokalisierungen: {count}', count=len(item_localizations))}{Colors.END}")
     if item_serialization_aliases:
         log(f"  {Colors.GREEN}{tr('Mojang-Serialization-Aliasse: {count}', count=len(item_serialization_aliases))}{Colors.END}")
-    new_addable_items = compute_addable_item_ids(zf, old_items)
     source_labels = item_localization.registry_item_labels(
         new_addable_items,
         json.loads(read_utf8(zf, "metadata/vanilladata_modules/mojang-items.json")),
@@ -2888,7 +2898,6 @@ def _prepare_item_update(
         },
         microsoft_items,
     )
-    raw_db = _load_item_db_json()
     old_confirmed = raw_db.get("confirmed_item_labels", {})
     previous_confirmed = _previous_item_label_records(old_confirmed, old_items, previous_item_locales, previous_metadata)
     confirmed_labels = {}
@@ -2906,7 +2915,7 @@ def _prepare_item_update(
         has_explicit_registry=isinstance(raw_db.get("addable_items"), list),
         registry_label_ids=_vanilla_registry_ids(zf, "mojang-items.json") | _vanilla_registry_ids(zf, "mojang-blocks.json"),
     )
-    new_items = complete_registry_names(new_items, new_addable_items, _bundled_limits.get("items", {}))
+    new_items = complete_registry_names(new_items, new_addable_items, _bundled_limits().get("items", {}))
     confirmed_labels = {key: record for key, record in confirmed_labels.items() if key in new_items}
     if show_diff("ITEMS", old_items, new_items):
         changes.append("ITEMS")
@@ -2914,7 +2923,7 @@ def _prepare_item_update(
     log(f"  {Colors.GREEN}{tr('Items: {old_count} -> {new_count}', old_count=len(old_items), new_count=len(new_items))}{Colors.END}")
 
     new_block_only = compute_block_only_item_ids(zf, new_items)
-    old_block_only = read_block_only_item_ids()
+    old_block_only = _read_item_ids(raw_db, "block_only_items")
     if new_block_only and new_block_only != old_block_only:
         show_diff("BLOCK_ONLY_ITEMS", dict.fromkeys(old_block_only, True), dict.fromkeys(new_block_only, True))
         changes.append("BLOCK_ONLY_ITEMS")
@@ -2926,8 +2935,7 @@ def _prepare_item_update(
     )
     log(f"  {Colors.GREEN}{message}{Colors.END}")
 
-    old_addable_items = read_addable_item_ids()
-    if new_addable_items and new_addable_items != old_addable_items:
+    if new_addable_items != old_addable_items:
         show_diff("ADDABLE_ITEMS", dict.fromkeys(old_addable_items, True), dict.fromkeys(new_addable_items, True))
         changes.append("ADDABLE_ITEMS")
         final_addable_items = new_addable_items
@@ -3001,7 +3009,7 @@ def _prepare_item_update(
         final_behavior_item_source = new_behavior_item_source
 
     new_block_items = compute_block_item_ids(zf)
-    old_block_items = read_block_item_ids()
+    old_block_items = _read_item_ids(raw_db, "block_items")
     if new_block_items != old_block_items:
         show_diff("BLOCK_ITEMS", dict.fromkeys(old_block_items, True), dict.fromkeys(new_block_items, True))
         changes.append("BLOCK_ITEMS")
@@ -3063,6 +3071,7 @@ def _prepare_item_update(
         for locale, value in official.items():
             if value:
                 audit_names[locale][full_id] = value
+    curated_stack, curated_durability = _curated_engine_limits()
     audit = audit_items(
         final_items,
         new_addable_items,
@@ -3070,7 +3079,7 @@ def _prepare_item_update(
         final_durability,
         audit_names,
         {"stack_limits": component_stack_limits, "durability": component_durability},
-        {"stack_limits": CURATED_ENGINE_STACK_LIMITS, "durability": CURATED_ENGINE_DURABILITY},
+        {"stack_limits": curated_stack, "durability": curated_durability},
     )
     log(tr("Automatischer Abgleich: {count} Katalogeinträge geprüft.", count=audit["checked_items"]))
     for issue in audit["issues"]:
@@ -3099,6 +3108,7 @@ def _run_update(args) -> int:
 
     # Recover the complete generation before reading any of its base state.
     item_db_transaction.recover_item_db(item_db_transaction.configured_targets(ITEM_DB_PATH, SOURCE_VERSION_JSON, SOURCE_VERSION_HISTORY))
+    _bundled_limits.cache_clear()
     ensure_data_paths()
     if args.dry_run:
         # A failed or interrupted preview must never reuse an earlier plan.
@@ -3168,11 +3178,6 @@ def _run_update(args) -> int:
         release_info = read_release_metadata()
         if not release_info:
             raise RuntimeError(tr("Die Metadaten des gecachten Resource-Packs fehlen oder sind ungültig."))
-        try:
-            item_db_verification.validate_resource_pack_archive(rp_zip, release_info)
-            _validate_downloaded_zip(rp_zip)
-        except (RuntimeError, item_db_verification.UpdateReviewError) as exc:
-            return reject_source(str(exc), release_info.get("resource_pack_release"))
         message = tr(
             "Verwende gecachtes Release ohne Online-Versionsprüfung: {release}",
             release=release_info["resource_pack_release"],
@@ -3182,28 +3187,36 @@ def _run_update(args) -> int:
         release_info = resolve_latest_rp(rp_zip)
 
     try:
-        with open_zip(rp_zip) as source:
+        # A separate catalog may share this cache. Validate and consume the
+        # same bounded bytes even if another updater replaces the archive.
+        with rp_zip.open("rb") as stream:
+            archive_bytes = stream.read(min(_safe_int(release_info["resource_pack_asset_size"], 0), MAX_RESOURCE_PACK_BYTES) + 1)
+        archive_hash = item_db_verification.validate_resource_pack_archive(rp_zip, release_info, content=archive_bytes)
+        archive = io.BytesIO(archive_bytes)
+        if args.cache or "resource_pack_archive_sha256" not in release_info:
+            _validate_downloaded_zip(archive)
+        with open_zip(archive) as source:
             source_blocks = validate_update_sources(source, args.only, allow_partial=True)
         # Replaying a preview cannot promote a blocked section merely because
         # an unused older cache happens to be readable during this apply.
         source_blocks.update(reviewed_blocks)
-    except RuntimeError as exc:
+    except (RuntimeError, item_db_verification.UpdateReviewError) as exc:
         return reject_source(str(exc), release_info.get("resource_pack_release"))
     except (OSError, zipfile.BadZipFile):
         return reject_source(tr("Resource-Pack-Download ist keine gültige ZIP-Datei."), release_info.get("resource_pack_release"))
 
     step(tr("2/4  Daten extrahieren und parsen"))
     report_progress("processing")
-    raw_db = _load_item_db_json()
+    raw_db = _bundled_limits() if ITEM_DB_PATH == BUNDLED_ITEM_DB_JSON else _load_item_db_json()
     for kind, conflict in numeric_key_conflicts(raw_db).items():
         section = "enchants" if kind == "enchantments" else kind
         if section in requested:
             source_blocks.setdefault(section, tr(conflict["reason"]))
     old_items, old_effects, old_enchants = read_all_dicts(raw_db)
-    old_stack_limits = read_stack_limits()
-    old_durability = read_durability()
-    old_item_components = read_item_components()
-    old_behavior_item_source = read_behavior_item_source()
+    old_stack_limits = _read_positive_int_map(raw_db, "stack_limits")
+    old_durability = _read_positive_int_map(raw_db, "durability", allow_zero=True)
+    old_item_components = read_item_components(raw_db)
+    old_behavior_item_source = normalize_behavior_item_source(raw_db.get("behavior_item_source", {}))
     final_items = old_items
     final_effects = old_effects
     final_enchants = old_enchants
@@ -3227,7 +3240,7 @@ def _run_update(args) -> int:
     item_listing_snapshot: dict | None = None
     wiki_snapshot: dict | None = None
 
-    with open_zip(rp_zip) as zf:
+    with open_zip(archive) as zf:
         # Extract .lang files to temp
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -3257,6 +3270,7 @@ def _run_update(args) -> int:
                         old_durability=old_durability,
                         old_item_components=old_item_components,
                         old_behavior_item_source=old_behavior_item_source,
+                        raw_db=raw_db,
                         previous_item_locales=previous_quality.get("sections", {}).get("items", {}).get("locales", {}),
                         previous_metadata=old_version,
                     )
@@ -3421,15 +3435,14 @@ def _run_update(args) -> int:
             behavior_item_source=final_behavior_item_source,
             updated_sections=set(checked_quality),
             confirmed_item_labels=final_confirmed_item_labels,
+            original_db=raw_db,
         )
     if args.json_summary and candidate is not None and report["status"] != "incomplete":
-        effective = effective_changes(ITEM_DB_PATH, BUNDLED_ITEM_DB_JSON, candidate, sections)
+        effective = effective_changes(ITEM_DB_PATH, BUNDLED_ITEM_DB_JSON, candidate, sections, original_db=raw_db, bundled_db=_bundled_limits())
         if effective is not None:
             report["effective"] = effective
             if effective["sections"]:
                 report["status"] = "available"
-    if args.json_summary:
-        print(REPORT_PREFIX + json.dumps(report, ensure_ascii=True))
     if source_identity_changed:
         show_diff("SOURCE_VERSION", old_version, new_version)
     if source_identity_changed or quality_changed or receipt_removed or verification_eligible:
@@ -3437,12 +3450,20 @@ def _run_update(args) -> int:
         if not verification_eligible:
             pending_source_version.pop(item_db_verification.VERIFICATION_FIELD, None)
 
+    if args.dry_run or args.expected_review_token:
+        result_hash = item_db_verification.review_result_hash(candidate, new_version, archive_hash)
+        review_paths["expected_archive_hash"] = archive_hash
+        review_paths["expected_listing"] = item_listing_snapshot or None
+    if args.dry_run:
+        report["review_token"] = None
     if args.dry_run and checked_quality:
         try:
-            item_db_verification.record_update_review_plan(blocked=blocked_by_section, **review_paths)
+            report["review_token"] = item_db_verification.record_update_review_plan(blocked=blocked_by_section, result_hash=result_hash, **review_paths)
         except (OSError, item_db_verification.UpdateReviewError) as exc:
             raise RuntimeError(tr("Der Dry-Run-Prüfplan konnte nicht sicher gespeichert werden. Bitte die Prüfung erneut ausführen.")) from exc
 
+    if args.json_summary:
+        print(REPORT_PREFIX + json.dumps(report, ensure_ascii=True))
     step(tr("4/4  Prüfung abschließen") if args.dry_run else tr("4/4  Änderungen schreiben"))
     report_progress("finalizing")
     if not changes and not source_identity_changed and not quality_changed and not receipt_removed:
@@ -3463,6 +3484,17 @@ def _run_update(args) -> int:
             log(f"  {Colors.YELLOW}{tr('Abgebrochen.')}{Colors.END}")
             return report_blocked_sections(blocked_sections)
 
+    if args.expected_review_token:
+        # Recheck after processing and confirmation. Replaying a different
+        # result cannot be authorized by an otherwise unchanged cache.
+        try:
+            final_review = item_db_verification.update_review_snapshot(**review_paths)
+        except (item_db_verification.UpdateReviewError, item_db_transaction.ItemDbChangedError):
+            final_review = {}
+        if final_review.get("token") != args.expected_review_token or final_review.get("result_hash") != result_hash:
+            return reject_source(
+                tr("Die geprüften Dry-Run-Eingaben haben sich geändert. Bitte den Dry-Run erneut ausführen."), release_info.get("resource_pack_release")
+            )
     commit_update_files(
         item_db_payload=candidate,
         source_metadata=pending_source_version,

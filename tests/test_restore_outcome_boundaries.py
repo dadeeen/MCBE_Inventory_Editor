@@ -10,6 +10,7 @@ import pytest
 from mcbe_editor import backup, restore_recovery
 from mcbe_editor.backup_api_routes import RESTORE_OUTCOME_UNKNOWN, BackupRouteDeps, restore_backup
 from mcbe_editor.services import BedrockEditorService
+from tests.backup_fixtures import LEVELDB_FILES, write_backup_db
 from tests.node_runner import run_node
 
 
@@ -25,8 +26,7 @@ def restore_case(tmp_path, monkeypatch):
     monkeypatch.setenv("MCBE_DATA_ROOT", str(tmp_path / "data"))
     monkeypatch.setenv("MCBE_BACKUP_ROOT", str(tmp_path / "backups"))
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_bytes(b"archived database")
+    write_backup_db(world)
     service = BedrockEditorService({}, {})
     created = service.create_manual_backup(str(world))
     preview = service.preview_backup_restore(str(world), created["backup_file"])
@@ -83,7 +83,7 @@ def test_restore_sync_failure_reports_unknown_outcome_and_retains_recovery(resto
     assert len(journals) == len(rollbacks) == 1
     assert (rollbacks[0] / "db" / "CURRENT").read_bytes() == b"current database"
     if phase == "replacement-renamed":
-        assert (world / "db" / "CURRENT").read_bytes() == b"archived database"
+        assert (world / "db" / "CURRENT").read_bytes() == LEVELDB_FILES["db/CURRENT"]
     else:
         assert not world.exists()
     result = backup.recover_restore_transaction(str(journals[0]))

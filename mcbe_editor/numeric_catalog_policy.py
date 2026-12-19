@@ -19,7 +19,7 @@ class NumericCatalogConflictError(ValueError):
         return {"reason": str(self), "ids": self.ids}
 
 
-def numeric_key_conflicts(raw: dict) -> dict:
+def numeric_key_conflicts(raw: dict, repeated: dict | None = None) -> dict:
     """Detect distinct JSON keys such as "1" and "01" before conversion to integers."""
     conflicts = {}
     for section in ("effects", "enchantments"):
@@ -27,7 +27,7 @@ def numeric_key_conflicts(raw: dict) -> dict:
         if not isinstance(entries, dict):
             continue
         seen: set[int] = set()
-        duplicates = set()
+        duplicates = set((repeated or {}).get(section, ()))
         for key in entries:
             try:
                 number = int(key)

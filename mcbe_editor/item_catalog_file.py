@@ -22,6 +22,38 @@ class InvalidItemDatabaseError(ValueError):
     """The item database exists but cannot be parsed or validated safely."""
 
 
+class DuplicateCatalogKeyError(ValueError):
+    """A JSON object cannot be serialized again without losing a key."""
+
+
+def parse_catalog_json(text: str, *, for_update: bool = False) -> tuple[dict, dict]:
+    """Reject lossy rewrites. At runtime isolate ambiguous numeric sections."""
+    duplicates = []
+
+    def checked_object(pairs):
+        values = dict(pairs)
+        if len(values) != len(pairs):
+            seen = set()
+            for key, _value in pairs:
+                if key in seen:
+                    if for_update:
+                        raise DuplicateCatalogKeyError(key)
+                    duplicates.append((values, key))
+                seen.add(key)
+        return values
+
+    raw = json.loads(text, object_pairs_hook=checked_object)
+    if not isinstance(raw, dict):
+        raise InvalidItemDatabaseError("Item-DB JSON muss ein Objekt sein.")
+    repeated = {}
+    for container, key in duplicates:
+        section = next((name for name in ("effects", "enchantments") if raw.get(name) is container), None)
+        if section is None:
+            raise DuplicateCatalogKeyError(key)
+        repeated.setdefault(section, set()).add(int(key))
+    return raw, repeated
+
+
 def _slot_list(value: Any, *, label: str) -> list[str]:
     if not isinstance(value, list) or not value:
         raise ValueError(f"Enchantment-Kompatibilität {label} muss eine nichtleere Liste sein.")
@@ -346,7 +378,7 @@ def _parse_catalog_file(
     path: Path, slot_groups: dict[str, set[str]], *, allow_legacy_fallback: bool, candidate: dict | None = None
 ) -> tuple[dict[str, Any], dict]:
     try:
-        raw = json.loads(path.read_text(encoding="utf-8")) if candidate is None else candidate
+        raw, repeated = parse_catalog_json(path.read_text(encoding="utf-8")) if candidate is None else (candidate, {})
         if not isinstance(raw, dict):
             raise InvalidItemDatabaseError("Item-DB JSON muss ein Objekt sein.")
 
@@ -373,7 +405,7 @@ def _parse_catalog_file(
             **catalog_registry(raw, allow_legacy_fallback=allow_legacy_fallback),
             "EFFECTS": _int_keyed_dict(raw.get("effects", {}), _as_effect),
             "ENCHANTMENTS": _int_keyed_dict(raw.get("enchantments", {}), _as_enchantment),
-            "ITEM_DB_CONFLICTS": numeric_key_conflicts(raw),
+            "ITEM_DB_CONFLICTS": numeric_key_conflicts(raw, repeated),
             "SOURCE_PATH": str(path),
             "SCHEMA_VERSION": int(raw.get("schema_version", 1)),
         }
@@ -385,13 +417,15 @@ def _parse_catalog_file(
     return db, raw
 
 
-def read_catalog_file(path: Path, *, bundled_path: Path, slot_groups: dict[str, set[str]] | None = None, candidate: dict | None = None) -> dict[str, Any]:
+def read_catalog_file(
+    path: Path, *, bundled_path: Path, slot_groups: dict[str, set[str]] | None = None, candidate: dict | None = None, bundled_candidate: dict | None = None
+) -> dict[str, Any]:
     """Load a file or its proposed replacement with the same validation and bundled curation."""
     if slot_groups is None:
         slot_groups = load_enchantment_compatibility()["slot_groups"]
     db, raw = _parse_catalog_file(path, slot_groups, allow_legacy_fallback=True, candidate=candidate)
     if path.resolve() != bundled_path.resolve():
-        bundled, _ = _parse_catalog_file(bundled_path, slot_groups, allow_legacy_fallback=False)
+        bundled, _ = _parse_catalog_file(bundled_path, slot_groups, allow_legacy_fallback=False, candidate=bundled_candidate)
         _apply_bundled_curation(
             db,
             bundled,

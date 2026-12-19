@@ -6,12 +6,13 @@ import zipfile
 import pytest
 
 from mcbe_editor import backup
+from tests.backup_fixtures import write_backup_db
 
 
 @pytest.mark.parametrize("kind", [backup.BACKUP_KIND_AUTOMATIC, backup.BACKUP_KIND_MANUAL, backup.BACKUP_KIND_PRE_RESTORE])
 def test_long_unicode_world_name_can_be_backed_up_and_restored(tmp_path, monkeypatch, kind):
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
+    write_backup_db(world)
     original = b"original world data"
     (world / "db" / "data.bin").write_bytes(original)
     name = "界" * 80

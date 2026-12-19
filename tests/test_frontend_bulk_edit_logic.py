@@ -131,7 +131,7 @@ def test_bulk_fill_rejects_unsupported_variants_before_replacing_selected_items(
         const assert = require('assert');
         const fs = require('fs');
         global.window = {};
-        for (const file of ['selection_state', 'inventory_state', 'bulk_edit_logic']) {
+        for (const file of ['selection_state', 'inventory_state', 'slot_detail_logic', 'bulk_edit_logic']) {
             eval(fs.readFileSync(`static/${file}.js`, 'utf8'));
         }
         for (const [name, invalid, valid, variants] of [
@@ -173,7 +173,7 @@ def test_bulk_fill_rejects_incomplete_numbers_before_replacing_selected_items() 
     run_node(r"""
         const assert = require("node:assert/strict"), fs = require("fs"), vm = require("vm");
         const context = { window: {} };
-        for (const name of ["selection_state", "inventory_state", "bulk_edit_logic"]) {
+        for (const name of ["selection_state", "inventory_state", "slot_detail_logic", "bulk_edit_logic"]) {
             vm.runInNewContext(fs.readFileSync(`static/${name}.js`, "utf8"), context);
         }
         for (const key of ["bulkCount", "bulkDamage"]) {
@@ -200,7 +200,7 @@ def test_bulk_fill_rejects_incomplete_numbers_before_replacing_selected_items() 
                 assert.equal(JSON.stringify(inventory), before, `${key}=${value}`);
                 assert.equal(undo, 0); assert.equal(dirty, 0);
                 assert.ok(messages[0].includes("gültige Zahl"));
-                elements[key].value = "1e1";
+                elements[key].value = key === "bulkCount" ? "1e1" : "0";
                 click();
                 assert.equal(undo, 1); assert.equal(dirty, 1);
                 assert.equal(inventory[0].name, "minecraft:stone");

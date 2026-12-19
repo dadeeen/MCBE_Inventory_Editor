@@ -52,13 +52,15 @@
         }
 
         function equipmentTargets(inputEl) {
-            if (inputEl !== detailInput && inputEl !== bulkInput) return [];
-            return getEquipmentTargets(isDetailInput(inputEl))
-                .filter(target => equipmentRules?.isEquipmentSlot(target.slotId, target.container));
+            if (!inputEl || (inputEl !== detailInput && inputEl !== bulkInput)) return [];
+            const targets = getEquipmentTargets(isDetailInput(inputEl));
+            // A regular slot in a mixed selection can accept any addable item.
+            return targets.every(target => equipmentRules?.isEquipmentSlot(target.slotId, target.container)) ? targets : [];
         }
 
-        function allowedForInput(id, inputEl) {
-            return equipmentTargets(inputEl).every(target => equipmentRules.itemAllowedInEquipmentSlot(target.slotId, id));
+        function itemFilter(inputEl) {
+            const targets = equipmentTargets(inputEl);
+            return id => !targets.length || targets.some(target => equipmentRules.itemAllowedInEquipmentSlot(target.slotId, id));
         }
 
         function browserTitle(inputEl) {
@@ -69,6 +71,7 @@
         }
 
         function autocompleteMatches(query, inputEl = detailInput, limit = 10) {
+            const allowed = itemFilter(inputEl);
             return itemBrowserLogic.autocompleteMatches(
                 getItemsDb(),
                 query,
@@ -76,7 +79,7 @@
                 getBlockOnlyItems(),
                 getAddableItems(),
                 isDetailInput(inputEl) || autocompleteOptions.get(inputEl)?.includeVariants ? getItemVariantsForId : null,
-            ).filter(item => allowedForInput(item.id, inputEl)).slice(0, limit);
+            ).filter(item => allowed(item.id)).slice(0, limit);
         }
 
         function itemIconTarget(id, damage, metadata = null) {
@@ -93,7 +96,7 @@
 
         function selectAutocompleteItem(inputEl, listEl, item, options = {}) {
             if (!inputEl || !listEl || !item || !item.id) return;
-            if (!allowedForInput(item.id, inputEl)) return;
+            if (!itemFilter(inputEl)(item.id)) return;
             if (options.selectionReason?.(item.id, item)) return;
             pendingInputs.delete(inputEl);
             deferredAutocompleteHides.delete(listEl);
@@ -342,7 +345,7 @@
                 target.onSelect({ ...metadata, id });
                 return;
             }
-            if (!allowedForInput(id, browserActiveInput)) return;
+            if (!itemFilter(browserActiveInput)(id)) return;
             if (browserActiveInput) {
                 pendingInputs.delete(browserActiveInput);
                 browserActiveInput.value = id;
@@ -375,8 +378,9 @@
                 blockItemIds: getBlockItems(),
             };
             if (picker || isDetailInput(browserActiveInput)) browserOptions.itemVariantsForId = getItemVariantsForId;
+            const allowed = itemFilter(browserActiveInput);
             const items = itemBrowserLogic.browserItems(getItemsDb(), browserOptions)
-                .filter(([id]) => allowedForInput(id, browserActiveInput));
+                .filter(([id]) => allowed(id));
 
             if (items.length === 0) {
                 grid.innerHTML = itemBrowserLogic.browserEmptyHtml();

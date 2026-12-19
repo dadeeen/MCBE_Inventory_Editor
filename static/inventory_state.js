@@ -119,8 +119,8 @@
     }
 
     function bulkSelectionLabel(count, { selectedEnderSlot = -1 } = {}) {
-        const ender = selectedEnderSlot >= 0 ? " inkl. Enderchest" : "";
-        return `${t("{count} markierte Slot(s)", { count })}${ender}`;
+        const label = count === 1 ? t("1 markierter Slot") : t("{count} markierte Slots", { count });
+        return selectedEnderSlot >= 0 ? t("{label} inkl. Enderchest", { label }) : label;
     }
 
     function itemHasRepairableDamage(item, maxDamage = {}, isPresent = null) {
@@ -230,6 +230,12 @@
             return item;
         }
 
+        function rememberSourceDamage(item) {
+            // A different player's clean snapshot is unavailable after a copy.
+            if (item.damage && item.source_item_digest) item.source_damage = item.damage;
+            else delete item.source_damage;
+        }
+
         function annotateItemOrigins(items, playerKey, containerName) {
             Object.values(items || {}).forEach(item => {
                 if (!item) return;
@@ -237,6 +243,7 @@
                 if (!item.source_player_key) item.source_player_key = playerKey;
                 if (!item.source_container) item.source_container = containerName;
                 if (!item.source_world_path) item.source_world_path = getWorldPath();
+                rememberSourceDamage(item);
             });
         }
 
@@ -304,6 +311,7 @@
                             delete item.source_item_digest;
                         }
                     }
+                    rememberSourceDamage(item);
                     updates.push(() => { items[slotKey] = item; });
                 });
             });

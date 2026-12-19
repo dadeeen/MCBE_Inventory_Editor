@@ -218,7 +218,8 @@
         function setStateTransferApplyStatus(status = "ready") {
             if (!stateTransferApplyButton) return;
             const completed = status === "completed";
-            stateTransferApplyButton.textContent = t(completed ? "Migration gespeichert" : "Migration speichern");
+            stateTransferApplyButton.textContent = status === "unchanged" ? t("Keine Änderungen")
+                : t(completed ? "Migration gespeichert" : "Migration speichern");
             stateTransferApplyButton.classList?.toggle("state-transfer-complete", completed);
         }
 
@@ -870,7 +871,7 @@
             let transferRequestUncertain = false;
             try {
                 const confirmed = await showConfirmDialog(
-                    t("Spielerzustand von {source} nach {target} in der ausgewählten Welt übertragen? Vorher wird automatisch ein Backup erstellt; Zielidentität und Quelldatensatz bleiben erhalten.", {
+                    t("Spielerzustand von {source} nach {target} in der ausgewählten Welt übertragen? Vor jeder Änderung wird ein Backup erstellt. Zielidentität und Quelldatensatz bleiben erhalten.", {
                         source: preview.source_player?.label || t("Quelle"),
                         target: preview.target_player?.label || t("Ziel"),
                     }),
@@ -894,7 +895,7 @@
                 }
 
                 requestId = ++stateTransferRequestId;
-                showLoading(t("Spielermigration läuft: Backup erstellen, Ziel schreiben und Ergebnis prüfen..."));
+                showLoading(t("Spielermigration läuft …"));
                 loadingVisible = true;
                 const request = async confirmConflict => {
                     transferRequestUncertain = true;
@@ -955,6 +956,18 @@
                     const error = new Error(buildErrorMessage(data, t("Migration fehlgeschlagen.")));
                     Object.assign(error, data);
                     throw error;
+                }
+                if (data.no_op === true) {
+                    const message = t("Der Spielerzustand stimmt bereits überein. Es wurde nichts geschrieben und kein Backup erstellt.");
+                    invalidateStateTransferPreview();
+                    if (stateTransferPreview) {
+                        stateTransferPreview.textContent = message;
+                        stateTransferPreview.style.display = "block";
+                    }
+                    setStateTransferApplyStatus("unchanged");
+                    recordAction(message, "player-transfer");
+                    showToast(message, "info", 5000);
+                    return true;
                 }
                 showLoading(t("Migration geschrieben. Spieleransicht wird aktualisiert..."));
                 let refreshWarning = "";

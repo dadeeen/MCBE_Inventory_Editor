@@ -197,6 +197,25 @@ def test_migration_keeps_target_identity_source_and_unrelated_records(workflow):
     assert after[b"unrelated-chunk"] == workflow.values[b"unrelated-chunk"]
 
 
+def test_repeated_migration_validates_preview_without_backup_or_writer(workflow, monkeypatch):
+    first = _prepare_transfer(workflow)
+    _payload(routes.transfer_player_state(first, workflow.deps))
+    after = _read(workflow.world)
+    current = _prepare_transfer(workflow)
+
+    def unexpected_write(*args, **kwargs):
+        pytest.fail("A no-op migration must not open the writer or create a backup")
+
+    monkeypatch.setattr(workflow.deps.service, "_open_db", unexpected_write)
+    monkeypatch.setattr("mcbe_editor.services.create_backup", unexpected_write)
+    assert _payload(routes.transfer_player_state(first, workflow.deps), 409)["preview_stale"]
+    result = _payload(routes.transfer_player_state(current, workflow.deps))
+    assert result["no_op"] and result["validation"]["target_identity_preserved"]
+    assert not result["world_changed"] and not result["write_committed"] and result["backup_file"] is None
+    assert workflow.audit[-1][1]["details"]["world_changed"] is False
+    assert _read(workflow.world) == after
+
+
 @pytest.mark.parametrize("operation", ["import", "migration"])
 def test_target_changed_since_preview_is_not_overwritten(workflow, operation):
     request = _prepare_import(workflow) if operation == "import" else _prepare_transfer(workflow)

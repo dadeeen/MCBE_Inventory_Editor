@@ -69,7 +69,7 @@ def test_frontend_inventory_state_selected_bulk_targets_skip_protected_slots() -
             assert.strictEqual(targets[1].map, enderChestInventory);
             assert.strictEqual(
                 state.bulkSelectionLabel(targets.length, { selectedEnderSlot: 2 }),
-                "2 markierte Slot(s) inkl. Enderchest",
+                "2 markierte Slots inkl. Enderchest",
             );
             """
         )

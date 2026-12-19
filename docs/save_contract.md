@@ -19,6 +19,8 @@ The Flask routes remain registered in `main.py`. Player orchestration lives in `
 
 ## Special item edits
 
+Bulk fill replaces the whole item even when its ID and count stay the same. The confirmation shows which data the current draft would lose. The save review compares the replacement with the last saved item.
+
 Ordinary inventory, equipment and ender chest forms apply valid changes to editor state immediately. Typing in one field forms one undo step; changing focus, explicit actions, undo/redo and save separate editing groups. Invalid, incomplete, composing or stale input remains a local form draft and blocks save until corrected or discarded. An empty item search does not delete the accepted item; clearing a slot is explicit. Special-item dialogs retain their Apply and Cancel transaction, and the player stats form retains explicit confirmation. Effect and movement-speed fields apply valid input directly; incomplete numeric input remains visible across view changes and blocks save and undo/redo. Returning to a field's original displayed value preserves its stored precision and absent defaults; a reverted typing group creates no undo step. Unchanged names and lore retain their raw text representation even when another item field changes. None of these editor-state changes writes to the world before Save.
 
 Item JSON includes optional, read-only `special_item` metadata (`kind`, `editable`, `data` or `reason`). A requested edit uses `special_edit: {kind, data}`. Presentation metadata is stripped recursively from save payloads. The root item's existing origin and digest bind its entire nested NBT tree; no raw NBT from the browser is accepted. Nested items use `source_index`, an index into their original parent's stored list, to preserve unknown fields when moved or edited. Explicit copies use `copy_source_index` into that same list; only copies may reuse an origin, and the two fields are mutually exclusive. Replacing an item's type discards that identity; root replacements use `replace_original_nbt` and contained replacements omit both origin fields. Returning to an old item ID or filling a cleared slot therefore creates a fresh item. Page, firework and banner rows use the same original-row identity rule. Duplicate or out-of-range origins, duplicate slots, external child origins and excessive nesting fail before the world write.
@@ -215,6 +217,8 @@ Only the newest relevant WAL enables recovery of a truncated physical payload or
 
 ## Backups and restore
 
+Preview and retention check `db/CURRENT`, the active MANIFEST, table references and write logs. Before deleting older backups, rotation checks table blocks and reuses results for unchanged tables. If a deletion may have removed the last key, rotation needs space for a temporary copy to verify the remaining data. Restore independently reads the staged database before replacing the world.
+
 Before publication or retention cleanup, newly created backups must pass the same archive validation as restore: the installation's uncompressed-size limit (default 1 GiB) and 50,000 entries, including directories, plus the existing path checks. The Backup Manager persists the size limit separately in `data/backup_settings.json`; an explicit `MCBE_BACKUP_MAX_UNCOMPRESSED_MIB` operator override takes precedence and cannot be changed through the API. Both accept whole MiB in the range 1–1,048,576. Invalid explicit settings fail rather than silently changing the policy. Exceeding a limit aborts backup creation and any dependent write; it must not publish an unusable recovery copy or prune older backups. Temporary archives are removed on failure.
 
 Backup creation checks the source size and member count before opening its ZIP writer. LevelDB tables (`.ldb`, `.sst`) are stored without recompression, since Bedrock already deflates their blocks; all other members are deflated, and every member keeps its ZIP CRC. Restore validates archive headers before CRC decompression and checks additional disk space for the immutable source, pre-restore backup and staging world before creating those copies. Requirements sharing a filesystem are added together. Estimates include ZIP overhead and a reserve of max(64 MiB, 5%); these are preflight estimates, not disk reservations. Mid-operation I/O errors go through the staging cleanup and rollback handling.
@@ -278,6 +282,8 @@ Section copying retains the original target's missing-tag confirmation flags. Co
 Import and migration rollback recheck the target through the same locked write session used to restore it. A newer external record is neither overwritten nor deleted. A target already restored to its original bytes requires no further write. These locks complement the server-status gate; they cannot detect every running Linux Bedrock server.
 
 ## Protected and preserved NBT data
+
+Items with an unsupported ID format or count are read-only. An oversized stack may move with its original count. The editor tracks its source across inventory, equipment, ender chest and nested containers. Copies must meet the current stack limit.
 
 XP progress must satisfy `0 <= xp < 1` both before and after Float32 conversion. Root tags and synchronized attributes receive the same rounded value; an input that rounds to `1.0` is rejected.
 

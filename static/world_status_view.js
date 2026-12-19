@@ -344,10 +344,10 @@
             applySelectedWorldDirtyHint(selectedWorldSafetyNote, hint);
         }
 
-        function dirtyModel() {
+        function dirtyModel(preparedSummary) {
             const gate = effectiveWriteGate();
             const blocked = writeBlocked(gate);
-            const summary = getIsDirty() ? buildChangeSummary({ limit: 3, includeSections: false }) : { total: 0 };
+            const summary = getIsDirty() ? preparedSummary || buildChangeSummary({ limit: 0, includeSections: true }) : { total: 0 };
             return dirtyUiModel({
                 worldPath: getWorldPath(),
                 currentPlayerKey: getCurrentPlayerKey(),
@@ -360,21 +360,7 @@
         }
 
         function updateSavePreviewTrigger(model = null) {
-            let viewModel = model;
-            if (!viewModel) {
-                const gate = effectiveWriteGate();
-                const blocked = writeBlocked(gate);
-                const summary = getIsDirty() ? buildChangeSummary({ limit: 3, includeSections: false }) : { total: 0 };
-                viewModel = dirtyUiModel({
-                    worldPath: getWorldPath(),
-                    currentPlayerKey: getCurrentPlayerKey(),
-                    isDirty: getIsDirty(),
-                    blocked,
-                    blockedReason: gate?.reason || "",
-                    playerLabel: currentPlayerLabel(),
-                    changeTotal: summary.total,
-                });
-            }
+            const viewModel = model || dirtyModel();
             applySavePreviewTriggerModel({
                 previewButton: savePreviewButton,
                 discardButton: safeEditDiscardButton,
@@ -383,8 +369,8 @@
             }, viewModel);
         }
 
-        function updateDirtyBanner() {
-            const model = dirtyModel();
+        function updateDirtyBanner(preparedSummary) {
+            const model = dirtyModel(preparedSummary);
             applyDirtyBannerModel({
                 banner: dirtyBanner,
                 text: dirtyBannerText,

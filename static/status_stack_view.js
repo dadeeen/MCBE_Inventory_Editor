@@ -105,6 +105,7 @@
         // Anzeige-Grenze: Server-Meldungen laufen durch t(); unbekannte Texte
         // bleiben unverändert (deutsche Quelle als Fallback).
         const summary = currentEntry?.message ? t(currentEntry.message) : t("Keine Hinweise");
+        const sentence = /[.!?…]$/.test(summary) ? summary : summary + ".";
         const latestStatusLabel = STATUS_META[latestType]?.label || STATUS_META.info.label;
         return {
             countText: openCount ? String(openCount) : STATUS_META[severity].icon,
@@ -115,7 +116,7 @@
             severity,
             headline,
             summary,
-            ariaLabel: t("{headline}: {summary}. {count} offen.", { headline, summary, count: openCount }),
+            ariaLabel: t("{headline}: {summary} {count} offen.", { headline, summary: sentence, count: openCount }),
             liveMessage: latestEntry
                 ? `${latestStatusLabel}: ${t(latestEntry.message)}`
                 : t("Status: Keine offenen Hinweise."),

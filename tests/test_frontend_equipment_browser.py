@@ -24,9 +24,10 @@ def test_equipment_filter_precedes_limit_and_rechecks_selection():
         assert.strictEqual(detail.value, '');
         assert.strictEqual(applied, 0);
         targets = [{slotId: 103, container: 'inventory'}, {slotId: 100, container: 'inventory'}];
-        assert.strictEqual(controller.autocompleteMatches('minecraft:', bulk).length, 0);
+        assert.deepStrictEqual(Array.from(controller.autocompleteMatches('minecraft:', bulk), i => i.id), ['minecraft:iron_helmet']);
         targets = [{slotId: 103, container: 'inventory'}, {slotId: 0, container: 'inventory'}];
-        assert.strictEqual(controller.autocompleteMatches('minecraft:', bulk).length, 1);
+        assert.strictEqual(controller.autocompleteMatches('minecraft:', bulk, Infinity).length, 21);
+        assert.strictEqual(controller.autocompleteMatches('minecraft:block', bulk).length, 10);
         targets = [{slotId: 103, container: 'ender_chest'}];
         assert.strictEqual(controller.autocompleteMatches('minecraft:', detail, Infinity).length, 21);
     """)

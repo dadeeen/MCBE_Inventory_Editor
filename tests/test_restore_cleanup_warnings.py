@@ -7,12 +7,13 @@ import pytest
 from mcbe_editor.backup import create_backup, preview_backup, restore_backup
 from mcbe_editor.item_data import ENCHANTMENTS, ITEMS
 from mcbe_editor.services import BedrockEditorService
+from tests.backup_fixtures import write_backup_db
 
 
 def _world(tmp_path: Path, value: str = "BACKUP") -> Path:
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_text(value, encoding="utf-8")
+    write_backup_db(world)
+    (world / "db" / "marker").write_text(value, encoding="utf-8")
     (world / "levelname.txt").write_text("Cleanup Test", encoding="utf-8")
     return world
 
@@ -20,7 +21,7 @@ def _world(tmp_path: Path, value: str = "BACKUP") -> Path:
 def test_low_level_restore_reports_leftover_rollback_directory(tmp_path: Path) -> None:
     world = _world(tmp_path)
     backup_path = Path(create_backup(str(world), prune_after=False))
-    (world / "db" / "CURRENT").write_text("CURRENT", encoding="utf-8")
+    (world / "db" / "marker").write_text("CURRENT", encoding="utf-8")
     original_rmtree = __import__("shutil").rmtree
 
     def fail_rollback_cleanup(path, *args, **kwargs):
@@ -35,19 +36,19 @@ def test_low_level_restore_reports_leftover_rollback_directory(tmp_path: Path) -
             resolved_backup_path=str(backup_path),
         )
 
-    assert (world / "db" / "CURRENT").read_text(encoding="utf-8") == "BACKUP"
+    assert (world / "db" / "marker").read_text(encoding="utf-8") == "BACKUP"
     assert warnings
     assert "rollback locked" in warnings[0]
     rollback_dirs = list(tmp_path.glob(".world_rollback_*"))
     assert len(rollback_dirs) == 1
-    assert (rollback_dirs[0] / "db" / "CURRENT").read_text(encoding="utf-8") == "CURRENT"
+    assert (rollback_dirs[0] / "db" / "marker").read_text(encoding="utf-8") == "CURRENT"
 
 
 def test_service_restore_reports_leftover_private_snapshot(tmp_path: Path) -> None:
     world = _world(tmp_path)
     backup_path = Path(create_backup(str(world), prune_after=False))
     preview = preview_backup(str(world), backup_path.name)
-    (world / "db" / "CURRENT").write_text("CURRENT", encoding="utf-8")
+    (world / "db" / "marker").write_text("CURRENT", encoding="utf-8")
     service = BedrockEditorService(ITEMS, ENCHANTMENTS)
     original_remove = os.remove
 
@@ -65,7 +66,7 @@ def test_service_restore_reports_leftover_private_snapshot(tmp_path: Path) -> No
 
     assert result["success"] is True
     assert "snapshot locked" in result["cleanup_warning"]
-    assert (world / "db" / "CURRENT").read_text(encoding="utf-8") == "BACKUP"
+    assert (world / "db" / "marker").read_text(encoding="utf-8") == "BACKUP"
     snapshots = list((backup_path.parent / ".restore_sources").glob("restore_source_*.zip"))
     assert len(snapshots) == 1
 

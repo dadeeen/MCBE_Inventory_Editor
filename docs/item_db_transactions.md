@@ -26,8 +26,8 @@ The runner passes the internal `MCBE_ITEM_DB_PARENT_LOCK` marker to its child,
 bound to the canonical catalog path. Only the updater CLI accepts that marker
 and skips the outer lock its waiting parent already owns; it still takes the
 separate publication lock. Bootstrap always takes the outer lock. Standalone
-CLI calls acquire it before recovery or input reads, preserving consistent
-read/modify/write updates across CLI and web processes.
+CLI calls acquire it before recovery and loading the bundled reference values.
+They verify and remove their own commit marker before releasing the lock.
 
 Recovery validates every recorded path against the configured destinations and
 checks all snapshot hashes before writing. A `prepared` journal restores the
@@ -66,15 +66,18 @@ Missing translations permit a successful update with explicit fallback hints;
 invalid section identities or item components produce a partial update that
 preserves that section. Each section is prepared and validated as a complete
 candidate before publication. A rejected item candidate contributes no names,
-limits, registry lists, component data or source metadata. Blocked and unselected
-sections retain their original database fields without normalization.
+limits, registry lists, component data or source metadata. The updater blocks
+items if the registry is empty, contains fewer than half the previously
+versioned addable IDs or loses all previously sourced item components.
+Blocked and unselected sections retain their original fields.
 Shared source failures publish nothing. A complete verification receipt binds
 the database, source identity and coverage metadata under the updater contract;
 blocked sections cannot receive that receipt. A partial dry-run can still issue
 an input receipt for its safe sections, binding a subsequent apply to the reviewed
 downloads, starting files and approved sections without certifying a complete
-catalog. The cached review plan preserves every blocked section and its reason;
-an apply cannot approve it by consuming an older, unused cache. A new preview
+catalog. Before publication the updater rechecks the receipt and compares
+the candidate digest with the preview. The cached plan retains each blocked
+section and its reason, even if an older cache is available. A new preview
 invalidates the previous plan before contacting sources. Only a new successful
 check can approve a previously blocked section. The input
 receipt binds the exact Learn-cache state, including absence or invalid bytes

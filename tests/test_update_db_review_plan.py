@@ -153,7 +153,7 @@ def test_failed_new_preview_invalidates_the_previous_plan(updater, online_update
     assert rejected[0] == "error"
 
 
-@pytest.mark.parametrize("change", ["promote", "scope", "delete", "malformed", "oversized"])
+@pytest.mark.parametrize("change", ["promote", "scope", "delete", "malformed", "oversized", "result_hash"])
 def test_changed_or_unreadable_plan_cannot_apply_the_old_token(tmp_path, change):
     cache = _write_release_cache(tmp_path)
     _record_review_plan(cache, blocked={"items": "Learn timeout"})
@@ -165,7 +165,9 @@ def test_changed_or_unreadable_plan_cannot_apply_the_old_token(tmp_path, change)
         plan["blocked"] = {}
     elif change == "scope":
         plan["scope"] = "effects"
-    if change in {"promote", "scope"}:
+    elif change == "result_hash":
+        plan["result_hash"] = "b" * 64
+    if change in {"promote", "scope", "result_hash"}:
         path.write_text(json.dumps(plan), encoding="utf-8")
     elif change == "delete":
         path.unlink()
@@ -187,3 +189,78 @@ def test_all_blocked_sections_cannot_create_an_applicable_plan(tmp_path):
     cache = _write_release_cache(tmp_path)
     with pytest.raises(verification.UpdateReviewError, match="Bereiche"):
         _record_review_plan(cache, blocked={section: "Unavailable" for section in ("items", "effects", "enchants")})
+
+
+def test_api_does_not_attach_another_workers_plan_to_a_finished_preview(updater, online_updater):
+    from dataclasses import replace
+
+    deps, fetch_listing, _lookup, _calls, fresh_listing = online_updater
+    fetch_listing.side_effect = None
+    fetch_listing.return_value = fresh_listing
+    before = updater.snapshot()
+
+    def competing_preview(**kwargs):
+        response = deps.run_update_db(**kwargs)
+        path = update_db.CACHE_DIR / verification.UPDATE_REVIEW_PLAN_FILENAME
+        other = json.loads(path.read_bytes())
+        other["result_hash"] = "b" * 64
+        path.write_text(json.dumps(other), encoding="utf-8")
+        return response
+
+    result = item_db_api_routes.update_db({"dry_run": True}, replace(deps, run_update_db=competing_preview))[1]
+    assert not result["success"]
+    assert "update_review_token" not in result
+    assert "review_token" not in result["summary"]
+    assert updater.snapshot() == before
+
+
+@pytest.mark.parametrize("stage", ["preview", "apply", "candidate"])
+def test_review_does_not_authorize_unseen_items(updater, online_updater, monkeypatch, stage):
+    deps, fetch_listing, _lookup, _calls, fresh_listing = online_updater
+    fetch_listing.side_effect = None
+    fetch_listing.return_value = fresh_listing
+    before = updater.snapshot()
+
+    def replace_listing():
+        items, metadata = fresh_listing
+        changed = {**items, "new_probe": "Unreviewed Item"}
+        update_db.write_microsoft_item_listing_cache(changed, {**metadata, "microsoft_item_listing_count": len(changed)})
+
+    if stage == "preview":
+        original_plan = verification.record_update_review_plan
+
+        def change_before_receipt(**kwargs):
+            replace_listing()
+            return original_plan(**kwargs)
+
+        monkeypatch.setattr(verification, "record_update_review_plan", change_before_receipt)
+        with pytest.raises(RuntimeError, match="während der Prüfung geändert"):
+            deps.run_update_db(dry_run=True, force=False, only="items", use_cache=False, expected_review_token=None)
+        assert not (update_db.CACHE_DIR / verification.UPDATE_REVIEW_PLAN_FILENAME).exists()
+    else:
+        preview = item_db_api_routes.update_db({"dry_run": True, "only": "items"}, deps)[1]
+        assert preview["success"]
+        if stage == "apply":
+            original_reader = update_db.read_microsoft_item_listing_cache
+
+            def replace_before_use():
+                replace_listing()
+                return original_reader()
+
+            monkeypatch.setattr(update_db, "read_microsoft_item_listing_cache", replace_before_use)
+        else:
+            original_builder = update_db.build_item_db_payload
+
+            def different_candidate(*args, **kwargs):
+                result = original_builder(*args, **kwargs)
+                result["items"]["minecraft:stone"] = ["Nie geprüft", "Never reviewed"]
+                return result
+
+            monkeypatch.setattr(update_db, "build_item_db_payload", different_candidate)
+        result = item_db_api_routes.update_db(
+            {"dry_run": False, "force": True, "only": "items", "expected_update_review_token": preview["update_review_token"]}, deps
+        )[1]
+        assert result["success"] is False
+        assert result["summary"]["applied"] is False
+        assert "Dry-Run erneut" in result["summary"]["blocked"][0]["reason"]
+    assert updater.snapshot() == before

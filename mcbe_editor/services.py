@@ -57,7 +57,7 @@ from .player_directory import PlayerDirectory
 from .player_state_transfer import (
     PLAYER_STATE_TRANSFER_SCHEMA_VERSION,
     build_player_state_transfer_plan,
-    merge_player_state,
+    prepare_player_state_transfer,
     transfer_policy_id,
     validate_player_state_transfer,
 )
@@ -1091,7 +1091,30 @@ class BedrockEditorService:
                     source_raw,
                     target_raw,
                 )
-                preview_plan = build_player_state_transfer_plan(load_player_nbt(source_raw).tag, load_player_nbt(target_raw).tag)
+                # The merge validates its output against the two reviewed records.
+                # Keep this in the read-only phase, including for no-op transfers.
+                merged_raw, applied_plan, validation = prepare_player_state_transfer(source_raw, target_raw)
+                if applied_plan["policy_id"] != transfer_token["policy_id"]:
+                    raise PlayerStateTransferPreviewStaleError(t("Spielermigration abgelehnt: Die Feldrichtlinie hat sich seit der Vorschau geändert."))
+                transfer_result = {
+                    "success": True,
+                    "world_path": world_path,
+                    "source_player": self._state_transfer_player_summary(source_info),
+                    "target_player": self._state_transfer_player_summary(target_info),
+                    "direction": "local_to_multiplayer" if source_info.get("kind") == "local" else "multiplayer_to_local",
+                    "plan": applied_plan,
+                    "source_deleted": False,
+                }
+                if merged_raw == target_raw:
+                    return {
+                        **transfer_result,
+                        "no_op": True,
+                        "write_committed": False,
+                        "world_changed": False,
+                        "backup_file": None,
+                        "validation": validation,
+                    }
+                assert_serialized_player_roundtrip(merged_raw)
             finally:
                 if db:
                     try:
@@ -1113,10 +1136,8 @@ class BedrockEditorService:
                     raise PlayerStateTransferPreviewStaleError(
                         t("Spielermigration abgelehnt: Quelle oder Ziel wurden während der Backup-Erstellung geändert. Bitte Migration erneut prüfen.")
                     )
-                merged_raw, applied_plan = merge_player_state(current_source, current_target)
-                if applied_plan["policy_id"] != preview_plan["policy_id"]:
+                if applied_plan["policy_id"] != transfer_policy_id():
                     raise PlayerStateTransferPreviewStaleError(t("Spielermigration abgelehnt: Die Feldrichtlinie hat sich seit der Vorschau geändert."))
-                assert_serialized_player_roundtrip(merged_raw)
                 if write_gate_check is not None:
                     write_gate_check()
                 write_state.execute(db, WritePlan.single(target_key, merged_raw))
@@ -1133,7 +1154,7 @@ class BedrockEditorService:
                     target_raw,
                     target_after,
                     source_after_raw=source_after,
-                    expected_plan=preview_plan,
+                    expected_plan=applied_plan,
                 )
                 resulting_info = classify_player_record(target_key, target_after)
                 if not resulting_info or not resulting_info.get("editable") or resulting_info.get("kind") != target_info.get("kind"):
@@ -1178,16 +1199,11 @@ class BedrockEditorService:
                 LOGGER.exception("Backup-Retention nach erfolgreicher Spielermigration fehlgeschlagen.")
 
             result = {
-                "success": True,
+                **transfer_result,
+                "no_op": False,
                 "write_committed": write_state.committed,
-                "world_path": world_path,
                 "backup_file": os.path.basename(backup_file),
-                "source_player": self._state_transfer_player_summary(source_info),
-                "target_player": self._state_transfer_player_summary(target_info),
-                "direction": "local_to_multiplayer" if source_info.get("kind") == "local" else "multiplayer_to_local",
-                "plan": applied_plan,
                 "validation": validation,
-                "source_deleted": False,
                 "world_changed": True,
             }
             if cleanup_warning:

@@ -1,8 +1,9 @@
-## What's changed in v0.12.1
+## What's changed in v0.12.2
 
-- **Clearer previews.** See what will change in the editor and which stack limits are already active. Details show changes to the stored file and the source version for the selected section.
-- **Safer updates.** The updater stops if the database or its source records change during review. Conflicting numeric IDs block only the affected section.
-- **Setup and recovery.** The wizard checks all sections afresh. If a saved update needs a restart, the editor tells you and disables repeat application.
+- **Backups.** Restore checks the extracted database before replacing your world. Automatic cleanup skips unrelated ZIPs and checks database files for damage before deleting older backups.
+- **Inventory.** Bulk fill warns before removing container contents or other item data. It checks data values and counts only compatible slots. You can move oversized stacks without duplicating them.
+- **Item database.** Updates stop if the result differs from the preview. Incomplete sources and duplicate JSON keys can no longer silently erase catalog data. If a restart is required, Apply stays disabled.
+- **Player migration.** If the target already matches, the editor skips the backup and write.
 
 ## Updating
 
@@ -12,4 +13,4 @@ The unsigned Windows app (`_windows_x64.zip`) requires WebView2. For the browser
 
 Back up your world and stop Minecraft or the Bedrock server before editing.
 
-[README](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.12.1/README.md) · [Deutsch](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.12.1/README.de.md) · [Security](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.12.1/SECURITY.md)
+[README](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.12.2/README.md) · [Deutsch](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.12.2/README.de.md) · [Security](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.12.2/SECURITY.md)

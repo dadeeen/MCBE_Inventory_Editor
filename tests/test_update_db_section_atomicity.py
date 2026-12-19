@@ -149,12 +149,7 @@ def test_preview_and_apply_compare_the_same_effective_catalog(updater):
     assert updater.read_db()["effects"]
 
 
-@pytest.mark.parametrize("dry_run", [False, True])
-@pytest.mark.parametrize("intermediate_metadata", ["wrong-generation", "invalid-json"])
-def test_cli_recovers_before_reading_any_base_metadata(updater, dry_run, intermediate_metadata):
-    assert updater.run()[0] == 0
-    before = updater.snapshot()
-    previous = updater.read_metadata()
+def _stage_interrupted_update():
     targets = update_db.item_db_transaction.configured_targets(update_db.ITEM_DB_PATH, update_db.SOURCE_VERSION_JSON, update_db.SOURCE_VERSION_HISTORY)
     entries = []
     for target in targets:
@@ -167,6 +162,16 @@ def test_cli_recovers_before_reading_any_base_metadata(updater, dry_run, interme
             }
         )
     update_db.item_db_transaction._save_journal(update_db.item_db_transaction.journal_path(targets), {"version": 1, "phase": "prepared", "entries": entries})
+    return targets
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("intermediate_metadata", ["wrong-generation", "invalid-json"])
+def test_cli_recovers_before_reading_any_base_metadata(updater, dry_run, intermediate_metadata):
+    assert updater.run()[0] == 0
+    before = updater.snapshot()
+    previous = updater.read_metadata()
+    targets = _stage_interrupted_update()
     interrupted = copy.deepcopy(previous)
     interrupted["resource_pack_release"] = "v-uncommitted"
     interrupted["update_quality"]["sections"]["items"]["release"] = "v-uncommitted"
@@ -178,6 +183,101 @@ def test_cli_recovers_before_reading_any_base_metadata(updater, dry_run, interme
     assert report["quality"]["sections"]["items"] == previous["update_quality"]["sections"]["items"]
     assert updater.snapshot() == before
     assert not update_db.item_db_transaction.journal_path(targets).exists()
+
+
+def test_cli_recovers_bundled_limits_before_loading_curated_values(updater, monkeypatch):
+    monkeypatch.setattr(update_db, "BUNDLED_ITEM_DB_JSON", update_db.ITEM_DB_PATH)
+    _stage_interrupted_update()
+    interrupted = updater.read_db()
+    interrupted["stack_limits"]["minecraft:stone"] = 5
+    updater.write_db(interrupted)
+    update_db._bundled_limits.cache_clear()
+    try:
+        assert update_db._bundled_limits()["stack_limits"]["minecraft:stone"] == 5
+        assert updater.run()[0] == 0
+        assert updater.read_db()["stack_limits"]["minecraft:stone"] == 64
+    finally:
+        update_db._bundled_limits.cache_clear()
+
+
+@pytest.mark.parametrize("managed", [False, True])
+def test_cli_leaves_acknowledgement_only_for_a_managed_worker(updater, monkeypatch, managed):
+    transaction = update_db.item_db_transaction
+    targets = transaction.configured_targets(update_db.ITEM_DB_PATH, update_db.SOURCE_VERSION_JSON, update_db.SOURCE_VERSION_HISTORY)
+    if managed:
+        monkeypatch.setenv(transaction.PARENT_LOCK_ENV, str(targets[0]))
+    else:
+        monkeypatch.delenv(transaction.PARENT_LOCK_ENV, raising=False)
+    assert updater.run()[0] == 0
+    assert transaction.journal_path(targets).exists() is managed
+    if managed:
+        assert transaction.recover_item_db(targets) == "committed"
+    with update_db.ITEM_DB_PATH.open("ab") as stream:
+        stream.write(b"\n")
+    assert updater.run("--dry-run")[0] == 0
+
+
+@pytest.mark.parametrize("section", ["effects", "enchantments"])
+def test_exact_duplicate_json_keys_are_isolated_and_never_reserialized(updater, section):
+    from mcbe_editor.item_data import prepare_item_catalog
+
+    path = update_db.ITEM_DB_PATH
+    db = updater.read_db()
+    db["items"].pop("minecraft:stone")
+    key = f'"{section}": {{'
+    path.write_text(json.dumps(db).replace(key, key + '"1": ' + json.dumps(db[section]["1"]) + ", ", 1), encoding="utf-8")
+    before = updater.snapshot()
+    catalog = prepare_item_catalog(path)
+    assert catalog["ITEM_DB_CONFLICTS"][section]["ids"] == [1]
+    assert not catalog[section.upper()]
+    for options in (("--dry-run",), ("--only", "items")):
+        with pytest.raises(RuntimeError, match="doppelten JSON-Schlüssel"):
+            updater.run(*options)
+        assert updater.snapshot() == before
+
+
+@pytest.mark.parametrize("partial", ["registry", "definitions", "empty", "untracked"])
+def test_incomplete_package_blocks_only_the_item_section(updater, partial):
+    db = json.loads(update_db.BUNDLED_ITEM_DB_JSON.read_bytes())
+    db["effects"] = {}
+    updater.write_db(db)
+    source = _members()
+    if partial != "registry":
+        source["metadata/vanilladata_modules/mojang-items.json"] = json.dumps({"data_items": [{"name": key} for key in db["addable_items"]]})
+    if partial in ("empty", "untracked"):
+        components = {} if partial == "empty" else {"minecraft:display_name": {"value": "Stone"}}
+        source["behavior_pack/items/stone.json"] = json.dumps({"minecraft:item": {"description": {"identifier": "minecraft:stone"}, "components": components}})
+    updater.write_source(source)
+    for options in (("--dry-run",), ()):
+        code, report = updater.run(*options)
+        assert code == 1
+        assert [entry["section"] for entry in report["blocked"]] == ["ITEMS"]
+        assert ("Item-Registry" if partial == "registry" else "behavior_pack/items/") in report["blocked"][0]["reason"]
+        result = updater.read_db()
+        for key in ("items", "addable_items", "stack_limits", "durability", "behavior_item_source", "item_components"):
+            assert result[key] == db[key]
+    assert "38" in result["effects"]
+    assert "verification" not in updater.read_metadata()
+
+
+def test_unversioned_local_components_do_not_imply_previous_source_coverage(updater):
+    db = updater.read_db()
+    db.pop("behavior_item_source")
+    db["item_components"] = {"allow_off_hand": {"addon:probe": {"value": True}}}
+    updater.write_db(db)
+    code, report = updater.run("--only", "items")
+    assert code == 0
+    assert not report["blocked"]
+
+
+def test_update_replaces_malformed_quality_status_without_failing(updater):
+    from mcbe_editor.update_db_report import snapshot_update_quality
+
+    malformed = {"schema": 1, "sections": {"items": {"status": []}}}
+    update_db.SOURCE_VERSION_JSON.write_text(json.dumps({"update_quality": malformed}), encoding="utf-8")
+    assert snapshot_update_quality(malformed) == {}
+    assert updater.run()[0] == 0
+    assert updater.read_metadata()["update_quality"]["sections"]["items"]["status"] == "checked"
 
 
 @pytest.mark.parametrize("dry_run", [False, True])

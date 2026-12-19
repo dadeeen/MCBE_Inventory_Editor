@@ -38,7 +38,7 @@
         maxStack = 64,
         stackLimitVerified = true,
         maxDamage = 0,
-        dataValueVariants = [],
+        itemCatalog,
         rawCount = 1,
         rawDamage = 0,
         writableCount = 0,
@@ -74,17 +74,16 @@
             };
         }
         const count = clampInteger(rawCount, maxStack, 1, maxStack);
-        const damage = clampInteger(rawDamage, 0, 0, maxDamage);
-        if (dataValueVariants.length && !dataValueVariants.some(variant => Number(variant.damage) === damage)) {
+        const damageModel = itemCatalog && window.MCBESlotDetailLogic.itemDamageEditorModel({
+            catalog: itemCatalog, itemName: name, damageValue: rawDamage,
+        });
+        if (damageModel?.error) {
             return {
                 ok: false,
-                toast: {
-                    message: t("Der Abnutzungs- oder Datenwert liegt außerhalb des erlaubten Bereichs."),
-                    type: "warning",
-                    ms: 4000,
-                },
+                toast: { message: damageModel.error, type: "warning", ms: 4000 },
             };
         }
+        const damage = damageModel?.value ?? clampInteger(rawDamage, 0, 0, maxDamage);
         if (!name || name === "minecraft:air" || count <= 0) {
             return {
                 ok: false,
@@ -215,6 +214,7 @@
     "use strict";
 
     const logic = window.MCBEBulkEditLogic || {};
+    const t = window.t || (text => text);
 
     function createBulkEditController({
         elements = {},
@@ -235,6 +235,9 @@
         logStatus,
         recordAction,
         showToast,
+        showConfirmDialog,
+        itemDisplayName,
+        slotDisplayName = String,
         clearSelection,
         guardEditingAction = () => false,
     } = {}) {
@@ -248,9 +251,9 @@
             });
         }
 
-        function selectedBulkLabel(count) {
-            return window.MCBEInventoryState.bulkSelectionLabel(count, {
-                selectedEnderSlot: getSelectedEnderSlot?.(),
+        function selectedBulkLabel(targets) {
+            return window.MCBEInventoryState.bulkSelectionLabel(targets.length, {
+                selectedEnderSlot: targets.find(target => target.container === "ender_chest")?.slotId,
             });
         }
 
@@ -266,38 +269,51 @@
         }
 
         function wireBulkFill() {
-            elements.fillButton?.addEventListener("click", () => {
+            elements.fillButton?.addEventListener("click", async () => {
                 if (guardEditingAction()) return;
                 const name = logic.normalizedItemName(elements.bulkItemSearch?.value);
                 const validBulkItemId = !name || name === "minecraft:air"
                     || (itemCatalog.isValidItemId(name) && itemCatalog.isAddableItemId(name));
                 const maxStack = validBulkItemId ? itemCatalog.getMaxStack(name) : 64;
-                const maxDmg = validBulkItemId ? itemCatalog.getMaxDamage(name) : 0;
                 const writableTargets = selectedBulkTargets();
+                const rules = window.MCBEEquipmentRules;
+                const wearableTargets = rules
+                    ? writableTargets.filter(target => !rules.isEquipmentSlot(target.slotId, target.container) || rules.itemAllowedInEquipmentSlot(target.slotId, name))
+                    : writableTargets;
                 const plan = logic.bulkFillPlan({
                     rawName: name,
                     isValidItemId: validBulkItemId,
                     maxStack,
                     stackLimitVerified: itemCatalog.hasVerifiedStackLimit(name),
-                    maxDamage: maxDmg,
-                    dataValueVariants: itemCatalog.dataValueVariantsForId(name),
+                    itemCatalog,
                     rawCount: elements.bulkCount?.value,
                     rawDamage: elements.bulkDamage?.value,
                     writableCount: writableTargets.length,
                     selectedCount: selectedCount(),
-                    selectionLabel: selectedBulkLabel(writableTargets.length),
+                    selectionLabel: selectedBulkLabel(wearableTargets),
                 });
                 if (!plan.ok) {
                     if (plan.toast) showToast?.(plan.toast.message, plan.toast.type, plan.toast.ms);
                     return;
                 }
-                const rules = window.MCBEEquipmentRules;
-                const wearableTargets = rules
-                    ? writableTargets.filter(target => !rules.isEquipmentSlot(target.slotId, target.container) || rules.itemAllowedInEquipmentSlot(target.slotId, plan.item.name))
-                    : writableTargets;
                 if (wearableTargets.length === 0) {
                     showToast?.(rules.notWearableMessage(writableTargets[0].slotId, plan.item.name), "warning", 4000);
                     return;
+                }
+                const losses = wearableTargets.map(({ map, slotId, container }) => {
+                    const loss = window.MCBESpecialItemLogic?.replacementLoss(map[slotId], itemDisplayName);
+                    return loss && slotDisplayName(slotId, container) + " · " + loss;
+                }).filter(Boolean);
+                if (losses.length) {
+                    const snapshot = targets => JSON.stringify(targets.map(({ slotId, container, map }) => [slotId, container, map[slotId]]));
+                    const previous = snapshot(writableTargets);
+                    const message = losses.slice(0, 4).join("\n") + (losses.length > 4 ? "\n…" : "");
+                    const confirmed = await showConfirmDialog?.(message, {
+                        heading: t("Vorhandene Items ersetzen?"), okLabel: t("Ersetzen"),
+                    });
+                    if (!confirmed || guardEditingAction()) return;
+                    const current = selectedBulkTargets();
+                    if (snapshot(current) !== previous || current.some((target, i) => target.map !== writableTargets[i].map)) return;
                 }
                 pushUndo?.(plan.undoLabel);
                 if (plan.skippedProtected) showToast?.(t("Geschützte Slots wurden übersprungen."), "warning", 3000);
@@ -315,17 +331,17 @@
             elements.clearButton?.addEventListener("click", () => {
                 if (guardEditingAction()) return;
                 const writableTargets = selectedBulkTargets();
+                const occupiedTargets = writableTargets.filter(({ map, slotId }) => Object.hasOwn(map, slotId));
                 const plan = logic.bulkClearPlan({
                     writableCount: writableTargets.length,
                     selectedCount: selectedCount(),
-                    selectionLabel: selectedBulkLabel(writableTargets.length),
+                    selectionLabel: selectedBulkLabel(occupiedTargets),
                 });
                 if (!plan.ok) {
                     if (plan.toast) showToast?.(plan.toast.message, plan.toast.type, plan.toast.ms);
                     return;
                 }
                 if (plan.skippedProtected) showToast?.(t("Geschützte Slots wurden übersprungen."), "warning", 3000);
-                const occupiedTargets = writableTargets.filter(({ map, slotId }) => Object.hasOwn(map, slotId));
                 if (!occupiedTargets.length) return;
                 pushUndo?.(plan.undoLabel);
                 window.MCBEInventoryState.clearTargets(occupiedTargets);
@@ -462,6 +478,9 @@
             logStatus: helpers.logStatus,
             recordAction: helpers.recordAction,
             showToast: helpers.showToast,
+            showConfirmDialog: helpers.showConfirmDialog,
+            itemDisplayName: helpers.itemDisplayName,
+            slotDisplayName: helpers.slotDisplayName,
             clearSelection: helpers.clearSelection,
             guardEditingAction: helpers.guardEditingAction,
         });

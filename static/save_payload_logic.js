@@ -6,6 +6,7 @@
         "protected_nbt_summary",
         "preserved_nbt_summary",
         "nbt_view",
+        "source_damage",
         "special_item",
         "stack_key",
         "protected_nbt_dropped",

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import hashlib
+import io
 import json
 import logging
 import os
@@ -16,6 +17,7 @@ import zipfile
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from functools import wraps
+from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO, TypeGuard, cast
 
@@ -25,6 +27,7 @@ from .backup_settings import BackupLimitError, get_backup_settings
 from .backup_types import BackupDescriptor, BackupListEntry, BackupPath, RestoreToken
 from .config import load_config
 from .i18n import t
+from .leveldb_readonly import _MAX_METADATA_BYTES, _TYPE_VALUE, LogTail, ReadonlyLevelDbAdapter, _parse_manifest, _replay_wal, _Table
 from .path_safety import is_linklike
 from .path_safety import is_unsafe_windows_name as _is_unsafe_windows_name
 from .runtime_data import atomic_write_private_text
@@ -64,8 +67,9 @@ _MIN_FREE_SPACE_RESERVE = 64 * 1024 * 1024
 # Bedrock's LevelDB tables are already deflate-compressed block by block.
 # Deflating them again took most of the backup time for a few percent of size.
 _STORED_BACKUP_SUFFIXES = (".ldb", ".sst")
+_TABLE_BUFFER_LIMIT = 8 * 1024 * 1024
 BACKUP_INTEGRITY_CACHE_FILENAME = ".backup_integrity_cache.json"
-BACKUP_INTEGRITY_CACHE_VERSION = 1
+BACKUP_INTEGRITY_CACHE_VERSION = 2
 RESTORE_TRANSACTION_VERSION = 1
 RESTORE_TRANSACTION_RE = re.compile(r"^\.mcbe_restore_([0-9a-f]{16})\.json$")
 BACKUP_FILENAME_METADATA_RE = re.compile(
@@ -460,7 +464,7 @@ def _utc_now() -> datetime:
 
 
 def _metadata_created_at(dt: datetime) -> str:
-    return dt.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return dt.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _utc_datetime_from_timestamp(timestamp: float) -> datetime | None:
@@ -726,27 +730,28 @@ def _write_integrity_cache(backups_dir: str, entries: JsonObject) -> None:
                 os.remove(temp_path)
 
 
+def _archive_identity(stat_info: os.stat_result) -> dict[str, int]:
+    return {
+        "device": stat_info.st_dev,
+        "inode": stat_info.st_ino,
+        "size_bytes": stat_info.st_size,
+        "mtime_ns": stat_info.st_mtime_ns,
+        "ctime_ns": stat_info.st_ctime_ns,
+    }
+
+
 def _cached_integrity_is_valid(path: str, stat_info: os.stat_result, cache: JsonObject, cache_dirty: list[bool]) -> bool:
     filename = os.path.basename(path)
     record = cache.get(filename)
-    if (
-        isinstance(record, dict)
-        and record.get("size_bytes") == stat_info.st_size
-        and record.get("mtime_ns") == stat_info.st_mtime_ns
-        and record.get("ctime_ns") == stat_info.st_ctime_ns
-    ):
+    identity = _archive_identity(stat_info)
+    if isinstance(record, dict) and all(record.get(key) == value for key, value in identity.items()):
         return record.get("crc_ok") is True
     try:
         _verify_zip_integrity(path)
         crc_ok = True
     except ValueError:
         crc_ok = False
-    cache[filename] = {
-        "size_bytes": stat_info.st_size,
-        "mtime_ns": stat_info.st_mtime_ns,
-        "ctime_ns": stat_info.st_ctime_ns,
-        "crc_ok": crc_ok,
-    }
+    cache[filename] = {**identity, "crc_ok": crc_ok}
     cache_dirty[0] = True
     return crc_ok
 
@@ -759,13 +764,61 @@ def _seed_verified_integrity_cache(backups_dir: str, path: str) -> None:
     except OSError:
         return
     cache = _load_integrity_cache(backups_dir)
-    cache[os.path.basename(path)] = {
-        "size_bytes": stat_info.st_size,
-        "mtime_ns": stat_info.st_mtime_ns,
-        "ctime_ns": stat_info.st_ctime_ns,
-        "crc_ok": True,
-    }
+    cache[os.path.basename(path)] = {**_archive_identity(stat_info), "crc_ok": True}
     _write_integrity_cache(backups_dir, cache)
+
+
+def _check_rotation_tables(path: str, record: JsonObject, verified: JsonObject) -> bool:
+    # LevelDB tables are immutable. Reuse checks of unchanged ZIP members
+    # across consecutive backups of this world, never for the actual restore.
+    tables = record.get("tables")
+    if not isinstance(tables, dict):
+        return False
+    if not tables:
+        return True
+    if record.get("tables_verified") is not True:
+        try:
+            deleted, written = record["wal_sequences"]
+            with zipfile.ZipFile(path) as archive:
+                for name, signature in tables.items():
+                    entry = archive.getinfo(name)
+                    if signature[:2] != [entry.file_size, entry.CRC]:
+                        return False
+                    previous = verified.get(name)
+                    if previous and previous[:2] == signature[:2]:
+                        sequences = previous[2:]
+                    elif entry.file_size <= _TABLE_BUFFER_LIMIT:
+                        sequences = _Table.validate_stream(io.BytesIO(archive.read(entry)), entry.file_size, name)
+                    else:
+                        with archive.open(entry) as stream:
+                            sequences = _Table.validate_stream(stream, entry.file_size, name)
+                    signature[2:] = sequences
+                    deleted = max(deleted, sequences[0])
+                    written = max(written, sequences[1])
+                if written < 0:
+                    record["restorable"] = False
+                    return False
+                if deleted >= written:
+                    # The newest update could have removed the last key. Only
+                    # a merged read can distinguish that from an unrelated delete.
+                    directory = os.path.dirname(path)
+                    try:
+                        _ensure_space(directory, _archive_size(path, directory))
+                    except ValueError:
+                        return False
+                    with tempfile.TemporaryDirectory(dir=directory) as staging:
+                        safe_extract_zip(archive, staging)
+                        _validate_staged_database(staging)
+        except (OSError, KeyError, TypeError, IndexError):
+            return False
+        except _ZIP_READ_ERRORS:
+            return False
+        except ValueError:
+            record["restorable"] = False
+            return False
+        record["tables_verified"] = True
+    verified.update(tables)
+    return True
 
 
 @_world_locked
@@ -787,33 +840,34 @@ def prune_backups(
     keep = {_normalized_path(path) for path in (keep_paths or []) if path}
     integrity_cache = _load_integrity_cache(backups_dir)
     cache_dirty = [False]
-    entries_by_class: dict[str, list[tuple[float, str]]] = {retention_class: [] for retention_class in target_classes}
+    entries_by_class: dict[str, list[BackupDescriptor]] = {retention_class: [] for retention_class in target_classes}
     for filename in os.listdir(backups_dir):
         if not filename.lower().endswith(".zip"):
             continue
         file_path = os.path.join(backups_dir, filename)
         descriptor = _backup_file_descriptor(file_path, integrity_cache=integrity_cache, cache_dirty=cache_dirty)
-        if descriptor is None:
+        if descriptor is None or not descriptor["restorable"]:
             continue
         retention_class = descriptor["retention_class"]
         if retention_class not in target_classes:
             continue
-        entries_by_class[retention_class].append((descriptor["sort_timestamp"], file_path))
+        entries_by_class[retention_class].append(descriptor)
 
     delete_candidates = []
     for retention_class, entries in entries_by_class.items():
         max_count = limits[retention_class]
-        if max_count is None:
+        if max_count is None or len(entries) <= max_count:
             continue
-        entries.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
-        protected_entries = [entry for entry in entries if _normalized_path(entry[1]) in keep]
-        unprotected_entries = [entry for entry in entries if _normalized_path(entry[1]) not in keep]
-        kept_count = len(protected_entries)
-        for _created_at, file_path in unprotected_entries:
-            if kept_count < max_count:
-                kept_count += 1
-            else:
-                delete_candidates.append(file_path)
+        # A ZIP CRC alone cannot detect corruption already present in the
+        # world when it was backed up. Only pay for block checks before deletion.
+        verified: JsonObject = {}
+        entries.sort(key=_backup_sort_key)
+        entries = [entry for entry in entries if _check_rotation_tables(entry["path"], integrity_cache[entry["filename"]], verified)]
+        cache_dirty[0] = True
+        entries.reverse()
+        unprotected = [entry["path"] for entry in entries if _normalized_path(entry["path"]) not in keep]
+        protected_count = len(entries) - len(unprotected)
+        delete_candidates.extend(unprotected[max(0, max_count - protected_count) :])
 
     failures = []
     for old_file in delete_candidates:
@@ -935,24 +989,100 @@ def _publish_archive_no_clobber(temp_path: str, target_path: str) -> bool:
     return True
 
 
+def _backup_sort_key(entry: BackupDescriptor) -> tuple[float, int, str]:
+    # Older metadata has whole seconds only. A random suffix is not a clock.
+    return entry["sort_timestamp"], entry["mtime_ns"], entry["filename"]
+
+
+def _invalid_backup_database() -> ValueError:
+    return ValueError(t("Wiederherstellung abgelehnt: Die LevelDB im Backup fehlt, ist unvollständig oder kann nicht gelesen werden."))
+
+
+def _has_backup_database(archive: zipfile.ZipFile, cache_entry: JsonObject | None = None) -> bool:
+    """Check the live LevelDB file set, including legacy ZIPs without a comment."""
+    try:
+        current = archive.getinfo("db/CURRENT")
+        if not 0 < current.file_size <= 4096:
+            return False
+        manifest_name = archive.read(current).decode("utf-8").strip()
+        if not re.fullmatch(r"MANIFEST-[0-9]{6,}", manifest_name):
+            return False
+        manifest_entry = archive.getinfo(f"db/{manifest_name}")
+        if not 0 < manifest_entry.file_size <= _MAX_METADATA_BYTES:
+            return False
+        manifest = _parse_manifest(archive.read(manifest_entry))
+        manifest.validate_for_write()
+        tables = {number for level in manifest.files.values() for number in level}
+        for number in tables:
+            try:
+                table = archive.getinfo(f"db/{number:06d}.ldb")
+            except KeyError:
+                table = archive.getinfo(f"db/{number:06d}.sst")
+            if table.file_size < 48:  # SST footer
+                return False
+            if cache_entry is not None:
+                cache_entry["tables"][table.filename] = [table.file_size, table.CRC]
+        # A valid ZIP checksum can still cover a torn write. Check active logs
+        # before this archive can displace an older backup during rotation.
+        logs = []
+        remaining = _MAX_METADATA_BYTES - manifest_entry.file_size
+        for entry in archive.infolist():
+            if not entry.filename.startswith("db/"):
+                continue
+            log_number = manifest.live_log_number(entry.filename[3:])
+            if log_number is not None:
+                remaining -= entry.file_size
+                if remaining < 0:
+                    return False
+                logs.append((log_number, entry.filename))
+        memtable: dict[bytes, tuple[int, int, bytes]] = {}
+        for _, name in sorted(logs):
+            tail = LogTail()
+            _replay_wal(archive.read(name), memtable, recover_tail=True, tail=tail)
+            if tail.discarded_at is not None:
+                return False
+        newest = [-1, -1]
+        for sequence, kind, _ in memtable.values():
+            newest[kind] = max(newest[kind], sequence)
+        if cache_entry is not None:
+            cache_entry["wal_sequences"] = newest
+        return bool(tables) or newest[_TYPE_VALUE] >= 0
+    except (KeyError, ValueError):
+        return False
+
+
+def _validate_staged_database(staging_dir: str) -> None:
+    # Opening alone can leave large sets of tables unopened. Read all live
+    # blocks through the same bounded reader as the editor before the swap.
+    try:
+        with contextlib.closing(ReadonlyLevelDbAdapter(os.path.join(staging_dir, "db"))) as reader:
+            reader._manifest.validate_for_write()
+            found = False
+            # Normal browsing may recover the prefix of a torn log. A restore
+            # must not silently replace a good world with that partial state.
+            if reader._wal_tail.discarded_at is None:
+                for _ in reader.iter_items():
+                    found = True
+    except (OSError, ValueError) as exc:
+        raise _invalid_backup_database() from exc
+    if not found:
+        raise _invalid_backup_database()
+
+
 def _backup_file_descriptor(
     path: str,
     *,
     integrity_cache: JsonObject | None = None,
     cache_dirty: list[bool] | None = None,
 ) -> BackupDescriptor | None:
-    """Read cheap listing/retention metadata without streaming all ZIP members."""
+    """Read listing/retention metadata, caching full checks by file identity."""
 
     try:
         stat_info = os.stat(path, follow_symlinks=False)
         if is_linklike(path) or not stat.S_ISREG(stat_info.st_mode) or stat_info.st_size <= 0:
             return None
-        with zipfile.ZipFile(path, "r") as zipf:
-            # Parsing the central directory proves that publication completed.
-            # CRC validation remains mandatory after creation and before restore,
-            # but is intentionally not repeated for every list/retention scan.
-            zipf.infolist()
-            metadata = _read_backup_metadata(zipf, os.path.basename(path))
+        filename = os.path.basename(path)
+        cached = None
         if integrity_cache is not None and cache_dirty is not None:
             # Every archive, including one carrying valid-looking metadata, must
             # have passed a complete CRC scan. App-created backups seed this
@@ -960,8 +1090,27 @@ def _backup_file_descriptor(
             # or changed archives are scanned once and then reused by identity.
             if not _cached_integrity_is_valid(path, stat_info, integrity_cache, cache_dirty):
                 return None
+            cached = integrity_cache[filename]
         else:
             _verify_zip_integrity(path)
+        with zipfile.ZipFile(path, "r") as zipf:
+            metadata = _read_backup_metadata(zipf, filename)
+            if cached is not None and type(cached.get("restorable")) is bool and isinstance(cached.get("tables"), dict):
+                restorable = cached["restorable"]
+            else:
+                if cached is not None:
+                    cached["tables"] = {}
+                try:
+                    # Check permanent layout errors, not an operator's adjustable
+                    # size limit. A large but valid archive can be restored after
+                    # raising that limit without changing its cache identity.
+                    _check_zip_members(zipf, os.path.dirname(path), limit_mib=None)
+                    restorable = _has_backup_database(zipf, cached)
+                except ValueError:
+                    restorable = False
+                if cached is not None and cache_dirty is not None:
+                    cached["restorable"] = restorable
+                    cache_dirty[0] = True
     except (OSError, ValueError, zipfile.BadZipFile):
         return None
 
@@ -972,10 +1121,12 @@ def _backup_file_descriptor(
         "filename": os.path.basename(path),
         "size_bytes": stat_info.st_size,
         "mtime": stat_info.st_mtime,
+        "mtime_ns": stat_info.st_mtime_ns,
+        "restorable": restorable,
         "created_at": created_at,
         "sort_timestamp": sort_timestamp,
         "kind": metadata["kind"],
-        "kind_label": BACKUP_KIND_LABELS[metadata["kind"]],
+        "kind_label": BACKUP_KIND_LABELS[metadata["kind"]] if restorable else t("Keine vollständige Bedrock-Welt"),
         "retention_class": metadata["retention_class"],
         "restore_source": metadata.get("restore_source"),
         "schema_version": metadata.get("schema_version", 0),
@@ -983,7 +1134,8 @@ def _backup_file_descriptor(
 
 
 def _is_complete_backup_file(path: str) -> bool:
-    return _backup_file_descriptor(path) is not None
+    descriptor = _backup_file_descriptor(path)
+    return descriptor is not None and descriptor["restorable"]
 
 
 @_world_locked
@@ -1268,6 +1420,9 @@ def snapshot_backup_for_restore(world_path: str, backup_path: str, *, expected_t
         ):
             raise ValueError("Restore abgelehnt: Die Backup-Datei wurde seit der Vorschau verändert. Bitte Vorschau neu laden.")
         _verify_zip_integrity(snapshot_path)
+        with zipfile.ZipFile(snapshot_path) as archive:
+            if not _has_backup_database(archive):
+                raise _invalid_backup_database()
         return snapshot_path
     except Exception as exc:
         if fd >= 0:
@@ -1390,25 +1545,37 @@ def _preflight_restore(world_path: str, archive_path: str, backups_dir: str) -> 
 
 
 def validate_zip_members(zipf: zipfile.ZipFile, target_dir: str) -> None:
-    target_dir = os.path.abspath(target_dir)
     limit = get_backup_settings(default_mib=MAX_BACKUP_UNCOMPRESSED_MB)["max_uncompressed_mib"]
+    _check_zip_members(zipf, target_dir, limit_mib=limit)
+
+
+def _check_zip_members(zipf: zipfile.ZipFile, target_dir: str, *, limit_mib: int | None) -> None:
+    target_dir = os.path.abspath(target_dir)
     total_uncompressed = 0
-    seen_names = set()
+    members: dict[str, zipfile.ZipInfo] = {}
     for i, member in enumerate(zipf.infolist()):
         if i >= MAX_BACKUP_MEMBERS:
             raise ValueError(t("Backup enthält zu viele Dateien (max {limit}).", limit=MAX_BACKUP_MEMBERS))
         safe_name = _safe_zip_member_name(member.filename)
         if member.flag_bits & 0x1:
             raise ValueError("Verschlüsselte Backup-ZIP-Einträge werden nicht unterstützt.")
+        if member.is_dir() and member.file_size:
+            raise ValueError("Backup-Datei ist keine gültige ZIP-Datei oder ist beschädigt.")
         member_target = os.path.abspath(os.path.join(target_dir, *PurePosixPath(safe_name).parts))
         if os.path.commonpath([target_dir, member_target]) != target_dir:
             raise ValueError(f"Unsicherer Pfad im Backup: {member.filename}")
-        norm_name = os.path.normcase(os.path.normpath(safe_name))
-        if norm_name in seen_names:
+        # A trailing separator sorts each parent immediately before its
+        # descendants, even with siblings such as "folder.txt".
+        norm_name = os.path.normcase(os.path.normpath(safe_name)) + os.sep
+        if norm_name in members:
             raise ValueError(f"Doppelter Eintrag im Backup: {member.filename}")
-        seen_names.add(norm_name)
+        members[norm_name] = member
         total_uncompressed += member.file_size
-        _check_backup_totals(total_uncompressed, i + 1, limit)
+        if limit_mib is not None:
+            _check_backup_totals(total_uncompressed, i + 1, limit_mib)
+    for parent, child in pairwise(sorted(members)):
+        if child.startswith(parent) and not members[parent].is_dir():
+            raise ValueError(f"Unsicherer Pfad im Backup: {members[child].filename}")
 
 
 def safe_extract_zip(zipf: zipfile.ZipFile, target_dir: str) -> None:
@@ -1431,11 +1598,18 @@ def safe_extract_zip(zipf: zipfile.ZipFile, target_dir: str) -> None:
                     os.mkdir(directory)
                     created_dirs[normalized] = directory
             if member.is_dir():
+                # Direct restore also checks the local header and CRC of each
+                # directory, even when no regular file uses that directory.
+                with zipf.open(member) as source:
+                    if source.read(1):
+                        raise zipfile.BadZipFile("Unexpected ZIP directory payload")
                 continue
             # Lexically distinct names may alias on the target filesystem.
             # Never overwrite an earlier member in the private staging tree.
             with zipf.open(member, "r") as src, open(target_path, "xb") as dst:
                 shutil.copyfileobj(src, dst)
+                if dst.tell() != member.file_size:
+                    raise zipfile.BadZipFile("Incomplete ZIP member")
                 # Closing alone can leave dirty pages and deferred I/O errors.
                 # Persist each staged file before the current world is renamed
                 # and its rollback directory can be removed.
@@ -1572,15 +1746,16 @@ def list_backups(world_path: str) -> list[BackupListEntry]:
                     "kind_label": descriptor["kind_label"],
                     "retention_class": descriptor["retention_class"],
                     "restore_source": descriptor["restore_source"],
-                    "sort_timestamp": descriptor["sort_timestamp"],
+                    "restorable": descriptor["restorable"],
+                    "sort_key": _backup_sort_key(descriptor),
                 }
             )
         if cache_dirty[0]:
             _write_integrity_cache(backups_dir, integrity_cache)
 
-    backups_list.sort(key=lambda x: (x["sort_timestamp"], x["filename"]), reverse=True)
+    backups_list.sort(key=lambda x: x["sort_key"], reverse=True)
     for entry in backups_list:
-        entry.pop("sort_timestamp", None)
+        entry.pop("sort_key", None)
     return backups_list
 
 
@@ -1619,7 +1794,8 @@ def preview_backup(world_path: str, backup_file: str) -> JsonObject:
                 dir_count = sum(1 for member in infos if member.is_dir())
                 total_uncompressed = sum(member.file_size for member in infos)
                 top_level = sorted({PurePosixPath(member.filename).parts[0] for member in infos if PurePosixPath(member.filename).parts})[:20]
-                has_db = any(member.filename == "db/" or member.filename.startswith("db/") for member in infos)
+                if not _has_backup_database(zipf):
+                    raise _invalid_backup_database()
                 levelname = None
                 for candidate in ("levelname.txt", "world_icon.jpeg"):
                     if candidate in zipf.namelist():
@@ -1658,7 +1834,7 @@ def preview_backup(world_path: str, backup_file: str) -> JsonObject:
             "uncompressed_mb": round(total_uncompressed / (1024 * 1024), 2),
             "file_count": file_count,
             "dir_count": dir_count,
-            "has_db": has_db,
+            "has_db": True,
             "levelname": levelname,
             "top_level_entries": top_level,
         },
@@ -1718,15 +1894,18 @@ def restore_backup(
     operation_error = None
 
     try:
-        _verify_zip_integrity(backup_zip_path)
+        # The private snapshot was already verified before the safety backup.
+        # Reading every member to EOF during extraction checks its CRC again,
+        # including for direct callers without a private snapshot.
         try:
             with zipfile.ZipFile(backup_zip_path, "r") as zipf:
+                if not _has_backup_database(zipf):
+                    raise _invalid_backup_database()
                 safe_extract_zip(zipf, temp_restore_dir)
-        except zipfile.BadZipFile as exc:
+        except _ZIP_READ_ERRORS as exc:
             raise ValueError("Backup-Datei ist keine gültige ZIP-Datei oder ist beschädigt.") from exc
 
-        if not os.path.isdir(os.path.join(temp_restore_dir, "db")):
-            raise ValueError("Backup enthält keinen gültigen Bedrock-db-Ordner.")
+        _validate_staged_database(temp_restore_dir)
 
         _preserve_restore_access(world_path, temp_restore_dir)
         if pre_restore_check:

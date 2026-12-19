@@ -50,9 +50,12 @@ import sys
 import threading
 import zlib
 from collections import OrderedDict
-from typing import BinaryIO, NamedTuple
+from collections.abc import Callable, Iterator
+from typing import IO, BinaryIO, NamedTuple
 
 from .i18n import t
+
+_native_crc32c: Callable[[bytes], int] | None
 
 try:
     import google_crc32c
@@ -89,6 +92,7 @@ _RECORD_MIDDLE = 3
 _RECORD_LAST = 4
 
 # VersionEdit tags.
+_BYTEWISE_COMPARATOR = b"leveldb.BytewiseComparator"
 _TAG_COMPARATOR = 1
 _TAG_LOG_NUMBER = 2
 _TAG_NEXT_FILE_NUMBER = 3
@@ -315,7 +319,7 @@ class LogTail:
             self.discarded_at = offset
 
 
-def _iter_log_records(data: bytes, *, recover_tail: bool = False, tail: LogTail | None = None):
+def _iter_log_records(data: bytes, *, recover_tail: bool = False, tail: LogTail | None = None) -> Iterator[bytes]:
     """Join log fragments; optionally discard a damaged final WAL record.
 
     Unlike native non-paranoid recovery, do not skip damaged blocks to look
@@ -398,6 +402,23 @@ class Manifest(NamedTuple):
     last_sequence: int | None
     comparator: bytes | None
 
+    def live_log_number(self, filename: str) -> int | None:
+        match = re.fullmatch(r"(\d{6,})\.log", filename)
+        if not match:
+            return None
+        number = int(match[1])
+        return number if number >= (self.log_number or 0) or number == self.prev_log_number else None
+
+    def validate_for_write(self) -> None:
+        """Check the metadata needed to resume writes after opening or restoring a world."""
+        if self.comparator not in (None, _BYTEWISE_COMPARATOR):
+            raise CorruptDatabaseError(f"Nicht unterstützter LevelDB-Comparator: {self.comparator!r}")
+        if self.log_number is None or self.next_file_number is None or self.last_sequence is None:
+            raise CorruptDatabaseError("Das MANIFEST enthält keine vollständigen Datei- und Sequenzzähler.")
+        if self.next_file_number <= max(self.log_number, self.prev_log_number or 0):
+            # A new WAL below the replay threshold would disappear on reopen.
+            raise CorruptDatabaseError(t("Das MANIFEST enthält widersprüchliche Dateizähler."))
+
 
 def _parse_manifest(data: bytes) -> Manifest:
     """Replay all VersionEdits; return live files per level and the counters."""
@@ -473,7 +494,7 @@ def _decompress_block(raw: bytes) -> bytes:
     raise CorruptDatabaseError(f"Unbekannte Blockkompression: {compression}")
 
 
-def _iter_block_entries(block: bytes):
+def _iter_block_entries(block: bytes) -> Iterator[tuple[bytes, bytes]]:
     """Yield (key, value) pairs of a table block in on-disk order."""
 
     if len(block) < 4:
@@ -614,6 +635,10 @@ class _TableHandles:
                 self._open.clear()
 
 
+_TableIdentity = tuple[int, int, int, int]
+_ContentToken = tuple[str, tuple[tuple[str, int, bytes], ...], tuple[tuple[int, str, *_TableIdentity], ...]]
+
+
 class _Table:
     """Lazy reader for a single .ldb/.sst table file."""
 
@@ -626,7 +651,7 @@ class _Table:
         self._handles = handles if handles is not None else _TableHandles(1)
         self._handle: BinaryIO | None = None
         self._closed = False
-        self._identity: tuple[int, int, int, int] | None = None
+        self._identity: _TableIdentity | None = None
         self._size = 0
         self._index: list[tuple[bytes, int, int]] | None = None
         # Opened now so that a missing file fails here; the reader's handle
@@ -679,20 +704,24 @@ class _Table:
         return data
 
     def _load_index(self) -> list[tuple[bytes, int, int]]:
-        if self._index is not None:
-            return self._index
-        if self._size < 48:
-            raise CorruptDatabaseError(f"Tabellendatei ist zu klein: {self._path}")
-        footer = self._read_at(self._size - 48, 48)
+        if self._index is None:
+            self._index = self._read_index(self._size, self._path, self._read_at)
+        return self._index
+
+    @staticmethod
+    def _read_index(size: int, path: str, read_at: Callable[[int, int], bytes]) -> list[tuple[bytes, int, int]]:
+        if size < 48:
+            raise CorruptDatabaseError(f"Tabellendatei ist zu klein: {path}")
+        footer = read_at(size - 48, 48)
         magic = struct.unpack("<Q", footer[40:48])[0]
         if magic != _TABLE_MAGIC:
-            raise CorruptDatabaseError(f"Ungültige Tabellendatei (Magic fehlt): {self._path}")
+            raise CorruptDatabaseError(f"Ungültige Tabellendatei (Magic fehlt): {path}")
         pos = 0
         _, pos = _decode_varint(footer, pos)  # metaindex offset
         _, pos = _decode_varint(footer, pos)  # metaindex size
         index_offset, pos = _decode_varint(footer, pos)
         index_size, pos = _decode_varint(footer, pos)
-        index_block = _decompress_block(self._read_at(index_offset, index_size + 5))
+        index_block = _decompress_block(read_at(index_offset, index_size + 5))
         index: list[tuple[bytes, int, int]] = []
         for key, value in _iter_block_entries(index_block):
             block_offset, value_pos = _decode_varint(value, 0)
@@ -703,8 +732,34 @@ class _Table:
             # would be wrong for the search below.
             separator_user_key, _seq, _type = _split_internal_key(key)
             index.append((separator_user_key, block_offset, block_size))
-        self._index = index
         return index
+
+    @staticmethod
+    def validate_stream(stream: IO[bytes], size: int, name: str) -> tuple[int, int]:
+        """Check an archived table and return its newest deletion and value sequences."""
+
+        def read_at(offset: int, length: int) -> bytes:
+            if length > _MAX_BLOCK_BYTES + 5 or offset + length > size:
+                raise CorruptDatabaseError("SST-Blockreferenz liegt außerhalb der Datei.")
+            if stream.tell() != offset:
+                stream.seek(offset)
+            data = stream.read(length)
+            if len(data) != length:
+                raise CorruptDatabaseError(f"Unerwartetes Dateiende in {name}.")
+            return data
+
+        end = 0
+        newest = [-1, -1]
+        for _, offset, length in _Table._read_index(size, name, read_at):
+            if offset < end:
+                raise CorruptDatabaseError("Überlappende SST-Blöcke.")
+            for key, _ in _iter_block_entries(_decompress_block(read_at(offset, length + 5))):
+                _, sequence, kind = _split_internal_key(key)
+                newest[kind] = max(newest[kind], sequence)
+            end = offset + length + 5
+        if max(newest) < 0:
+            raise CorruptDatabaseError(f"Leere Tabellendatei: {name}")
+        return newest[0], newest[1]
 
     def _read_block(self, offset: int, size: int) -> bytes:
         cache = self._block_cache
@@ -719,7 +774,7 @@ class _Table:
         cache.put(key, data)
         return data
 
-    def iter_entries(self):
+    def iter_entries(self) -> Iterator[tuple[bytes, bytes]]:
         """Yield (internal_key, value) for every entry, in internal-key order."""
 
         from .read_operation import checkpoint
@@ -810,8 +865,8 @@ class ReadonlyLevelDbAdapter:
         self._closed = False
         self._metadata_bytes = 0
         self._metadata_digests: list[tuple[str, int, bytes]] = []
-        self._content_token: tuple | None = None
-        self._unopened_table_identities: dict[int, tuple[str, tuple[int, int, int, int]]] = {}
+        self._content_token: _ContentToken | None = None
+        self._unopened_table_identities: dict[int, tuple[str, _TableIdentity]] = {}
 
         current_path = os.path.join(db_path, "CURRENT")
         if not os.path.isfile(current_path):
@@ -868,13 +923,9 @@ class ReadonlyLevelDbAdapter:
         self._memtable: dict[bytes, tuple[int, int, bytes]] = {}
         wal_files = []
         for filename in os.listdir(db_path):
-            match = re.fullmatch(r"(\d{6,})\.log", filename)
-            if not match:
-                continue
-            file_number = int(match.group(1))
-            if file_number < (self._manifest.log_number or 0) and file_number != self._manifest.prev_log_number:
-                continue
-            wal_files.append((file_number, filename))
+            file_number = self._manifest.live_log_number(filename)
+            if file_number is not None:
+                wal_files.append((file_number, filename))
         wal_files.sort()
         self._wal_names = [filename for _file_number, filename in wal_files]
         # Newest sequence in the MANIFEST or any replayed batch; a writer must
@@ -905,7 +956,7 @@ class ReadonlyLevelDbAdapter:
         self._metadata_digests.append((os.path.basename(path), size, hashlib.blake2b(data, digest_size=16).digest()))
         return data
 
-    def content_token(self) -> tuple:
+    def content_token(self) -> _ContentToken:
         """Identify the database state this reader sees, e.g. as a cache key.
 
         The MANIFEST and the replayed logs can change while an engine runs, so
@@ -925,13 +976,15 @@ class ReadonlyLevelDbAdapter:
                     raise WorldChangedWhileReadingError(table._path)
         if self._content_token is None:
             tables = []
-            unopened = {}
+            unopened: dict[int, tuple[str, _TableIdentity]] = {}
             for file_no in sorted({file_no for files in self._files.values() for file_no in files}):
-                table = self._tables.get(file_no)
-                if table is not None:
+                cached = self._tables.get(file_no)
+                if cached is not None:
                     # The pathname can already refer to a replacement while an
                     # open handle still reads the old table (also after compaction).
-                    tables.append((file_no, os.path.splitext(table._path)[1][1:], *table._identity))
+                    if cached._identity is None:
+                        raise WorldChangedWhileReadingError(cached._path)
+                    tables.append((file_no, os.path.splitext(cached._path)[1][1:], *cached._identity))
                     continue
                 for extension in ("ldb", "sst"):
                     try:
@@ -1054,18 +1107,18 @@ class ReadonlyLevelDbAdapter:
     def put(self, key: bytes, value: bytes) -> None:
         raise RuntimeError("Diese Datenbank ist im Readonly-Modus geöffnet; Schreiben ist nicht möglich.")
 
-    def iter_items(self):
+    def iter_items(self) -> Iterator[tuple[bytes, bytes]]:
         """Yield (key, value) pairs, newest version per key, tombstones skipped."""
 
         if self._closed:
             raise RuntimeError("Datenbank ist geschlossen.")
 
-        def memtable_stream():
+        def memtable_stream() -> Iterator[tuple[bytes, int, int, bytes]]:
             for user_key in sorted(self._memtable):
                 sequence, entry_type, value = self._memtable[user_key]
                 yield user_key, sequence, entry_type, value
 
-        def table_stream(*file_numbers: int):
+        def table_stream(*file_numbers: int) -> Iterator[tuple[bytes, int, int, bytes]]:
             for file_no in file_numbers:
                 for internal_key, value in self._table(file_no).iter_entries():
                     user_key, sequence, entry_type = _split_internal_key(internal_key)

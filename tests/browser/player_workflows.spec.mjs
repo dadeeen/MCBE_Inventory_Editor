@@ -75,14 +75,14 @@ test("copy keeps target stats and asks to create the target ender chest", async 
     const source = route.request().postDataJSON().player_key === "source";
     return route.fulfill({ json: {
       success: true, player: players[source ? 1 : 0], player_revision: source ? "source-revision" : "target-revision",
-      inventory: {}, ender_chest: source ? { 0: { slot: 0, name: "minecraft:stone", count: 1, damage: 0 } } : {},
+      inventory: {}, ender_chest: source ? { 0: { slot: 0, name: "minecraft:apple", count: 1, damage: 7, source_item_digest: "a".repeat(64) } } : {},
       has_ender_chest: source,
       stats: { pos: source ? [0, 70, 0] : [120, 80, -95], dimension_id: source ? 1 : 0,
         health: source ? 20 : 7, xp_level: source ? 9 : 2, xp_progress: 0.5, food_level: 12, food_saturation: 3, gamemode: 0 },
       protected_nbt: { has_inventory_tag: true, has_ender_chest_tag: source,
         ...(source ? { pos_opaque: true, stat_fields_opaque: { health: "Health" } } : {}) },
       hidden_unknown_slots: { inventory: 0, ender_chest: 0 },
-      items_db: { "minecraft:stone": ["Stein", "Stone"] }, ench_db: {},
+      items_db: { "minecraft:apple": ["Apfel", "Apple"] }, ench_db: {},
       stack_limits: { __default__: 64 }, max_damage: { __default__: 0 },
     } });
   });
@@ -136,6 +136,8 @@ test("copy keeps target stats and asks to create the target ender chest", async 
   expect(savedPayload.allow_create_ender_chest).toBe(true);
   expect(savedPayload.stats).toEqual({ xp_level: 9 });
   expect(savedPayload.ender_chest).toHaveLength(1);
+  expect(savedPayload.ender_chest[0]).toMatchObject({ damage: 7, source_player_key: "source", source_item_digest: "a".repeat(64) });
+  expect(savedPayload.ender_chest[0]).not.toHaveProperty("source_damage");
   expect(browserErrors).toEqual([]);
 });
 
@@ -681,6 +683,16 @@ test("safe local-to-multiplayer migration is directly accessible and writes afte
     element.scrollWidth <= element.clientWidth + 1
   ));
   expect(migrationResultFits).toBe(true);
+  await page.route("**/api/player/state_transfer", route => route.fulfill({
+    json: { success: true, no_op: true, backup_file: null, write_committed: false, world_changed: false },
+  }));
+  await page.locator("#btnPreviewStateTransfer").click();
+  await page.locator("#btnApplyStateTransfer").click();
+  await page.locator("#confirmOk").click();
+  await expect(page.locator("#stateTransferPreview")).toContainText("nichts geschrieben und kein Backup erstellt");
+  await expect(page.locator("#stateTransferPreview .state-transfer-result-path")).toHaveCount(0);
+  await expect(page.locator("#btnApplyStateTransfer")).toHaveText("Keine Änderungen");
+  await expect(page.locator("#btnApplyStateTransfer")).toBeDisabled();
   await page.locator("#playerTransferDialog [data-close-player-tool]").click();
 
   await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();

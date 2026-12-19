@@ -104,14 +104,17 @@ def test_partial_publication_distinguishes_changed_checked_sections_from_failure
 def test_partial_publication_counts_only_source_identities_checked_in_this_run(updater, monkeypatch, changed):
     from mcbe_editor.update_db_report import REPORT_PREFIX
 
-    learn = {"stone": "Stone"}
-    stamp = {"microsoft_item_listing_content_hash": "a" * 64, "microsoft_item_listing_count": 1}
+    learn = {"stone": "Stone", **{f"test_item_{idx}": f"Test Item {idx}" for idx in range(999)}}
+    stamp = {
+        "microsoft_item_listing_content_hash": "a" * 64,
+        "microsoft_item_listing_count": len(learn),
+        "microsoft_item_listing_fetched_at": "fixture",
+        "microsoft_item_listing_url": updater_script.MICROSOFT_ITEM_LISTINGS_URL,
+    }
     wiki = {"wiki_revision_id": 123}
-    monkeypatch.setattr(
-        updater_script,
-        "resolve_microsoft_item_listing_snapshot",
-        lambda **_kwargs: (learn, {**stamp, "microsoft_item_listing_items_hash": item_db_verification.item_listing_sha256(learn)}),
-    )
+    monkeypatch.setattr(updater_script, "ITEM_LISTING_CACHE_PATH", updater_script.CACHE_DIR / item_db_verification.ITEM_LISTING_CACHE_FILENAME)
+    monkeypatch.setattr(updater_script, "resolve_microsoft_item_listing_snapshot", _RESOLVE_LISTING)
+    updater_script.write_microsoft_item_listing_cache(learn, stamp)
     monkeypatch.setattr(updater_script, "optional_wiki_enchantment_check", lambda enabled, _levels: wiki if enabled else None)
     assert updater.run("--check-wiki")[0] == 0
     members = _members()
@@ -125,6 +128,7 @@ def test_partial_publication_counts_only_source_identities_checked_in_this_run(u
         wiki["wiki_revision_id"] += 1
     elif changed == "learn_page_only":
         stamp["microsoft_item_listing_content_hash"] = "b" * 64
+    updater_script.write_microsoft_item_listing_cache(learn, stamp)
     expected_change = changed in {"learn_labels", "wiki_revision"}
     before = updater.snapshot()
     code, preview = updater.run("--dry-run", *options)
@@ -556,6 +560,7 @@ def test_update_db_frontend_disables_controls_and_ignores_duplicate_run():
 
 def _record_review_plan(review_cache, scope=None, blocked=None):
     item_db_verification.record_update_review_plan(
+        result_hash="a" * 64,
         update_cache_dir=review_cache.cache_dir,
         item_db_path=review_cache.item_db_path,
         source_version_path=review_cache.source_version_path,
@@ -784,6 +789,7 @@ def test_cached_apply_never_publishes_items_or_fetches_online_when_required_list
     deps, _calls = _real_cached_updater_deps(updater, monkeypatch)
     # Even a manually constructed plan cannot authorize consuming invalid data.
     item_db_verification.record_update_review_plan(
+        result_hash="a" * 64,
         update_cache_dir=updater_script.CACHE_DIR,
         item_db_path=updater_script.ITEM_DB_PATH,
         source_version_path=updater_script.SOURCE_VERSION_JSON,

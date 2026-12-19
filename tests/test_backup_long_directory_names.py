@@ -8,11 +8,12 @@ from pathlib import Path
 import pytest
 
 from mcbe_editor import backup
+from tests.backup_fixtures import write_backup_db
 
 
 def _world(tmp_path, monkeypatch, name, *, sibling_backups=False):
     world = tmp_path / name
-    (world / "db").mkdir(parents=True)
+    write_backup_db(world)
     (world / "db" / "data.bin").write_bytes(b"original")
     (world / "levelname.txt").write_text("Short display name", encoding="utf-8")
     monkeypatch.setenv("MCBE_BACKUP_ROOT", str(tmp_path / "backups"))

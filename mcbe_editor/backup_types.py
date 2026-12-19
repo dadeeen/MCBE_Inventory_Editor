@@ -15,6 +15,8 @@ class BackupDescriptor(TypedDict):
     mtime: float
     created_at: datetime | None
     sort_timestamp: float
+    mtime_ns: int
+    restorable: bool
     kind: str
     kind_label: str
     retention_class: str
@@ -32,7 +34,8 @@ class BackupListEntry(TypedDict):
     kind_label: str
     retention_class: str
     restore_source: str | None
-    sort_timestamp: NotRequired[float]
+    restorable: bool
+    sort_key: NotRequired[tuple[float, int, str]]
 
 
 class BackupCreateResult(TypedDict):

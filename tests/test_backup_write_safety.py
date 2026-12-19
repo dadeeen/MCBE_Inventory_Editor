@@ -16,12 +16,13 @@ from mcbe_editor.item_data import ENCHANTMENTS, ITEMS
 from mcbe_editor.players import encode_player_key
 from mcbe_editor.services import BedrockEditorService
 from mcbe_editor.world import LOCAL_PLAYER_KEY
+from tests.backup_fixtures import LEVELDB_FILES, write_backup_db
 
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     root = tmp_path / "world"
-    (root / "db").mkdir(parents=True)
+    write_backup_db(root)
     (root / "db" / "a.bin").write_bytes(b"old-a")
     (root / "db" / "b.bin").write_bytes(b"old-b")
     monkeypatch.setenv("MCBE_BACKUP_ROOT", str(tmp_path / "backups"))
@@ -285,7 +286,7 @@ def test_new_backup_directory_entries_are_synced(tmp_path, monkeypatch):
 def test_world_keyword_argument_and_full_backup_remain_supported(world):
     archive_path = backup.create_backup(world_path=str(world), prune_after=False)
     with zipfile.ZipFile(archive_path) as archive:
-        assert set(archive.namelist()) == {"db/", "db/a.bin", "db/b.bin"}
+        assert set(archive.namelist()) == {"db/", "db/a.bin", "db/b.bin", *LEVELDB_FILES}
     entries = backup.list_backups(world_path=str(world))
     assert entries[0]["filename"] == Path(archive_path).name
 

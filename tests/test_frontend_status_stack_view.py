@@ -59,6 +59,7 @@ def test_frontend_status_stack_view_builds_models_and_escapes_html() -> None:
             assert.strictEqual(warningModel.severity, "warning");
             assert.strictEqual(warningModel.headline, "Meldungen");
             assert.strictEqual(warningModel.summary, "Achtung <prüfen>");
+            assert.strictEqual(warningModel.ariaLabel, "Meldungen: Achtung <prüfen>. 1 offen.");
 
             const warningWithNewSuccess = view.statusStackModel({
                 visibleNotices: [
@@ -68,6 +69,7 @@ def test_frontend_status_stack_view_builds_models_and_escapes_html() -> None:
             });
             assert.strictEqual(warningWithNewSuccess.severity, "warning");
             assert.strictEqual(warningWithNewSuccess.summary, "Neustart erforderlich.");
+            assert.strictEqual(warningWithNewSuccess.ariaLabel, "Meldungen: Neustart erforderlich. 1 offen.");
             assert.strictEqual(warningWithNewSuccess.liveMessage, "Erfolgreich: Icon-Update erfolgreich.");
 
             const warningHtml = view.statusStackPanelHtml(warningModel.entries);

@@ -58,6 +58,7 @@
     }
 
     function backupKindLabel(backup = {}) {
+        if (backup.restorable === false) return t("Keine vollständige Bedrock-Welt");
         // Der Server liefert kind_label bewusst in der Quellsprache. Übersetzt
         // wird an der Anzeigegrenze über die stabile kind-Kennung, damit die
         // API-Sprache nie die aktive Seitensprache überschreibt.
@@ -69,6 +70,7 @@
     }
 
     function backupKindExplanation(backup = {}) {
+        if (backup.restorable === false) return t("Dieses Archiv kann nicht wiederhergestellt werden. Es zählt nicht zum Backup-Limit und bleibt bei der automatischen Bereinigung erhalten.");
         // Das Label sagt, wann ein Archiv entstand -- die Aufbewahrungsregel
         // dahinter ist aber das, was bei der Auswahl zählt: nur manuelle
         // Backups überleben jede Rotation, und Pre-Restore-Archive haben ein
@@ -111,7 +113,13 @@
         const kindLabel = backupKindLabel(backup);
         const kindExplanation = backupKindExplanation(backup);
         const deleteTitle = readOnly ? t("Read-Only-Modus: Backups können nicht gelöscht werden.") : t("Backup löschen");
-        const kindClass = `backup-kind backup-kind-${escapeHtml(backup.kind || "legacy")}`;
+        const unavailable = backup.restorable === false;
+        const kindClass = `backup-kind backup-kind-${unavailable ? "invalid" : escapeHtml(backup.kind || "legacy")}`;
+        // The global write gate can re-enable restore buttons. An unrecognized
+        // archive must never enter that group or receive a restore handler.
+        const restoreButton = unavailable
+            ? `<button class="btn btn-secondary btn-sm" type="button" disabled>${t("Wiederherstellen")}</button>`
+            : `<button class="btn btn-secondary btn-sm restore-btn" type="button" data-backup-filename="${escapeHtml(backup.filename)}">🔄 ${t("Wiederherstellen")}</button>`;
         const titleLineContents = `<span class="${kindClass}">${escapeHtml(kindLabel)}</span>
                     <span class="backup-filename" title="${escapeHtml(backup.filename)}">${escapeHtml(backup.filename)}</span>`;
         const titleBlock = kindExplanation
@@ -126,7 +134,7 @@
                 <span class="backup-meta"><span${backupTimestampTitle(backup)}>${escapeHtml(backupTimestamp(backupIsoTimestamp(backup), backup.date))}</span> &nbsp;•&nbsp; ${escapeHtml(backup.size_mb)} MB</span>
             </div>
             <div class="backup-actions">
-                <button class="btn btn-secondary btn-sm restore-btn" type="button" data-backup-filename="${escapeHtml(backup.filename)}">🔄 ${t("Wiederherstellen")}</button>
+                ${restoreButton}
                 <button class="btn btn-secondary btn-sm delete-backup-btn" type="button" data-delete-backup-filename="${escapeHtml(backup.filename)}" title="${escapeHtml(deleteTitle)}"${readOnly ? " disabled" : ""}>🗑 ${t("Löschen")}</button>
             </div>
         </div>`;

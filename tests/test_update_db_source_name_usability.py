@@ -75,7 +75,7 @@ def test_percent_signs_in_display_fallbacks_are_preserved(monkeypatch, kind):
     names = ("100% eigener Name", "100% custom name")
     old = {identifier: names} if kind == "existing" else {"minecraft:legacy_probe": names} if kind == "alias" else {}
     if kind == "curated":
-        monkeypatch.setitem(update_db._bundled_limits["items"], identifier, names)
+        monkeypatch.setitem(update_db._bundled_limits()["items"], identifier, names)
     aliases = {"future_probe": "legacy_probe"}
 
     merged = update_db.merge_items(old, {}, {}, {}, aliases)

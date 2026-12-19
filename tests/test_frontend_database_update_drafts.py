@@ -49,6 +49,7 @@ function createHarness() {
     const playerController = context.window.MCBEPlayerLoadController.createPlayerLoadController({
         getState: () => state,
         setState: patch => Object.assign(state, patch),
+        loadLocalIconIndex: context.loadLocalIconIndex,
         hasUnsavedChanges: () => context.hasUnsavedChanges(),
         discardEditorDrafts: () => {
             calls.discarded++;

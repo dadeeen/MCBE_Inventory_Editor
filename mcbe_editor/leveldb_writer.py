@@ -50,6 +50,7 @@ from typing import BinaryIO, NoReturn
 from .db_state import CommittedDbChange
 from .i18n import t
 from .leveldb_readonly import (
+    _BYTEWISE_COMPARATOR,
     _LOG_BLOCK_SIZE,
     _MAX_METADATA_BYTES,
     _MAX_SEQUENCE,
@@ -84,7 +85,6 @@ else:  # pragma: no cover - POSIX
 # patch os.name to exercise platform-specific messages.
 _WINDOWS = os.name == "nt"
 _LOG_HEADER_SIZE = 7
-_BYTEWISE_COMPARATOR = b"leveldb.BytewiseComparator"
 _MAX_SLICE_BYTES = 0xFFFFFFFF
 _MAX_FILE_NUMBER = (1 << 64) - 1
 # Lazy upper bound shared by all tables in one session, not a preallocation.
@@ -502,14 +502,7 @@ class LevelDbWriter(ReadonlyLevelDbAdapter):
 
     def _check_writable(self) -> None:
         manifest = self._manifest
-        if manifest.comparator not in (None, _BYTEWISE_COMPARATOR):
-            raise CorruptDatabaseError(f"Nicht unterstützter LevelDB-Comparator: {manifest.comparator!r}")
-        if manifest.log_number is None or manifest.next_file_number is None or manifest.last_sequence is None:
-            raise CorruptDatabaseError("Das MANIFEST enthält keine vollständigen Datei- und Sequenzzähler.")
-        if manifest.next_file_number <= max(manifest.log_number, manifest.prev_log_number or 0):
-            # Otherwise a new WAL can be below the recovery cutoff: the write
-            # succeeds in this session but vanishes when the world is reopened.
-            raise CorruptDatabaseError(t("Das MANIFEST enthält widersprüchliche Dateizähler."))
+        manifest.validate_for_write()
         for files in manifest.files.values():
             for file_no in files:
                 for extension in ("ldb", "sst"):

@@ -14,7 +14,28 @@
         return JSON.stringify(fields(before)) === JSON.stringify(fields(after));
     }
 
-    function changeLabel(before, after) {
+    function replacementLoss(item, itemDisplayName = child => child.name) {
+        if (!item) return "";
+        const data = (item.special_edit || item.special_item)?.data;
+        if (data?.items?.length) {
+            const contents = data.items.slice(0, 3).map(child => itemDisplayName(child)).join(", ");
+            return t("Inhalt geht verloren") + " (" + contents + (data.items.length > 3 ? ", …" : "") + ")";
+        }
+        if (data?.pages?.length || data?.title || data?.author) return t("Buchinhalt geht verloren");
+        if (data?.patterns?.length || data?.type) return t("Bannermuster gehen verloren");
+        if (data?.explosions?.length || data?.flight > 1) return t("Feuerwerksdaten gehen verloren");
+        if (item.has_preserved_nbt || item.has_protected_nbt || item.item_tag_opaque || item.has_unknown_enchantments
+            || item.display_name || item.lore?.length || item.enchantments?.length || item.entity_variant_edit) {
+            return t("Zusatzdaten des bisherigen Items gehen verloren");
+        }
+        return "";
+    }
+
+    function changeLabel(before, after, itemDisplayName) {
+        if (after?.replace_original_nbt) {
+            const loss = replacementLoss(before, itemDisplayName);
+            if (loss) return loss;
+        }
         if (!after?.special_edit || JSON.stringify(before?.special_edit) === JSON.stringify(after.special_edit)) return "";
         const kind = after.special_edit.kind;
         if (["bundle", "shulker"].includes(kind)) return t("Container-Inhalte geändert");
@@ -186,5 +207,5 @@
         }
         return { kind, label, data, editable, searchContents, weight, contentWeight, childCountLimit, validate, apply, cleanChild, withChild, transferChild, schema };
     }
-    window.MCBESpecialItemLogic = { createModel, clone, sameUserFields, changeLabel };
+    window.MCBESpecialItemLogic = { createModel, clone, sameUserFields, changeLabel, replacementLoss };
 }());

@@ -1048,10 +1048,19 @@ def _sync_attribute_stat(player_tag, field_name: str, value):
     entry["Current"] = tag
 
 
+def _enchantment_integer(tag) -> int | None:
+    # Legacy numeric strings and integral floats can be edited. A fractional
+    # value must never be truncated into a different, apparently known entry.
+    if isinstance(tag, (nbt.FloatTag, nbt.DoubleTag)) and not tag.py_data.is_integer():
+        return None
+    return _optional_int_from_tag(tag)
+
+
 def _enchantment_id_from_tag(ench_tag) -> int:
     if not hasattr(ench_tag, "get"):
         return -1
-    return _safe_int_from_tag(ench_tag.get("id"), -1)
+    value = _enchantment_integer(ench_tag.get("id"))
+    return -1 if value is None else value
 
 
 def _enchantment_level_from_tag(ench_tag) -> int:
@@ -1079,8 +1088,8 @@ def _editable_known_enchantment_values(ench_tag, enchantments_db=None) -> tuple[
         return None
     if raw_id is None or raw_level is None:
         return None
-    ench_id = _optional_int_from_tag(raw_id)
-    ench_level = _optional_int_from_tag(raw_level)
+    ench_id = _enchantment_integer(raw_id)
+    ench_level = _enchantment_integer(raw_level)
     if ench_id not in enchantments_db or ench_level is None:
         return None
     try:
@@ -2112,7 +2121,7 @@ def _read_item_slot(item, default=None):
         return default
 
 
-def _item_entry_has_editable_shape(item) -> bool:
+def _item_entry_has_editable_shape(item, *, require_slot=True) -> bool:
     """Return whether an inventory entry can be represented as a visible item.
 
     Bedrock/add-ons may theoretically place non-compound entries, entries
@@ -2125,18 +2134,20 @@ def _item_entry_has_editable_shape(item) -> bool:
 
     if not _is_compound_tag(item):
         return False
-    if "Slot" not in item:
+    if require_slot and "Slot" not in item:
         return False
     if _item_control_field_type_issues(item):
         return False
-    name = str(get_tag_value(item.get("Name"), "")).strip()
-    if not name or name.lower() in {"air", "minecraft:air"}:
+    # The browser submits the whole inventory. Anything that cannot pass the
+    # wire format even unchanged must take the protected, byte-preserving path.
+    name = str(get_tag_value(item.get("Name"), "")).strip().lower()
+    if name == "minecraft:air" or len(name) > MAX_TEXT_LENGTH or not ITEM_ID_RE.fullmatch(name):
         return False
     try:
         count = int(get_tag_value(item.get("Count"), None))
     except (OverflowError, TypeError, ValueError):
         return False
-    return count > 0
+    return 0 < count <= MAX_BEDROCK_STACK_COUNT
 
 
 def _item_entry_is_empty_placeholder(item) -> bool:
@@ -2795,7 +2806,12 @@ def apply_editable_item_tags(item_compound, item_data, enchantments_db=None):
         list_name = original_enchantment_list_for_id.get(ench["id"], default_list_name)
         if list_name is None:
             raise ValueError(OPAQUE_ENCHANTMENT_TAG_ERROR)
-        ench_tag = _copy_enchantment_tag_with_level(original_enchantment_tags.get(ench["id"]), ench["id"], ench["lvl"])
+        if original_enchantment_levels.get(ench["id"]) == ench["lvl"]:
+            # A sibling edit may rebuild this list. Keep the untouched entry's
+            # exact types and raw strings from the already detached item.
+            ench_tag = original_enchantment_tags[ench["id"]]
+        else:
+            ench_tag = _copy_enchantment_tag_with_level(original_enchantment_tags.get(ench["id"]), ench["id"], ench["lvl"])
         edited_by_list[list_name].append(ench_tag)
         if ench["id"] in original_enchantment_list_for_id:
             edited_tag_for_id[ench["id"]] = ench_tag
@@ -3084,7 +3100,7 @@ def _apply_entity_variant_edit(item_compound, validated_item, base_item_tag, dup
         _apply_tropical_fish_variant_edit(item_compound, edit)
 
 
-def _protected_only_item_slots(original_sequence, valid_slots) -> set[int]:
+def _original_item_slot_sets(original_sequence, valid_slots) -> tuple[set[int], set[int]]:
     original_editable_slots = set()
     original_protected_slots = set()
     for original_item in original_sequence:
@@ -3097,7 +3113,7 @@ def _protected_only_item_slots(original_sequence, valid_slots) -> set[int]:
                 continue
             else:
                 original_protected_slots.add(original_slot)
-    return original_protected_slots - original_editable_slots
+    return original_editable_slots, original_protected_slots - original_editable_slots
 
 
 def _check_item_enchantment_compatibility(name, validated_item, base_item_tag, enchantments_db, duplicate_label, slot):
@@ -3316,9 +3332,11 @@ def _build_item_compound(base_item_tag, validated_item, duplicate_label, is_ende
     return item_compound
 
 
-def _merge_items_into_original_sequence(original_sequence, valid_slots, new_items_by_slot, *, preserved_slots=()):
+def _merge_items_into_original_sequence(original_sequence, valid_slots, new_items_by_slot, *, occupied_slots, preserved_slots=()):
     result_items = []
     emitted_slots = set()
+    # A placeholder and a real item can share a slot. Only use a placeholder
+    # for insertion if no occupied record owns the position in the sequence.
     for original_item in original_sequence:
         slot = _read_item_slot(original_item)
         if slot in preserved_slots:
@@ -3329,13 +3347,11 @@ def _merge_items_into_original_sequence(original_sequence, valid_slots, new_item
             continue
         if slot in valid_slots:
             if _item_entry_is_empty_placeholder(original_item):
-                if slot in new_items_by_slot and slot not in emitted_slots:
+                if slot in occupied_slots or slot not in new_items_by_slot:
+                    result_items.append(original_item.copy())
+                elif slot not in emitted_slots:
                     result_items.append(new_items_by_slot[slot])
                     emitted_slots.add(slot)
-                elif slot not in new_items_by_slot:
-                    # Preserve empty fixed-list placeholders to avoid normalizing
-                    # Bedrock's inventory shape when the user did not touch them.
-                    result_items.append(original_item.copy())
                 continue
             if not _item_entry_has_editable_shape(original_item):
                 # The UI cannot show this valid-slot entry safely. Preserve it

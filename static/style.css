@@ -1700,8 +1700,13 @@ body {
     color: var(--accent);
 }
 
+.backup-kind-invalid,
 .backup-kind-pre_restore {
     color: var(--warning-color, #f2c94c);
+}
+
+.backup-title-line:has(.backup-kind-invalid) {
+    flex-wrap: wrap;
 }
 
 .backup-filename {

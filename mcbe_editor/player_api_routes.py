@@ -300,7 +300,7 @@ def transfer_player_state(data: dict, deps: PlayerRouteDeps):
                 "backup_file": result.get("backup_file"),
                 "direction": result.get("direction"),
                 "source_deleted": False,
-                "world_changed": True,
+                "world_changed": result["world_changed"],
             },
         )
         return deps.jsonify(result)

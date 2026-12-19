@@ -14,6 +14,7 @@ from mcbe_editor.backup import (
     resolve_backup_path,
     validate_zip_members,
 )
+from tests.backup_fixtures import LEVELDB_FILES, add_backup_db, write_backup_db
 
 
 def _try_symlink(testcase: unittest.TestCase, target: Path, link: Path, *, target_is_directory: bool = False) -> None:
@@ -120,7 +121,7 @@ class TestListBackups(unittest.TestCase):
             backups_dir.mkdir(parents=True)
             for path in (backups_dir / "b.zip", backups_dir / "a.zip"):
                 with zipfile.ZipFile(path, "w") as archive:
-                    archive.writestr("db/CURRENT", path.stem)
+                    add_backup_db(archive)
             (backups_dir / "c.txt").write_text("not a zip")
             os.utime(backups_dir / "a.zip", (100, 100))
             os.utime(backups_dir / "b.zip", (200, 200))
@@ -143,7 +144,7 @@ class TestListBackups(unittest.TestCase):
             backups_dir = Path(get_backups_dir(str(world)))
             backups_dir.mkdir(parents=True)
             with zipfile.ZipFile(backups_dir / "real.zip", "w") as archive:
-                archive.writestr("db/CURRENT", "real")
+                add_backup_db(archive)
             outside = Path(tmp) / "outside.zip"
             outside.write_text("external")
             _try_symlink(self, outside, backups_dir / "linked.zip")
@@ -176,7 +177,8 @@ def test_unreadable_zip_members_do_not_break_listing_or_count_for_retention(tmp_
         pytest.importorskip("compression.zstd")
         compression = zipfile.ZIP_ZSTANDARD
     with zipfile.ZipFile(valid, "w", compression=compression) as archive:
-        archive.writestr("db/CURRENT", b"synthetic-manifest" * 100)
+        archive.writestr("db/test.dat", b"synthetic-manifest" * 100)
+        add_backup_db(archive)
     backup._verify_zip_integrity(valid)
     raw = bytearray(valid.read_bytes())
     local, central = raw.index(b"PK\x03\x04"), raw.index(b"PK\x01\x02")
@@ -234,7 +236,7 @@ def test_valid_backup_with_overflowing_optional_date_uses_file_time(tmp_path, mo
     folder.mkdir(parents=True)
     path = folder / "valid.zip"
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("db/CURRENT", b"synthetic-manifest")
+        add_backup_db(archive)
         archive.comment = json.dumps({"schema_version": 1, "kind": "automatic", "created_at": created_at}).encode()
     os.utime(path, (1000, 1000))
     backup._verify_zip_integrity(path)
@@ -269,7 +271,7 @@ class TestCreateBackupConsistency(unittest.TestCase):
 
         with TemporaryDirectory() as tmp:
             world = Path(tmp) / "world"
-            (world / "db").mkdir(parents=True)
+            write_backup_db(world)
             (world / "db" / "file.dat").write_text("data")
             (world / "resource_packs" / "empty_pack_folder").mkdir(parents=True)
 
@@ -318,19 +320,18 @@ def test_backup_at_restore_limits_can_be_created_and_restored(tmp_path, monkeypa
     from mcbe_editor import backup
 
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_bytes(b"manifest")
+    write_backup_db(world)
     payload = world / "db" / "payload"
     payload.write_bytes(b"x" * 32)
     monkeypatch.setenv("MCBE_BACKUP_ROOT", str(tmp_path / "backups"))
-    monkeypatch.setattr(backup, "MAX_BACKUP_UNCOMPRESSED_MB", 40 / (1024 * 1024))
-    monkeypatch.setattr(backup, "MAX_BACKUP_MEMBERS", 3)
+    monkeypatch.setattr(backup, "MAX_BACKUP_UNCOMPRESSED_MB", (32 + sum(map(len, LEVELDB_FILES.values()))) / (1024 * 1024))
+    monkeypatch.setattr(backup, "MAX_BACKUP_MEMBERS", len(LEVELDB_FILES) + 2)
 
     created = Path(backup.create_backup(str(world)))
     payload.write_bytes(b"y" * 32)
     backup.restore_backup(str(world), created.name)
     assert payload.read_bytes() == b"x" * 32
-    assert (world / "db" / "CURRENT").read_bytes() == b"manifest"
+    assert (world / "db" / "CURRENT").read_bytes() == LEVELDB_FILES["db/CURRENT"]
 
 
 def test_backup_stores_leveldb_tables_without_recompressing_them(tmp_path, monkeypatch):
@@ -341,8 +342,7 @@ def test_backup_stores_leveldb_tables_without_recompressing_them(tmp_path, monke
     files = {
         "db/000005.ldb": os.urandom(4096),
         "db/000006.SST": os.urandom(4096),
-        "db/000007.log": b"log " * 1024,
-        "db/CURRENT": b"MANIFEST-000004\n",
+        **LEVELDB_FILES,
         "level.dat": b"level " * 512,
     }
     for name, data in files.items():
@@ -355,8 +355,7 @@ def test_backup_stores_leveldb_tables_without_recompressing_them(tmp_path, monke
     assert compression == {
         "db/000005.ldb": zipfile.ZIP_STORED,
         "db/000006.SST": zipfile.ZIP_STORED,
-        "db/000007.log": zipfile.ZIP_DEFLATED,
-        "db/CURRENT": zipfile.ZIP_DEFLATED,
+        **dict.fromkeys(LEVELDB_FILES, zipfile.ZIP_DEFLATED),
         "level.dat": zipfile.ZIP_DEFLATED,
     }
 
@@ -423,7 +422,7 @@ class TestRestoreBackup(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             world_dir = root / "world"
-            (world_dir / "db").mkdir(parents=True)
+            write_backup_db(world_dir)
             (world_dir / "db" / "state.dat").write_text("backup", encoding="utf-8")
             backup_path = create_backup(str(world_dir))
             (world_dir / "db" / "state.dat").write_text("current", encoding="utf-8")
@@ -457,7 +456,7 @@ class TestRestoreBackup(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             world_dir = root / "world"
-            (world_dir / "db").mkdir(parents=True)
+            write_backup_db(world_dir)
             (world_dir / "db" / "state.dat").write_text("backup", encoding="utf-8")
             backup_path = create_backup(str(world_dir))
             (world_dir / "db" / "state.dat").write_text("current", encoding="utf-8")
@@ -595,7 +594,7 @@ class TestRestoreBackup(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             world_dir = root / "world"
-            (world_dir / "db").mkdir(parents=True)
+            write_backup_db(world_dir)
             (world_dir / "db" / "state.dat").write_text("backup", encoding="utf-8")
             backup_path = create_backup(str(world_dir))
             (world_dir / "db" / "state.dat").write_text("current", encoding="utf-8")
@@ -629,7 +628,7 @@ class TestRestoreBackup(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             world_dir = root / "world"
-            (world_dir / "db").mkdir(parents=True)
+            write_backup_db(world_dir)
             (world_dir / "db" / "state.dat").write_text("backup", encoding="utf-8")
             backup_path = create_backup(str(world_dir))
             (world_dir / "db" / "state.dat").write_text("current", encoding="utf-8")
@@ -694,7 +693,7 @@ class TestRestoreBackup(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             world_dir = Path(tmp) / "world"
             world_dir.mkdir()
-            (world_dir / "db").mkdir()
+            write_backup_db(world_dir)
             (world_dir / "db" / "file1.dat").write_text("file1_data")
             (world_dir / "levelname.txt").write_text("My World")
 
@@ -724,7 +723,7 @@ class TestRestoreBackup(unittest.TestCase):
 
         with TemporaryDirectory() as tmp:
             world_dir = Path(tmp) / "world"
-            (world_dir / "db").mkdir(parents=True)
+            write_backup_db(world_dir)
             (world_dir / "db" / "file1.dat").write_text("backup_data")
             (world_dir / "levelname.txt").write_text("Backup World")
 
@@ -757,7 +756,7 @@ class TestRestoreBackup(unittest.TestCase):
 
         with TemporaryDirectory() as tmp:
             world_dir = Path(tmp) / "world"
-            (world_dir / "db").mkdir(parents=True)
+            write_backup_db(world_dir)
             (world_dir / "db" / "file.dat").write_text("backup-data")
 
             backup_path = create_backup(str(world_dir))
@@ -772,7 +771,7 @@ class TestRestoreBackup(unittest.TestCase):
 
         with TemporaryDirectory() as tmp:
             world_dir = Path(tmp) / "world"
-            (world_dir / "db").mkdir(parents=True)
+            write_backup_db(world_dir)
             (world_dir / "db" / "file.dat").write_text("selected-backup")
             selected_path = create_backup(str(world_dir))
             snapshot_path = snapshot_backup_for_restore(str(world_dir), selected_path)
@@ -798,7 +797,7 @@ class TestRestoreBackup(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             world_dir = Path(tmp) / "world"
             world_dir.mkdir()
-            (world_dir / "db").mkdir()
+            write_backup_db(world_dir)
             (world_dir / "db" / "file.dat").write_text("backup-data")
             backup_path = create_backup(str(world_dir))
             backup_filename = os.path.basename(backup_path)
@@ -821,7 +820,7 @@ class TestRestoreBackup(unittest.TestCase):
             parent = Path(tmp)
             world_dir = parent / "world"
             world_dir.mkdir()
-            (world_dir / "db").mkdir()
+            write_backup_db(world_dir)
             (world_dir / "db" / "file.dat").write_text("backup-data")
 
             backup_path = create_backup(str(world_dir))
@@ -866,7 +865,7 @@ class TestBackupRetention(unittest.TestCase):
 
         with TemporaryDirectory() as tmp, patch.dict(os.environ, {"MCBE_MAX_BACKUPS_PER_WORLD": "1"}, clear=False):
             world = Path(tmp) / "world"
-            (world / "db").mkdir(parents=True)
+            write_backup_db(world)
             (world / "db" / "file.dat").write_text("before")
             first = create_backup(str(world))
 
@@ -884,7 +883,7 @@ class TestBackupRetention(unittest.TestCase):
 
         with TemporaryDirectory() as tmp, patch.dict(os.environ, {"MCBE_MAX_BACKUPS_PER_WORLD": "1"}, clear=False):
             world = Path(tmp) / "world"
-            (world / "db").mkdir(parents=True)
+            write_backup_db(world)
             (world / "db" / "file.dat").write_text("old")
             old = create_backup(str(world), prune_after=False)
             (world / "db" / "file.dat").write_text("pre-restore")
@@ -901,7 +900,7 @@ class TestBackupRetention(unittest.TestCase):
 
         with TemporaryDirectory() as tmp, patch.dict(os.environ, {"MCBE_MAX_BACKUPS_PER_WORLD": "1"}, clear=False):
             world = Path(tmp) / "world"
-            (world / "db").mkdir(parents=True)
+            write_backup_db(world)
             (world / "db" / "file.dat").write_text("source")
             source = create_backup(str(world), prune_after=False)
             (world / "db" / "file.dat").write_text("pre-restore")
@@ -923,8 +922,7 @@ class TestBackupPreview(unittest.TestCase):
 
         with TemporaryDirectory() as tmp:
             world = Path(tmp) / "world"
-            (world / "db").mkdir(parents=True)
-            (world / "db" / "CURRENT").write_text("manifest")
+            write_backup_db(world)
             (world / "levelname.txt").write_text("Preview World")
 
             backup_path = create_backup(str(world))
@@ -948,7 +946,7 @@ def test_preview_backup_reads_levelname_with_bounded_stream(tmp_path):
     backup = backup_dir / "preview.zip"
     with zipfile.ZipFile(backup, "w") as zf:
         zf.writestr("levelname.txt", "A" * 10_000)
-        zf.writestr("db/CURRENT", "CURRENT")
+        add_backup_db(zf)
 
     preview = preview_backup(str(world), "preview.zip")
 
@@ -1062,7 +1060,7 @@ def test_prune_reports_real_delete_failures_and_continues(tmp_path):
     removable = backups_dir / "old_removable.zip"
     for path in (newest, failed, removable):
         with zipfile.ZipFile(path, "w") as archive:
-            archive.writestr("db/CURRENT", path.stem)
+            add_backup_db(archive)
     os.utime(newest, (30, 30))
     os.utime(failed, (20, 20))
     os.utime(removable, (10, 10))
@@ -1130,8 +1128,7 @@ def test_restore_snapshot_rejects_backup_replaced_after_preview(tmp_path):
     from mcbe_editor.backup import create_backup, preview_backup, snapshot_backup_for_restore
 
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_text("first", encoding="utf-8")
+    write_backup_db(world)
     (world / "levelname.txt").write_text("Previewed A", encoding="utf-8")
     backup_path = Path(create_backup(str(world), prune_after=False))
     preview = preview_backup(str(world), backup_path.name)
@@ -1153,9 +1150,8 @@ def test_restore_snapshot_rejects_preview_token_for_different_world(tmp_path):
 
     world_a = tmp_path / "world_a"
     world_b = tmp_path / "world_b"
-    for world, content in ((world_a, "A"), (world_b, "B")):
-        (world / "db").mkdir(parents=True)
-        (world / "db" / "CURRENT").write_text(content, encoding="utf-8")
+    for world in (world_a, world_b):
+        write_backup_db(world)
 
     backup_a = Path(create_backup(str(world_a), prune_after=False))
     preview_a = preview_backup(str(world_a), backup_a.name)
@@ -1213,9 +1209,9 @@ def test_incomplete_backup_placeholders_are_ignored_by_listing_and_retention(tmp
         backups_dir.mkdir(parents=True, exist_ok=True)
         old_valid = backups_dir / "old.zip"
         new_valid = backups_dir / "new.zip"
-        for path, value in ((old_valid, b"old"), (new_valid, b"new")):
+        for path in (old_valid, new_valid):
             with zipfile.ZipFile(path, "w") as archive:
-                archive.writestr("db/CURRENT", value)
+                add_backup_db(archive)
         placeholder = backups_dir / "crashed.zip"
         placeholder.write_bytes(b"")
         os.utime(old_valid, (1, 1))
@@ -1268,7 +1264,7 @@ def test_corrupt_nonempty_backup_is_ignored_by_listing_and_retention(tmp_path):
         backups_dir.mkdir(parents=True, exist_ok=True)
         valid = backups_dir / "valid.zip"
         with zipfile.ZipFile(valid, "w") as archive:
-            archive.writestr("db/CURRENT", "valid")
+            add_backup_db(archive)
         corrupt = backups_dir / "newer-corrupt.zip"
         corrupt.write_bytes(b"not-a-zip-but-not-empty")
         os.utime(valid, (1, 1))
@@ -1320,10 +1316,11 @@ def test_crc_corrupt_backup_is_ignored_by_listing_and_retention(tmp_path):
         corrupt = backups_dir / "newer-crc-corrupt.zip"
         for archive_path, payload in ((valid, b"valid"), (corrupt, b"corrupt-me")):
             with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_STORED) as archive:
-                archive.writestr("db/CURRENT", payload)
+                archive.writestr("db/test.dat", payload)
+                add_backup_db(archive)
 
         with zipfile.ZipFile(corrupt, "r") as archive:
-            info = archive.getinfo("db/CURRENT")
+            info = archive.getinfo("db/test.dat")
         raw = bytearray(corrupt.read_bytes())
         name_length, extra_length = struct.unpack_from("<HH", raw, info.header_offset + 26)
         data_offset = info.header_offset + 30 + name_length + extra_length
@@ -1389,8 +1386,7 @@ def test_backup_kinds_are_persisted_in_name_comment_and_listing(tmp_path):
     )
 
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_text("manifest", encoding="utf-8")
+    write_backup_db(world)
     (world / "levelname.txt").write_text("Meine Welt", encoding="utf-8")
     kinds = (BACKUP_KIND_AUTOMATIC, BACKUP_KIND_MANUAL, BACKUP_KIND_PRE_RESTORE)
     times = [datetime(2026, 7, 12, 10, index, tzinfo=UTC) for index in range(len(kinds))]
@@ -1446,8 +1442,7 @@ def test_listing_and_preview_expose_iso_utc_timestamps_for_the_ui(tmp_path):
     from mcbe_editor.backup import BACKUP_KIND_MANUAL, create_backup, preview_backup
 
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_text("manifest", encoding="utf-8")
+    write_backup_db(world)
     created = datetime(2026, 7, 12, 10, 0, tzinfo=UTC)
 
     with patch.dict(os.environ, {"MCBE_BACKUP_ROOT": str(tmp_path / "backups")}, clear=False):
@@ -1458,7 +1453,7 @@ def test_listing_and_preview_expose_iso_utc_timestamps_for_the_ui(tmp_path):
         # so the listing has to keep offering the server-rendered string.
         legacy = Path(get_backups_dir(str(world))) / "world_backup_old.zip"
         with zipfile.ZipFile(legacy, "w", compression=zipfile.ZIP_STORED) as archive:
-            archive.writestr("db/CURRENT", b"manifest")
+            add_backup_db(archive)
         legacy_modified = datetime(2025, 11, 9, 8, 7, 6, tzinfo=UTC)
         os.utime(legacy, (legacy_modified.timestamp(), legacy_modified.timestamp()))
 
@@ -1485,8 +1480,7 @@ def test_listing_and_preview_support_pre_epoch_filesystem_timestamps(tmp_path):
     from mcbe_editor.backup import BACKUP_KIND_MANUAL, create_backup, preview_backup
 
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_text("manifest", encoding="utf-8")
+    write_backup_db(world)
     created = datetime(2026, 7, 12, 10, 0, tzinfo=UTC)
 
     with patch.dict(os.environ, {"MCBE_BACKUP_ROOT": str(tmp_path / "backups")}, clear=False):
@@ -1494,7 +1488,7 @@ def test_listing_and_preview_support_pre_epoch_filesystem_timestamps(tmp_path):
             modern = Path(create_backup(str(world), prune_after=False, backup_kind=BACKUP_KIND_MANUAL))
         legacy = Path(get_backups_dir(str(world))) / "world_backup_old.zip"
         with zipfile.ZipFile(legacy, "w", compression=zipfile.ZIP_STORED) as archive:
-            archive.writestr("db/CURRENT", b"manifest")
+            add_backup_db(archive)
 
         filesystem_modified = datetime(1900, 1, 2, 3, 4, 5, tzinfo=UTC)
         timestamp = filesystem_modified.timestamp()
@@ -1530,8 +1524,7 @@ def test_retention_separates_automatic_manual_and_pre_restore_backups(tmp_path):
     )
 
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_text("manifest", encoding="utf-8")
+    write_backup_db(world)
     times = [datetime(2026, 7, 12, 10, minute, tzinfo=UTC) for minute in range(6)]
     env = {
         "MCBE_BACKUP_ROOT": str(tmp_path / "backups"),
@@ -1561,8 +1554,7 @@ def test_metadata_creation_time_controls_listing_and_rotation_not_mtime(tmp_path
     from mcbe_editor.backup import create_backup, list_backups, prune_backups
 
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_text("manifest", encoding="utf-8")
+    write_backup_db(world)
     env = {
         "MCBE_BACKUP_ROOT": str(tmp_path / "backups"),
         "MCBE_MAX_BACKUPS_PER_WORLD": "1",
@@ -1592,8 +1584,7 @@ def test_app_created_backups_do_not_repeat_full_crc_scan_for_list_or_rotation(tm
     from mcbe_editor.backup import create_backup, list_backups, prune_backups
 
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_text("manifest", encoding="utf-8")
+    write_backup_db(world)
     with patch.dict(
         os.environ,
         {
@@ -1661,13 +1652,14 @@ def test_invalid_backup_kind_does_not_block_other_backups(tmp_path, monkeypatch,
     from mcbe_editor.backup import create_backup, get_backups_dir, list_backups, prune_backups
 
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
+    write_backup_db(world)
     (world / "db" / "state.dat").write_bytes(b"current")
     monkeypatch.setenv("MCBE_BACKUP_ROOT", str(tmp_path / "backups"))
     monkeypatch.setenv("MCBE_MAX_BACKUPS_PER_WORLD", "1")
     valid = Path(create_backup(str(world), prune_after=False))
     malformed = Path(get_backups_dir(str(world))) / "legacy.zip"
     with zipfile.ZipFile(malformed, "w") as archive:
+        add_backup_db(archive)
         archive.writestr("db/state.dat", b"old")
         archive.comment = json.dumps({"schema_version": 1, "kind": kind}).encode("utf-8")
 
@@ -1737,7 +1729,7 @@ def test_legacy_backup_crc_is_cached_by_size_and_mtime(tmp_path):
         backups_dir.mkdir(parents=True)
         legacy = backups_dir / "legacy.zip"
         with zipfile.ZipFile(legacy, "w") as archive:
-            archive.writestr("db/CURRENT", "valid")
+            add_backup_db(archive)
 
         with patch(
             "mcbe_editor.backup._verify_zip_integrity",

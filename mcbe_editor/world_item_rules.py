@@ -152,16 +152,18 @@ def inventory_lists(player):
     return tuple(player.get(key) for key in ("Inventory", "EnderChestInventory", "Armor", "Offhand"))
 
 
-def _winter_stacks(item, copies=1):
-    """Yield the Name tag, amount and number of physical copies of each stack."""
+def _restricted_stacks(item, copies=1):
+    """Track version-gated items and existing oversized stacks, even inside containers."""
     if not isinstance(item, nbt.CompoundTag):
         return
     name, count = item.get("Name"), item.get("Count")
     if not isinstance(name, nbt.StringTag) or not isinstance(count, (nbt.ByteTag, nbt.ShortTag, nbt.IntTag, nbt.LongTag)) or count.py_data <= 0:
         return
-    if name.py_data.strip().lower() in DEEP_FREEZE_ITEMS:
+    from .item_data import get_max_stack, is_known_item_id
+
+    item_id = name.py_data.strip().lower()
+    if item_id in DEEP_FREEZE_ITEMS or count.py_data > 1 and is_known_item_id(item_id) and count.py_data > get_max_stack(item_id):
         yield name, count.py_data, copies
-        return
     tag = item.get("tag")
     if not isinstance(tag, nbt.CompoundTag):
         return
@@ -172,13 +174,13 @@ def _winter_stacks(item, copies=1):
         children = tag.get(key)
         if isinstance(children, nbt.ListTag):
             for child in children:
-                yield from _winter_stacks(child, copies * count.py_data)
+                yield from _restricted_stacks(child, copies * count.py_data)
 
 
 def remember_stack_sources(original, clone) -> None:
-    """Bind winter stacks in a byte-exact clone before any container or slot edits."""
+    """Bind restricted stacks in a byte-exact clone before any container or slot edits."""
     if (rule := _world_rule.get()) is not None:
-        for (source, _, _), (copied, _, _) in zip(_winter_stacks(original), _winter_stacks(clone), strict=True):
+        for (source, _, _), (copied, _, _) in zip(_restricted_stacks(original), _restricted_stacks(clone), strict=True):
             rule.copied_sources[id(copied)] = (copied, rule.source_id(source))
 
 
@@ -186,7 +188,7 @@ def _inventory_stacks(lists):
     for items in lists:
         if isinstance(items, nbt.ListTag):
             for item in items:
-                yield from _winter_stacks(item)
+                yield from _restricted_stacks(item)
 
 
 def check_stack_increases(original_lists, player, rule: WorldItemCreation) -> None:
@@ -203,7 +205,7 @@ def check_stack_increases(original_lists, player, rule: WorldItemCreation) -> No
         old_count, old_copies = before.get(origin, (0, 0))
         used[origin] += copies
         item_id = name.py_data.strip().lower()
-        if used[origin] > old_copies or count > old_count:
+        if item_id in DEEP_FREEZE_ITEMS and (used[origin] > old_copies or count > old_count):
             rule.require(item_id)
         # Only existing physical stacks inherit an oversized original count.
         # Small legal copies may precede or follow the one preserved original.

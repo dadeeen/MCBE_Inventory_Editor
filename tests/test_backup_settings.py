@@ -12,6 +12,7 @@ from unittest.mock import Mock
 import pytest
 
 from mcbe_editor import backup, backup_settings
+from tests.backup_fixtures import write_backup_db
 
 
 @pytest.fixture(autouse=True)
@@ -24,8 +25,7 @@ def isolated_settings(tmp_path, monkeypatch):
 
 def _world(tmp_path):
     world = tmp_path / "world"
-    (world / "db").mkdir(parents=True)
-    (world / "db" / "CURRENT").write_bytes(b"MANIFEST-000001\n")
+    write_backup_db(world)
     (world / "db" / "data").write_bytes(b"original")
     return world
 
@@ -176,7 +176,7 @@ def test_restore_space_combines_only_requirements_on_same_volume(tmp_path, monke
         monkeypatch.setattr(backup.os, "stat", volume_stat)
     backup._preflight_restore(str(world), str(created), str(created.parent))
     world_bytes = sum(p.stat().st_size for p in (world / "db").iterdir())
-    expected = [world_bytes, created.stat().st_size + backup._zip_space_estimate(world_bytes, 3)]
+    expected = [world_bytes, created.stat().st_size + backup._zip_space_estimate(world_bytes, 5)]
     assert sizes == (expected if separate_volume else [sum(expected)])
 
 

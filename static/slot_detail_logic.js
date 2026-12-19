@@ -116,7 +116,8 @@
             && Number.isInteger(value) && value === Number(sourceItem?.damage);
         const preserveUnknown = preserved && !supported;
         const error = supported || preserved ? "" : mode === "none"
-            ? t("Für dieses Item ist kein bearbeitbarer Datenwert belegt. Der vorhandene Wert muss unverändert bleiben.")
+            ? sourceItem ? t("Für dieses Item ist kein bearbeitbarer Datenwert belegt. Der vorhandene Wert muss unverändert bleiben.")
+                : t("Für dieses Item ist nur der Datenwert 0 erlaubt.")
             : t("Der Abnutzungs- oder Datenwert liegt außerhalb des erlaubten Bereichs.");
         const remaining = mode === "durability" && supported ? maxDamage - value : null;
         let note = "";
@@ -373,6 +374,7 @@
                 "protected_nbt_summary",
                 "preserved_nbt_summary",
                 "source_item_digest",
+                "source_damage",
                 "root_equipment_source_tag",
                 "root_equipment_source_index",
                 "root_equipment_read_only",

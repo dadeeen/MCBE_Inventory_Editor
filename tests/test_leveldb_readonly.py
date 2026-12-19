@@ -12,6 +12,7 @@ import pytest
 from mcbe_editor.leveldb_readonly import (
     CorruptDatabaseError,
     ReadonlyLevelDbAdapter,
+    WorldChangedWhileReadingError,
     _RECORD_FIRST,
     _RECORD_FULL,
     _RECORD_LAST,
@@ -123,6 +124,24 @@ def _new_file_edit(file_no: int, smallest: bytes, largest: bytes) -> bytes:
         + _length_prefixed(smallest + struct.pack("<Q", (1 << 8) | _TYPE_VALUE))
         + _length_prefixed(largest + struct.pack("<Q", (1 << 8) | _TYPE_VALUE))
     )
+
+
+def test_content_token_rejects_a_cached_table_without_file_identity(tmp_path):
+    db_path = tmp_path / "db"
+    db_path.mkdir()
+    (db_path / "CURRENT").write_text("MANIFEST-000001\n", encoding="utf-8")
+    (db_path / "MANIFEST-000001").write_bytes(_log_record(_varint(_TAG_LOG_NUMBER) + _varint(5) + _new_file_edit(3, b"a", b"z")))
+    (db_path / "000003.ldb").write_bytes(b"table")
+    reader = ReadonlyLevelDbAdapter(str(db_path))
+    try:
+        table = reader._table(3)
+        table._close_handle()
+        table._identity = None
+        with pytest.raises(WorldChangedWhileReadingError):
+            reader.content_token()
+        assert reader._content_token is None
+    finally:
+        reader.close()
 
 
 def test_content_token_changes_exactly_when_a_file_the_reader_uses_changes(tmp_path):

@@ -420,7 +420,7 @@ def test_conflicting_source_cannot_authorize_variant_name_migration(updater, ide
 
 @pytest.mark.parametrize("custom_locale", [0, 1])
 def test_potion_category_classification_does_not_couple_custom_locales(custom_locale):
-    current = list(update_db._bundled_limits["items"]["minecraft:potion"])
+    current = list(update_db._bundled_limits()["items"]["minecraft:potion"])
     current[custom_locale] = "Personal label"
     quality = update_db.item_label_quality(["minecraft:potion"], {"minecraft:potion": current}, {"minecraft:potion": current}, {}, {}, {}, {})
     for index, locale in enumerate(("de", "en")):

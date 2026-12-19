@@ -13,6 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 from mcbe_editor import backup
+from tests.backup_fixtures import LEVELDB_FILES
 
 
 @pytest.fixture
@@ -22,7 +23,7 @@ def restore_world(tmp_path, monkeypatch):
     (world / "db").mkdir(parents=True)
     (world / "resource_packs" / "nested").mkdir(parents=True)
     contents = {
-        "db/CURRENT": b"archived database",
+        **LEVELDB_FILES,
         "levelname.txt": b"Synthetic restore test",
         "resource_packs/nested/data.bin": b"pack contents" * 1000,
     }
