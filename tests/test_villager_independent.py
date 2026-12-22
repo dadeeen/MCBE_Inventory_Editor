@@ -6,7 +6,7 @@ import base64
 import hashlib
 import struct
 import time
-from threading import Event
+from threading import Event, current_thread
 from unittest.mock import Mock
 
 from itsdangerous.timed import TimestampSigner
@@ -206,6 +206,7 @@ def test_cancelled_villager_read_closes_reader_and_releases_world_lock(villager_
     world, original = villager_world
     monkeypatch.setattr(main, "WORLD_READ_JOBS", WorldReadJobs(tmp_path / "read-jobs"))
     started, release, closed = Event(), Event(), Event()
+    worker = None
     original_scan = main.editor_service._villager_directory.snapshot
     original_open = main.editor_service._open_db_readonly
 
@@ -214,15 +215,15 @@ def test_cancelled_villager_read_closes_reader_and_releases_world_lock(villager_
         real_close = db.close
 
         def close():
-            try:
-                real_close()
-            finally:
-                closed.set()
+            real_close()
+            closed.set()
 
         db.close = close
         return db
 
     def paused_scan(db):
+        nonlocal worker
+        worker = current_thread()
         started.set()
         while not release.wait(0.02):
             read_operation.checkpoint("entities", current=1)
@@ -244,7 +245,10 @@ def test_cancelled_villager_read_closes_reader_and_releases_world_lock(villager_
         assert "villagers" not in result.get_json()
     finally:
         release.set()
-        assert closed.wait(5)
+        # The reader closes inside the world lock. Wait for the worker to exit that context.
+        if worker is not None:
+            worker.join(timeout=5)
+            assert not worker.is_alive()
     with world_lock_if_free(world) as acquired:
         assert acquired
     assert _records(world) == original
