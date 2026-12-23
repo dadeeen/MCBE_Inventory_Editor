@@ -70,6 +70,8 @@ Unknown original values and untouched additional data are preserved. Containers 
 
 Extract the **entire** release archive ending in `_windows_x64.zip` into a writable directory and double-click `MCBEInventoryEditor.exe`. Keep the EXE and its accompanying `_internal` folder together. No separate Python installation is required.
 
+The app includes a Rust helper for the first player scan and the villager map in large worlds. It processes data in memory and has no world-writing functions. Python takes over automatically if the database layout is unsuitable or the helper is unavailable. Set `MCBE_NATIVE_SCAN=0` before launch to disable it.
+
 The app requires **Microsoft Edge WebView2 Runtime**. If it is missing, install the [official Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 Settings, icons and backups live in the `data` directory beside the EXE. Closing the editor prompts you about unsaved edits and waits for active writes to finish.
@@ -90,6 +92,8 @@ Startup errors are recorded in `data/desktop.log`. For interrupted restores, fol
 Keep the command-line window opened by `start.bat` open while using the editor. Closing a browser tab does not stop the editor. Save your changes, then stop it with **Ctrl+C** in the command-line window.
 
 The same startup commands work in a source checkout. Settings, backups and downloaded icons live under `data/`.
+
+With Python 3.14, the editor can use multiple CPU cores for the first player scan of a large world. It does this automatically when the database layout allows it. The scan still covers players with unusual database keys.
 
 **Updating:** Stop the editor, extract the new version into a new directory and copy your existing `data` directory into it. Run `setup.bat` again there, then start with `start.bat`.
 
@@ -251,13 +255,21 @@ Unsupported shortcuts:
 
 1. Stop Minecraft or the Bedrock server.
 2. Create an independent copy of the complete world.
-3. Load a world. If several players are editable, choose a name. If only one is editable, their inventory opens directly. Each save covers one player. Select the current player’s name to choose another player. With unsaved edits, **Save and switch** opens the review. The next player opens after a successful save. **Discard and switch** also discards staged mounts and keeps villager changes staged.
+3. Load a world and choose a player. If only one player is editable, their inventory opens directly. Each save covers one player. To switch, open **Player**. With unsaved edits, **Save and switch** opens the review. The next player opens after a successful save. **Discard and switch** also discards staged mounts and keeps villager changes staged.
 4. Select a slot and search by item name or ID. Expand **Advanced** for lore and NBT details. Choose **Check changes** or press **Ctrl+S** to review the target, values and warnings. This step applies pending player stats to your draft.
 5. Save. An actual write creates a backup first.
 6. Close the editor, open the world in Minecraft, and verify the result.
 7. Keep the independent copy until verification is complete.
 
 The editor does not stop or start Minecraft or a Bedrock server itself.
+
+### Identifying players
+
+Under **Player**, search by name, alias or ID. A short ID such as `…a1b2c3` or `#47bf09` distinguishes multiplayer records in the current list, even when names match or are missing. The list also shows the name source, dimension and last saved position when available.
+
+The editor reads `PlayerName` directly from the world, falling back to the name tag (`NameTag`). This works offline without an add-on. Bedrock may omit both fields, and neither guarantees the current gamertag.
+
+Choose **Alias** next to a player to set or remove a display name that takes precedence over the saved name. The editor stores aliases in `data/player_aliases/` and leaves the world unchanged. Everyone using the same editor installation and world path shares these aliases. In read-only mode you can view aliases but cannot change them.
 
 ## Player migration and import
 
@@ -296,7 +308,7 @@ Player changes and staged mounts are written to the world together when you save
 - Before saving, the editor checks server status, file locks and concurrent changes. It creates a full-world backup before each actual change.
 - If a restore is interrupted or its outcome is uncertain, keep the backup and recovery files and follow the [recovery instructions](SECURITY.md#interrupted-restores) before editing further.
 - World folders must contain ordinary files and directories. Symlinks, Windows junctions and other reparse points are unsupported.
-- Backups and restores default to **1 GiB uncompressed** and **50,000 entries** per archive. Check the size limit under **Tools → Backup Manager** and keep enough free disk space for backup and restore copies.
+- Backups and restores default to **1 GiB uncompressed** and **50,000 entries** per archive. The restore preview shows the uncompressed size and the limit applied during validation. Check the setting under **Tools → Backup Manager** and keep enough free disk space for backup and restore copies.
 - Automatic cleanup skips ZIP files without a recognizable Bedrock database. Before replacing a world, the editor checks the extracted database. This can take time for large worlds.
 - Worlds, backups, exports and diagnostics can contain personal information. Keep them private.
 

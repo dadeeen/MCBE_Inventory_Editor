@@ -52,13 +52,14 @@ from mcbe_editor.config import _host_for_origin, host_reaches_beyond_loopback, r
 from mcbe_editor.db import LevelDbAdapter
 from mcbe_editor.deployment import worlds_root_status, write_gate_setup_status
 from mcbe_editor.distribution import data_root_snapshot, distribution_snapshot
+from mcbe_editor.player_aliases import PlayerAliases
 from mcbe_editor.player_directory import PlayerDirectory
 from mcbe_editor.presence import WorldPresenceTracker
 from mcbe_editor.server_guard import ServerGuardStore
 from mcbe_editor.service_errors import WriteNotAttemptedError
 from mcbe_editor.setup_state import FirstRunSetup, is_supported_password_hash
 from mcbe_editor.world_locks import locked_operation
-from mcbe_editor.world_read_jobs import READ_ID_HEADER, ReadJobError, WorldReadJobs
+from mcbe_editor.world_read_jobs import READ_ID_HEADER, READ_WAIT_HEADER, ReadJobError, WorldReadJobs
 from mcbe_editor.villager_preferences import VillagerPreferences
 
 SETUP_STATE = FirstRunSetup(APP_CONFIG.setup_path)
@@ -387,6 +388,7 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = APP_CONFIG.session_cookie_secure
 # An explicit operator secret takes precedence over persisted setup state.
 app.secret_key = APP_CONFIG.secret_key if APP_CONFIG.secret_key_configured else SETUP_STATE.secret_key() or APP_CONFIG.secret_key
+PLAYER_ALIASES = PlayerAliases(Path(APP_CONFIG.data_root or "data") / "player_aliases", secret_key=lambda: app.secret_key)
 # Discovery depends on database state, so it outlives catalog-bound services.
 _PLAYER_DIRECTORY = PlayerDirectory()
 
@@ -2043,6 +2045,7 @@ def villager_route_deps() -> villager_api_routes.VillagerRouteDeps:
 def player_route_deps() -> player_api_routes.PlayerRouteDeps:
     return player_api_routes.PlayerRouteDeps(
         app_config=APP_CONFIG,
+        player_aliases=PLAYER_ALIASES,
         service=editor_service,
         jsonify=jsonify,
         api_error=api_error,
@@ -2118,7 +2121,7 @@ def _run_world_read(handler, deps_factory=None):
 
     try:
         identity = request.path + "\0" + json.dumps(data, sort_keys=True)
-        payload, status = WORLD_READ_JOBS.start(identifier, get_csrf_token(), identity, work)
+        payload, status = WORLD_READ_JOBS.start(identifier, get_csrf_token(), identity, work, wait_briefly=request.headers.get(READ_WAIT_HEADER) == "short")
         return _world_read_response(payload, status)
     except ReadJobError as exc:
         return _world_read_error(exc)
@@ -2162,6 +2165,14 @@ def list_players():
 @require_csrf
 def load_player():
     return _run_world_read(player_api_routes.load_player)
+
+
+@app.route("/api/player/alias", methods=["POST"])
+@rate_limit("mutate")
+@require_csrf
+@block_when_read_only("app_write")
+def player_alias():
+    return player_api_routes.save_player_alias(request_json_object(), player_route_deps())
 
 
 @app.route("/api/player/state_transfer_preview", methods=["POST"])

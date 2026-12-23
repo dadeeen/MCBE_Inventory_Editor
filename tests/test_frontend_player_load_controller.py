@@ -924,6 +924,43 @@ def test_frontend_player_list_refresh_ignores_previous_world_response() -> None:
     )
 
 
+def test_world_open_renders_each_player_selection_once() -> None:
+    run_node(r"""
+        const assert = require("node:assert/strict"), fs = require("fs"), vm = require("vm");
+        const document = { createElement: () => ({ dataset: {}, addEventListener() {}, classList: { add() {} } }) };
+        const context = { AbortController, window: {}, document };
+        for (const name of ["player_view_models", "player_load_controller"]) {
+            vm.runInNewContext(fs.readFileSync(`static/${name}.js`, "utf8"), context);
+        }
+        (async () => {
+            for (const scenario of ["empty", "export", "many", "single", "failed", "aborted"]) {
+                const players = Array.from({ length: scenario === "many" ? 150 : scenario === "empty" ? 0 : 1 },
+                    (_, i) => ({ player_key: "p" + i, label: "Player " + i, editable: scenario !== "export", exportable: true }));
+                const state = { worldPath: "world" };
+                const analyses = [], rows = [];
+                const controller = context.window.MCBEPlayerLoadController.createPlayerLoadController({
+                    elements: { playersList: { appendChild: row => rows.push(row.dataset.playerKey) } },
+                    getState: () => state,
+                    setState: patch => Object.assign(state, patch),
+                    renderWorldAnalysis: () => analyses.push(state.currentPlayerKey),
+                    api: {
+                        listPlayers: async () => ({ success: true, players }),
+                        loadPlayer: async () => {
+                            if (scenario === "aborted") throw Object.assign(new Error(), { name: "AbortError" });
+                            return { success: scenario !== "failed", player: players[0] };
+                        },
+                    },
+                });
+                assert.equal(await controller.loadWorldFromInput(), !["failed", "aborted"].includes(scenario), scenario);
+                // A successful automatic selection changes the active row. Failure and
+                // cancellation must leave the new world's unselected list in place.
+                assert.deepEqual(analyses, scenario === "single" ? ["", "p0"] : [""], scenario);
+                assert.deepEqual(rows, scenario === "single" ? ["p0", "p0"] : players.map(p => p.player_key), scenario);
+            }
+        })().catch(error => { console.error(error); process.exitCode = 1; });
+    """)
+
+
 def test_world_switch_clears_old_player_before_loading_new_world_player() -> None:
     run_node(
         textwrap.dedent(

@@ -1,9 +1,8 @@
-## What's changed in v0.12.2
+## What's changed in v0.13.0
 
-- **Backups.** Restore checks the extracted database before replacing your world. Automatic cleanup skips unrelated ZIPs and checks database files for damage before deleting older backups.
-- **Inventory.** Bulk fill warns before removing container contents or other item data. It checks data values and counts only compatible slots. You can move oversized stacks without duplicating them.
-- **Item database.** Updates stop if the result differs from the preview. Incomplete sources and duplicate JSON keys can no longer silently erase catalog data. If a restart is required, Apply stays disabled.
-- **Player migration.** If the target already matches, the editor skips the backup and write.
+- **Faster loading.** The player list and villager map can share a scan of the same world. The Windows app also speeds up large worlds with a read-only scanner.
+- **Player search.** Find players by saved name, alias or short ID. Names work without an add-on. Aliases stay in the editor. Positions and inventory status update after saving.
+- **Backups.** The restore preview shows the unpacked size and the configured limit.
 
 ## Updating
 
@@ -13,4 +12,4 @@ The unsigned Windows app (`_windows_x64.zip`) requires WebView2. For the browser
 
 Back up your world and stop Minecraft or the Bedrock server before editing.
 
-[README](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.12.2/README.md) · [Deutsch](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.12.2/README.de.md) · [Security](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.12.2/SECURITY.md)
+[README](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.13.0/README.md) · [Deutsch](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.13.0/README.de.md) · [Security](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.13.0/SECURITY.md)

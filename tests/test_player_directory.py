@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from flask import Flask
 
-from mcbe_editor import nbt, players as players_module, services as services_module
+from mcbe_editor import mount_api_routes, native_discovery, nbt, players as players_module, services as services_module
 from mcbe_editor.db import LevelDbAdapter
 from mcbe_editor.item_data import ENCHANTMENTS, ITEMS
 from mcbe_editor.leveldb_readonly import ReadonlyLevelDbAdapter
@@ -202,6 +202,32 @@ def _assert_fresh_directory(service, world):
     assert service.list_players(str(world)) == expected
 
 
+def test_compact_discovery_retains_full_records_and_detaches_positions(world, service, scans):
+    tag = nbt.CompoundTag(
+        {
+            "Inventory": nbt.ListTag([], 10),
+            "PlayerName": nbt.StringTag("Mika"),
+            "Pos": nbt.ListTag([nbt.FloatTag(n) for n in (12, 72, -4)], 5),
+            "DimensionId": nbt.IntTag(1),
+        }
+    )
+    _write(world, {LOCAL_PLAYER_KEY: tag.save_to(compressed=False, little_endian=True)})
+    for _ in range(2):
+        reader = ReadonlyLevelDbAdapter(str(world / "db"))
+        try:
+            row = service._scan_players(reader)[0]
+            assert row["kind"] == "local" and row["editable"] and "debug" not in row
+            assert row["position"] == {"x": 12.0, "y": 72.0, "z": -4.0}
+            row["position"]["x"] = 1000
+            row["editable"] = False
+        finally:
+            reader.close()
+    full = service.list_players(str(world))["players"][0]
+    assert full["editable"] and full["saved_name"] == "Mika" and full["debug"]
+    assert full["position"]["x"] == 12
+    assert scans.call_count == 1
+
+
 def test_repeated_normal_saves_reuse_complete_directory_and_match_fresh_scan(world, service, scans):
     listed = service.list_players(str(world))
     assert len(listed["players"]) == 3
@@ -223,6 +249,47 @@ def test_known_player_save_without_a_directory_does_not_discover_the_world(world
     assert scans.call_count == 0
     assert service.load_player(str(world), encode_player_key(LOCAL_PLAYER_KEY))["capabilities"]["player_count"] == 3
     assert scans.call_count == 1
+
+
+def test_list_load_and_cached_save_keep_names_and_collision_aware_ids_consistent(world, service, scans):
+    key = b"player_server_11123456"
+    other = b"player_server_22123456"
+    encoded = encode_player_key(key)
+    tag = nbt.CompoundTag(
+        {
+            "Inventory": nbt.ListTag([]),
+            "XPLevel": nbt.IntTag(1),
+            "PlayerName": nbt.StringTag("  §bKäpt’n§r  "),
+            "NameTag": nbt.StringTag("§lNameplate"),
+            "FutureData": nbt.CompoundTag({"NameTag": nbt.StringTag("Nested"), "Version": nbt.ShortTag(7)}),
+        }
+    )
+    raw = tag.save_to(compressed=False, little_endian=True)
+    _write(world, {key: raw, other: raw})
+
+    def listed_players():
+        return {row["player_key"]: row for row in service.list_players(str(world))["players"]}
+
+    first = listed_players()
+    assert first[encode_player_key(LOCAL_PLAYER_KEY)]["short_id"] == ""
+    assert first[encode_player_key(other)]["short_id"] == "…22123456"
+    assert first[encoded]["short_id"] == "…11123456"
+    assert first[encoded]["saved_name"] == "Käpt’n"
+    assert first[encoded]["name_source"] == "PlayerName"
+    assert service.load_player(str(world), encoded)["player"] == first[encoded]
+    assert listed_players() == first
+    assert _raw(world, key) == raw
+
+    assert _save(service, world, key=key, xp=8)["success"]
+    tag["XPLevel"] = nbt.IntTag(8)
+    assert _raw(world, key) == tag.save_to(compressed=False, little_endian=True)
+    assert _raw(world, other) == raw
+    after = listed_players()[encoded]
+    assert service.load_player(str(world), encoded)["player"] == after
+    for field in ("short_id", "saved_name", "name_source"):
+        assert after[field] == first[encoded][field]
+    assert scans.call_count == 1
+    _assert_fresh_directory(service, world)
 
 
 def test_directory_updates_changed_player_shape_and_request_language(world, service, scans):
@@ -314,9 +381,56 @@ def test_directory_failure_does_not_turn_committed_save_into_an_error(world, ser
 def test_unknown_player_save_uses_complete_fallback(world, service, scans):
     service.list_players(str(world))
     assert _save(service, world, key=b"unusual-key")["success"]
-    assert service.load_player(str(world), encode_player_key(b"unusual-key"))["stats"]["xp_level"] == 2
     assert scans.call_count == 2
+    assert type(scans.call_args.args[0].db) is ReadonlyLevelDbAdapter
+    assert service.load_player(str(world), encode_player_key(b"unusual-key"))["stats"]["xp_level"] == 2
+    assert scans.call_count == 3  # Refresh the read directory after the write.
     _assert_fresh_directory(service, world)
+
+
+@pytest.mark.parametrize("warm", [False, True])
+@pytest.mark.parametrize("operation", ["save", "import", "mount"])
+def test_write_preparation_checks_unknown_membership_without_native_scan_or_cache(world, service, scans, monkeypatch, operation, warm):
+    key = b"unusual-key"
+    encoded = encode_player_key(key)
+    if warm:
+        # A previous read found this player via the native projection. Reduce
+        # the fallback limit afterwards so trusting its cache would admit it.
+        with patch.object(native_discovery, "try_scan", side_effect=lambda db, token: (4, list(db.iter_items()))) as native:
+            assert encoded in {row["player_key"] for row in service.list_players(str(world))["players"]}
+            native.assert_called_once()
+    before = _raw(world, key)
+    previous_subset = service._player_directory.discovery._subset
+    scans.reset_mock()
+    monkeypatch.setattr(players_module, "FALLBACK_PLAYER_SCAN_LIMIT", 0)
+    monkeypatch.setattr(native_discovery, "try_scan", lambda *_args: pytest.fail("Native scan during write preparation"))
+    monkeypatch.setattr(services_module, "create_backup", lambda *_args, **_kwargs: pytest.fail("Unexpected backup"))
+    if operation == "import":
+        path = service.export_player(str(world), encode_player_key(LOCAL_PLAYER_KEY))["export_path"]
+        token = service.preview_player_export(path, str(world))["import_token"]
+    with pytest.raises(ValueError, match="nicht als Spieler erkannt"):
+        if operation == "save":
+            _save(service, world, key=key)
+        elif operation == "import":
+            service.import_player(str(path), str(world), encoded, confirm_overwrite=True, import_token=token, base_revision=service._player_revision(before))
+        else:
+            mount_api_routes._mount_player_snapshot(SimpleNamespace(service=service), str(world), encoded)
+    assert scans.call_count == 1
+    assert type(scans.call_args.args[0].db) is ReadonlyLevelDbAdapter
+    assert service._player_directory.discovery._subset is previous_subset
+    assert bool(service._player_directory._entries) is warm
+    assert _raw(world, key) == before
+
+
+def test_state_transfer_validates_both_selected_records_without_discovery(world, service, scans, monkeypatch):
+    source, target = encode_player_key(LOCAL_PLAYER_KEY), encode_player_key(b"player_remote")
+    monkeypatch.setattr(native_discovery, "try_scan", lambda *_args: pytest.fail("Native scan during transfer"))
+    preview = service.preview_player_state_transfer(str(world), source, target)
+    result = service.transfer_player_state(str(world), source, target, confirm_transfer=True, transfer_token=preview["transfer_token"])
+    assert result["success"] and result["no_op"]
+    with pytest.raises(ValueError, match="nicht als Spieler erkannt"):
+        service.preview_player_state_transfer(str(world), source, encode_player_key(b"unusual-key"))
+    assert scans.call_count == 0
 
 
 def test_unknown_selection_keeps_discovery_candidate_limit(world, service, monkeypatch):

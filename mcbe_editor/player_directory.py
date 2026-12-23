@@ -6,6 +6,7 @@ import threading
 from collections import OrderedDict
 
 from .db_state import CommittedDbChange
+from .discovery import DiscoveryCache, DiscoveryReader
 from .players import PlayerScanner, classify_player_record, encode_player_key, localize_player_labels
 from .read_operation import checkpoint
 
@@ -17,8 +18,29 @@ class PlayerDirectory:
         self._max_worlds = max_worlds
         self._entries: OrderedDict[str, tuple[tuple, list[dict]]] = OrderedDict()
         self._guard = threading.Lock()
+        self.discovery = DiscoveryCache()
 
-    def list_players(self, db) -> list[dict]:
+    @staticmethod
+    def _summaries(players: list[dict]) -> list[dict]:
+        # Loading one record and placing map markers need no per-player
+        # diagnostics. Return detached positions as well as detached rows.
+        return [
+            {
+                "player_key": p["player_key"],
+                "label": p["label"],
+                "kind": p["kind"],
+                "editable": p["editable"],
+                "dimension": p.get("dimension"),
+                "position": dict(p["position"]) if p.get("position") is not None else None,
+            }
+            for p in players
+        ]
+
+    def list_players(self, db, *, details: bool = True, use_cache: bool = True) -> list[dict]:
+        # Unfamiliar write targets must pass the original full Python scan
+        # on the current reader, including its before/after identity checks.
+        # Bypass both the directory and the projected, potentially native scan.
+        reuse = use_cache and self._max_worlds > 0
         checkpoint("scanning", current=0)
         token_of = getattr(db, "content_token", None)
         try:
@@ -26,14 +48,25 @@ class PlayerDirectory:
         except OSError:
             LOGGER.warning("Datenbankzustand nicht bestimmbar; Spielerliste wird ohne Cache gelesen.", exc_info=True)
             token = None
-        if token is not None:
+        if reuse and token is not None:
             with self._guard:
                 cached = self._entries.get(token[0])
                 if cached is not None and cached[0] == token:
                     self._entries.move_to_end(token[0])
-                    checkpoint("cached")
-                    return localize_player_labels(copy.deepcopy(cached[1]))
-        players = PlayerScanner(db).list_players()
+                else:
+                    cached = None
+            if cached is not None:
+                # Entries are replaced, never edited in place. Do not hold the
+                # directory lock during a checkpoint or a potentially large copy.
+                checkpoint("cached")
+                rows = copy.deepcopy(cached[1]) if details else self._summaries(cached[1])
+                return localize_player_labels(rows)
+        reader = self.discovery.reader(db, token, for_players=True) if reuse else db
+        try:
+            players = PlayerScanner(reader).list_players()
+        finally:
+            if isinstance(reader, DiscoveryReader):
+                reader.close()
         if token is not None:
             try:
                 if token_of() != token:
@@ -41,13 +74,15 @@ class PlayerDirectory:
             except OSError:
                 LOGGER.warning("Datenbankzustand nach Spielersuche nicht bestimmbar; Ergebnis wird nicht gecacht.", exc_info=True)
                 token = None
-        if token is not None:
+        if reuse and token is not None:
+            self.discovery.publish(reader)
+            retained = copy.deepcopy(players) if details else players
             with self._guard:
-                self._entries[token[0]] = (token, copy.deepcopy(players))
+                self._entries[token[0]] = (token, retained)
                 self._entries.move_to_end(token[0])
                 while len(self._entries) > self._max_worlds:
                     self._entries.popitem(last=False)
-        return players
+        return players if details else self._summaries(players)
 
     def accept_committed_write(self, db) -> None:
         """Best-effort maintenance; never turn a committed save into a failure."""

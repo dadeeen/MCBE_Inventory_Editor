@@ -26,6 +26,10 @@ from .world_locks import locked_operation
 
 LOGGER = logging.getLogger(__name__)
 READ_ID_HEADER = "X-MCBE-Read-ID"
+READ_WAIT_HEADER = "X-MCBE-Read-Wait"
+# Fast first scans can finish inline, avoiding the next 500 ms polling gap.
+_INITIAL_WAIT_SECONDS = 1.0
+_RESULT_SEPARATOR = ',\n"result": '
 _ID = re.compile(r"[0-9a-f]{32}")
 _MAX_CANCELLED_READS = 64
 JsonObject = dict[str, Any]
@@ -69,7 +73,13 @@ class WorldReadJobs:
     def _write(self, path: Path, data: JsonObject) -> None:
         # On Windows another handle can briefly block replacement of the progress
         # file. Retry only this atomic write, never the underlying world operation.
-        payload = json.dumps(data, ensure_ascii=False)
+        if data.get("state") == "done" and "result" in data:
+            # Keep one atomic, ordinary JSON object. A newline before the last
+            # field lets admission skip large player catalogs in retained jobs.
+            metadata = {k: v for k, v in data.items() if k != "result"}
+            payload = json.dumps(metadata, ensure_ascii=False)[:-1] + _RESULT_SEPARATOR + json.dumps(data["result"], ensure_ascii=False) + "}"
+        else:
+            payload = json.dumps(data, ensure_ascii=False)
         for attempt in range(3):
             try:
                 atomic_write_private_text(path, payload)
@@ -99,6 +109,20 @@ class WorldReadJobs:
     def _expired_result(self, data: JsonObject, now: float) -> bool:
         return bool(data["state"] == "done" and now > data.get("cancel_until", data["finished"] + self.retention))
 
+    @staticmethod
+    def _sweep_record(path: Path) -> JsonObject:
+        # Only a terminal job may be inspected without its result. Running
+        # jobs may be rewritten by expiry and must retain the entire record.
+        with path.open("rb") as source:
+            start = source.read(4096)
+            prefix, marker, _ = start.partition(_RESULT_SEPARATOR.encode("ascii"))
+            if marker:
+                metadata = json.loads(prefix + b"}")
+                if metadata["state"] == "done":
+                    return metadata
+            # Running jobs, older single-line files and longer headers.
+            return json.loads(start + source.read())
+
     def _sweep(self, now: float) -> tuple[int, int]:
         active = 0
         cancelled = 0
@@ -106,7 +130,7 @@ class WorldReadJobs:
         for path in self.directory.glob("*.json"):
             if not _ID.fullmatch(path.stem):
                 continue
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = self._sweep_record(path)
             changed = self._expire(data, now)
             if self._expired_result(data, now):
                 path.unlink(missing_ok=True)
@@ -125,7 +149,9 @@ class WorldReadJobs:
             path.unlink(missing_ok=True)
         return active, cancelled
 
-    def start(self, identifier: str, owner: str, identity: str, work: Callable[[], tuple[JsonObject, int]]) -> tuple[JsonObject, int]:
+    def start(
+        self, identifier: str, owner: str, identity: str, work: Callable[[], tuple[JsonObject, int]], *, wait_briefly: bool = False
+    ) -> tuple[JsonObject, int]:
         path = self._path(identifier)
         identity_hash = hashlib.sha256(identity.encode()).hexdigest()
         ensure_private_directory(self.directory)
@@ -159,7 +185,17 @@ class WorldReadJobs:
                 path.unlink(missing_ok=True)
                 self._slots.release()
                 raise
-            return self._public(path, data)
+        # Never wait under the shared lock. The worker needs it for progress,
+        # and a concurrent DELETE must still be able to cancel the operation.
+        if wait_briefly:
+            thread.join(timeout=_INITIAL_WAIT_SECONDS)
+            if not thread.is_alive():
+                with self._lock():
+                    latest = self._load(path, owner)
+                    if latest["generation"] != data["generation"]:
+                        raise ReadJobError("Der Ladevorgang ist abgelaufen. Lade die Welt erneut.", 404, "read_job_expired")
+                    return self._snapshot(path, latest, renew=False)
+        return self._public(path, data)
 
     def poll(self, identifier: str, owner: str, *, cancel: bool = False) -> tuple[JsonObject, int]:
         path = self._path(identifier)

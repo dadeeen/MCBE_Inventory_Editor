@@ -9,8 +9,9 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from itertools import islice
 
-from . import nbt, villagers
+from . import native_actors, nbt, villagers
 from .bedrock_nbt import LOAD_KWARGS
+from .discovery import DiscoveryCache, DiscoveryReader
 from .entities import EntityRecord, _legacy_roots
 from .i18n import request_locale, t
 from .leveldb_readonly import WorldChangedWhileReadingError
@@ -50,7 +51,8 @@ class VillagerDirectory:
     time-based expiry is not a substitute for validating that token.
     """
 
-    def __init__(self, *, max_entries=8, max_bytes=32 * 1024 * 1024, max_residents=10_000):
+    def __init__(self, *, max_entries=8, max_bytes=32 * 1024 * 1024, max_residents=10_000, discovery: DiscoveryCache | None = None):
+        self._discovery = discovery
         self._max_entries = max_entries
         self._max_bytes = max_bytes
         self._max_residents = max_residents
@@ -74,7 +76,13 @@ class VillagerDirectory:
                 checkpoint("cached")
                 return cached
 
-        scan, rows = villagers._scan(db)
+        reader = self._discovery.reader(db, token, for_players=False) if self._discovery is not None and self._max_entries > 0 else db
+        if isinstance(reader, DiscoveryReader) and reader.source is not None:
+            identities = native_actors.other_actor_ids(reader.source.items, villagers.VILLAGER_IDENTIFIERS)
+            scan, rows = villagers._scan(reader, other_actor_ids=identities)
+            scan.scanned_records = reader.source.total
+        else:
+            scan, rows = villagers._scan(reader)
         result = villagers.scan_result(scan, rows)
         del result["villagers"]
         metadata = _encode(result)
@@ -89,6 +97,8 @@ class VillagerDirectory:
                     raise WorldChangedWhileReadingError(token[0])
             except OSError:
                 token = None
+        if token is not None and self._discovery is not None:
+            self._discovery.publish(reader)
         if token is not None and self._max_entries > 0 and size <= self._max_bytes and len(residents) <= self._max_residents:
             with self._guard:
                 previous = self._entries.pop(key, None)

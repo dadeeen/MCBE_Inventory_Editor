@@ -7,6 +7,33 @@ from tests.node_runner import run_node
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_new_inventory_updates_both_player_views_only_when_created() -> None:
+    run_node(r"""
+        const assert = require("node:assert/strict");
+        global.window = {};
+        require("./static/save_controller.js");
+        require("./static/player_view_models.js");
+        const listedPlayer = {
+            editable: true, has_inventory: false, has_inventory_tag: false,
+            inventory_create_requires_confirmation: true, reason_code: "missing_inventory_safe_shape",
+        };
+        const currentPlayer = {...listedPlayer};
+        const protectedNbt = {has_inventory_tag: false};
+        for (const created of [false, true]) {
+            window.MCBESaveController.createdTagStatePatch({allow_create_inventory: true}, {
+                listedPlayer, currentPlayer, protectedNbt, savedPlayer: {has_inventory: created},
+            });
+            for (const player of [currentPlayer, listedPlayer]) {
+                assert.equal(player.has_inventory_tag, created);
+                assert.equal(player.has_inventory, created);
+                assert.equal(player.reason_code, created ? "ok" : "missing_inventory_safe_shape");
+                assert.equal(window.MCBEPlayerViewModels.playerRowModel(player).standardAccess, created);
+            }
+            assert.equal(protectedNbt.has_inventory_tag, created);
+        }
+    """)
+
+
 def test_unreadable_mount_save_response_blocks_retries_including_confirmation_requests() -> None:
     run_node(r"""
         const fs = require('fs');

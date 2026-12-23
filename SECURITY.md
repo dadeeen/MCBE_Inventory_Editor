@@ -77,6 +77,8 @@ Private fixture worlds belong only under `fixtures/private/`, which is ignored a
 
 ## Dependencies and verification
 
+The Rust helper receives data over local pipes and opens no world files. It runs with the editor's permissions. The Windows app checks its SHA-256 digest against the value embedded in the main executable. Use a trusted release and restrict write access to the installation directory. The check relies on the main executable remaining intact. Set `MCBE_NATIVE_SCAN=0` to disable the helper.
+
 Dependencies are hash-pinned for Python 3.12–3.14; `pyproject.toml` and the lockfiles are authoritative. Windows browser setup and Docker require prebuilt dependencies without an automatic source-build fallback. The portable desktop bundles Python and uses the installed WebView2 Runtime. Build details belong in the [dependency guide](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/requirements/README.md) and [desktop guide](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docs/desktop.md).
 
 Maintainers should update affected packages deliberately and run the [test and dependency checks](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docs/development.md#local-check-round) in the source checkout's development environment. Audits do not provide runtime protection; avoid broad automatic upgrades.

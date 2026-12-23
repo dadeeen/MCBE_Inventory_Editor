@@ -468,8 +468,8 @@ def _project(record: EntityRecord, assignments: dict[str, list[dict[str, Any]]],
     }
 
 
-def _scan(db: Any) -> tuple[EntityScan, dict[str, dict[str, Any]]]:
-    scan = scan_entities(db, identifiers=VILLAGER_IDENTIFIERS)
+def _scan(db: Any, *, other_actor_ids: dict[bytes, int] | None = None) -> tuple[EntityScan, dict[str, dict[str, Any]]]:
+    scan = scan_entities(db, identifiers=VILLAGER_IDENTIFIERS, other_actor_ids=other_actor_ids)
     assignments, ambiguous = _village_assignments(scan)
     rows = {identity: _project(record, assignments, ambiguous) for identity, record in scan.records.items()}
     return scan, rows

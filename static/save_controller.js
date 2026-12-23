@@ -370,7 +370,7 @@
                     }
                     updateCurrentPlayerRevision(data.player_revision);
                     if (hasPlayerChanges) {
-                        applyCreatedTagState(payload);
+                        applyCreatedTagState(payload, data.saved_player);
                         normalizeOriginsToCurrentSavedState(data.item_source_digests, data.saved_items);
                     }
                     markCleanState();
@@ -395,7 +395,7 @@
                     updateCurrentPlayerRevision(data.player_revision);
                     if (mountFinalization.reloadRequired === true || data.reload_required === true) {
                         if (hasPlayerChanges) {
-                            applyCreatedTagState(payload);
+                            applyCreatedTagState(payload, data.saved_player);
                             normalizeOriginsToCurrentSavedState(data.item_source_digests, data.saved_items);
                         }
                         markCleanState();
@@ -432,7 +432,7 @@
                         recordAction(t("Speichern übersprungen: keine Änderung"), "save");
                     } else {
                         if (hasPlayerChanges) {
-                            applyCreatedTagState(payload);
+                            applyCreatedTagState(payload, data.saved_player);
                             normalizeOriginsToCurrentSavedState(data.item_source_digests, data.saved_items);
                         }
                         markCleanState();
@@ -531,19 +531,32 @@
     }
 
 
-    function createdTagStatePatch(payload = {}, { currentPlayer = null, protectedNbt = null } = {}) {
+    function createdTagStatePatch(payload = {}, { currentPlayer, listedPlayer, protectedNbt, savedPlayer } = {}) {
         const patch = {};
-        if (payload.allow_create_inventory) {
+        const summary = {};
+        if (savedPlayer && payload.stats?.pos) {
+            // Pos can round to a different block when serialized as TAG_Float.
+            summary.position = savedPlayer.position;
+            summary.dimension = savedPlayer.dimension;
+        }
+        if (payload.allow_create_inventory && savedPlayer?.has_inventory !== false) {
             patch.inventoryCreateRequiresConfirmation = false;
-            if (currentPlayer) currentPlayer.has_inventory_tag = true;
+            summary.has_inventory_tag = summary.has_inventory = true;
+            summary.inventory_create_requires_confirmation = false;
             if (protectedNbt) protectedNbt.has_inventory_tag = true;
         }
-        if (payload.allow_create_ender_chest) {
+        if (payload.allow_create_ender_chest && savedPlayer?.has_ender_chest !== false) {
             patch.enderChestCreateRequiresConfirmation = false;
             patch.hasEnderChest = true;
-            if (currentPlayer) currentPlayer.has_ender_chest_tag = true;
+            summary.has_ender_chest_tag = summary.has_ender_chest = true;
             if (protectedNbt) protectedNbt.has_ender_chest_tag = true;
         }
+        if ((summary.has_inventory || summary.has_ender_chest) && currentPlayer?.reason_code === "missing_inventory_safe_shape") {
+            summary.reason_code = "ok";
+            summary.reason = "";
+        }
+        if (currentPlayer) Object.assign(currentPlayer, summary);
+        if (listedPlayer) Object.assign(listedPlayer, summary);
         if (payload.allow_create_effects) {
             patch.effectsCreateRequiresConfirmation = false;
             if (protectedNbt) protectedNbt.has_active_effects_tag = true;
@@ -644,6 +657,7 @@
             openSaveReview = async () => false,
             recordAction = () => {},
             removeProtectedStatsFromPayload = payload => payload,
+            renderPlayersList = () => {},
             renderServerStatus = () => {},
             sectionChanged = () => false,
             showConfirmDialog = async () => false,
@@ -775,12 +789,16 @@
                 syncEffectsFromUI,
             },
             controller: {
-                applyCreatedTagState: payload => assignAppState(
-                    createdTagStatePatch(payload, {
-                        currentPlayer: state.getCurrentPlayer?.(),
-                        protectedNbt: state.getProtectedNbt?.(),
-                    })
-                ),
+                applyCreatedTagState: (payload, savedPlayer) => {
+                    const currentPlayer = state.getCurrentPlayer?.();
+                    const listedPlayer = state.getPlayers?.().find(player => player.player_key === currentPlayer?.player_key);
+                    assignAppState(createdTagStatePatch(payload, {
+                        currentPlayer, listedPlayer, savedPlayer, protectedNbt: state.getProtectedNbt?.(),
+                    }));
+                    if (listedPlayer && (payload.stats?.pos || payload.allow_create_inventory || payload.allow_create_ender_chest)) {
+                        renderPlayersList();
+                    }
+                },
                 buildChangeSummary,
                 finalizePendingMounts,
                 finalizePendingVillagers,

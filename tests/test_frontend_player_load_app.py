@@ -150,6 +150,7 @@ def test_frontend_player_load_app_wires_app_dependencies_and_facade_methods() ->
                 JSON.stringify(bridge.facadeMethods()),
                 JSON.stringify([
                     "isLoading",
+                    "invalidatePlayerReads",
                     "loadPlayer",
                     "loadPlayersList",
                     "loadWorldFromInput",

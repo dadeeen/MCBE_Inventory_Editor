@@ -349,7 +349,8 @@ class ServiceTests(unittest.TestCase):
             raw = nbt.NamedTag(
                 nbt.CompoundTag(
                     {
-                        "Pos": nbt.ListTag([nbt.DoubleTag(0.0), nbt.DoubleTag(64.0), nbt.DoubleTag(0.0)]),
+                        "Pos": nbt.ListTag([nbt.FloatTag(0.0), nbt.FloatTag(64.0), nbt.FloatTag(0.0)]),
+                        "DimensionId": nbt.IntTag(0),
                         "Health": nbt.FloatTag(20.0),
                     }
                 )
@@ -359,11 +360,11 @@ class ServiceTests(unittest.TestCase):
             loaded = service.load_player(str(world), encode_player_key(LOCAL_PLAYER_KEY))
             item = {"slot": 0, "name": "minecraft:stone", "count": 1, "damage": 0, "enchantments": []}
 
-            service.save_player(
+            result = service.save_player(
                 str(world),
                 encode_player_key(LOCAL_PLAYER_KEY),
                 [item],
-                {},
+                {"pos": [123.9999999, 64, -8], "dimension_id": 1},
                 base_revision=loaded["player_revision"],
                 allow_create_inventory=True,
             )
@@ -371,6 +372,10 @@ class ServiceTests(unittest.TestCase):
             saved = nbt.load(FakeDb._shared_store[LOCAL_PLAYER_KEY], compressed=False, little_endian=True).tag
             self.assertIn("Inventory", saved)
             self.assertEqual(len(saved["Inventory"]), 1)
+            # The stored float rounds across a block boundary.
+            self.assertEqual(result["saved_player"]["position"], {"x": 124, "y": 64, "z": -8})
+            self.assertEqual(result["saved_player"]["dimension"], 1)
+            self.assertTrue(result["saved_player"]["has_inventory"])
 
     def test_save_player_reports_committed_when_backup_prune_fails(self):
         import tempfile

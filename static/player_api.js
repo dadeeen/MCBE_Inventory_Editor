@@ -14,11 +14,14 @@
             ? Array.from(window.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("") : null,
     } = {}) {
         const unfinished = new Map();
-        async function postJson(url, body) {
+        const readKey = (url, body) => JSON.stringify([url, body]);
+
+        async function postJson(url, body, signal) {
             const response = await fetchFn(url, {
                 method: "POST",
                 headers: withCsrf(),
                 body: JSON.stringify(body),
+                signal,
             });
             return parseJsonResponse(response);
         }
@@ -51,7 +54,7 @@
 
         async function readWorld(url, body, options = {}) {
             if (options.signal?.aborted) return read(url, body, options);
-            const key = JSON.stringify([url, body]);
+            const key = readKey(url, body);
             for (const [oldKey, entry] of unfinished) {
                 if (Date.now() - entry.started > operationTimeoutMs) unfinished.delete(oldKey);
             }
@@ -74,8 +77,10 @@
             options.signal?.addEventListener("abort", cancel, { once: true });
             try {
                 options.onOperation?.(entry.context);
-                let data = await read(url, body, options, { "X-MCBE-Read-ID": id });
-                let firstPoll = true;
+                let data = await read(url, body, options, { "X-MCBE-Read-ID": id, "X-MCBE-Read-Wait": "short" });
+                // Give a just-finished read a short path back to the UI, then
+                // return to one poll per second for longer scans.
+                let pollDelay = 125;
                 while (data.pending === true && data.success === true) {
                     if (data.read_id !== id) throw new Error(t("Die Ladeantwort gehört zu einer anderen Anfrage."));
                     options.onProgress?.(data.progress || {});
@@ -86,8 +91,8 @@
                         error.code = "read_timeout";
                         throw error;
                     }
-                    await waitForPoll(firstPoll ? 200 : 1000, options.signal);
-                    firstPoll = false;
+                    await waitForPoll(pollDelay, options.signal);
+                    pollDelay = Date.now() - entry.started >= 8000 ? 1000 : Math.min(500, 2 * pollDelay);
                     data = await window.MCBEApiClient.readJson(`/api/world_reads/${id}`, {
                         headers: withCsrf(),
                     }, { fetchFn, parseJsonResponse, timeoutMs: readTimeoutMs, signal: options.signal });
@@ -114,6 +119,18 @@
                 world_path: worldPath,
                 player_key: playerKey,
             }, options);
+        }
+
+        function invalidatePlayerReads(worldPath, playerKey) {
+            // A lost response may still contain the pre-save player or alias.
+            unfinished.delete(readKey("/api/players", { world_path: worldPath }));
+            unfinished.delete(readKey("/api/player/load", { world_path: worldPath, player_key: playerKey }));
+        }
+
+        async function savePlayerAlias(body) {
+            const data = await postJson("/api/player/alias", body, AbortSignal.timeout(readTimeoutMs));
+            if (data?.success) invalidatePlayerReads(body.world_path, body.player_key);
+            return data;
         }
 
         async function loadPlayerOrThrow(worldPath, playerKey, fallbackMessage = t("Spieler konnte nicht geladen werden."), options = {}) {
@@ -156,6 +173,8 @@
 
         return {
             applyStateTransfer,
+            invalidatePlayerReads,
+            savePlayerAlias,
             readWorld,
             listPlayers,
             loadPlayer,

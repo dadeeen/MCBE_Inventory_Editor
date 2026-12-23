@@ -398,7 +398,8 @@
                         </div>
                     </div>
                     <div class="player-manager-grid"><div class="player-manager-selection">
-                    <div class="player-manager-search"><label for="playerManagerSearch">{{ t("Spieler suchen") }}</label><input id="playerManagerSearch" type="search" autocomplete="off" /><small id="playerManagerCount" aria-live="polite"></small></div>
+                    <div class="player-manager-search"><label for="playerManagerSearch">{{ t("Spieler suchen") }}</label><input id="playerManagerSearch" type="search" placeholder="{{ t('Name, Alias oder Kennung') }}" autocomplete="off" /><small id="playerManagerCount" aria-live="polite"></small></div>
+                    <p id="playerAliasWarning" class="player-alias-warning" role="status" hidden></p>
                     <div class="player-list" id="playersList">
                         <div class="no-backups">{{ t("Noch keine Spieler geladen.") }}</div>
                     </div>
@@ -475,7 +476,7 @@
                         </summary>
                         <div class="tab-headers dashboard-tab-headers">
                             <button class="tab-btn-dash" data-tab-dash="dashDiagnostics">{{ t("Status & Diagnose") }}</button>
-                            <button class="tab-btn-dash" data-tab-dash="dashBackups">{{ t("Sicherungen") }}</button>
+                            <button class="tab-btn-dash" data-tab-dash="dashBackups">{{ t("Backup-Manager") }}</button>
                             <button class="tab-btn-dash" data-tab-dash="dashUpdate">{{ t("Item-Daten") }}</button>
                             <button class="tab-btn-dash" data-tab-dash="dashIcons">{{ t("Icons") }}</button>
                             <button class="tab-btn-dash" data-tab-dash="dashWorkspace">{{ t("Arbeitsbereich") }}</button>
@@ -1124,6 +1125,28 @@
         </div>
     </div>
 
+    <dialog id="playerAliasDialog" class="player-alias-dialog" aria-labelledby="playerAliasTitle">
+        <form id="playerAliasForm" class="player-tool-body">
+            <h2 id="playerAliasTitle">{{ t("Spieler-Alias bearbeiten") }}</h2>
+            <div class="player-tool-context">
+                <strong id="playerAliasTarget"></strong>
+                <span id="playerAliasSource"></span>
+                <details><summary>{{ t("Kennung") }}</summary><span id="playerAliasKey"></span></details>
+            </div>
+            <div class="field-group">
+                <label for="playerAliasInput">{{ t("Editor-Alias") }}</label>
+                <input id="playerAliasInput" type="text" maxlength="80" autocomplete="off" aria-describedby="playerAliasHelp" autofocus />
+                <p class="hint-text" id="playerAliasHelp">{{ t("Der Alias gilt für alle Nutzer dieses Editors in dieser Welt. Der Minecraft-Name bleibt unverändert.") }}</p>
+            </div>
+            <p id="playerAliasError" class="player-alias-warning" role="alert" hidden></p>
+            <div class="player-alias-actions">
+                <button id="playerAliasRemove" class="btn-text" type="button">{{ t("Alias entfernen") }}</button>
+                <button id="playerAliasCancel" class="btn btn-secondary" type="button">{{ t("Abbrechen") }}</button>
+                <button id="playerAliasSave" class="btn btn-primary" type="submit">{{ t("Speichern") }}</button>
+            </div>
+        </form>
+    </dialog>
+
     <dialog id="slotInspectorPanel" class="item-inspector" aria-labelledby="slotInspectorTitle">
         <header class="inspector-header">
             <div><span class="panel-kicker">{{ t("Item-Inspektor · Nur lesen") }}</span><h2 id="slotInspectorTitle"></h2><p id="itemInspectorLocation"></p></div>
@@ -1281,11 +1304,7 @@
     <div id="restoreReviewOverlay" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="restoreReviewTitle">
         <div class="modal-box restore-review-box">
             <div class="save-review-header">
-                <div>
-                    <div class="eyebrow">{{ t("Backup wiederherstellen") }}</div>
-                    <h3 id="restoreReviewTitle">{{ t("Restore sorgfältig prüfen") }}</h3>
-                    <p>{{ t("Die aktuelle Welt wird vor dem Restore automatisch gesichert. Ungespeicherte UI-Änderungen gehen dabei verloren.") }}</p>
-                </div>
+                <h3 id="restoreReviewTitle">{{ t("Backup wiederherstellen") }}</h3>
                 <button id="btnRestoreReviewClose" class="btn-text" type="button">{{ t("Schließen") }}</button>
             </div>
             <div id="restoreReviewSummary" class="restore-review-summary"></div>
@@ -1598,6 +1617,7 @@
     <script src="{{ url_for('static', filename='player_inventory_summary_view.js') }}"></script>
     <script src="{{ url_for('static', filename='player_view_models.js') }}"></script>
     <script src="{{ url_for('static', filename='player_api.js') }}"></script>
+    <script src="{{ url_for('static', filename='player_aliases.js') }}"></script>
     <script src="{{ url_for('static', filename='player_load_controller.js') }}"></script>
     <script src="{{ url_for('static', filename='player_load_app.js') }}"></script>
     <script src="{{ url_for('static', filename='player_tools.js') }}"></script>

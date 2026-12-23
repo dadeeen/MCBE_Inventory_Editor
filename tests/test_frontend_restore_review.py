@@ -38,13 +38,41 @@ def test_frontend_restore_review_html_formats_and_escapes_model() -> None:
             assert.ok(html.includes("Ziel &lt;Welt&gt;"));
             assert.ok(html.includes("C:\\World &amp; Path"));
             assert.ok(html.includes("backup &lt;one&gt;.zip"));
-            assert.ok(html.includes("12.5 MB"));
-            assert.ok(html.includes("40 MB"));
+            assert.ok(html.includes("12.5 MiB"));
+            assert.ok(html.includes("40 MiB"));
             assert.ok(html.includes("Einträge: 123 Dateien / 7 Ordner"));
             assert.ok(html.includes("levelname.txt: World &amp; Test"));
             assert.ok(html.includes("restore-check warn"));
             assert.ok(html.includes("Backup enthält db/"));
             assert.ok(!html.includes("Ziel <Welt>"));
+            """
+        )
+    )
+
+
+def test_restore_size_check_uses_the_limit_from_the_preview() -> None:
+    run_node(
+        textwrap.dedent(
+            r"""
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            const vm = require("node:vm");
+            const context = { window: {} };
+            vm.runInNewContext(fs.readFileSync("static/restore_review.js", "utf8"), context);
+            const view = context.window.MCBERestoreReview;
+            const review = (size, limit) => view.restoreReviewModel({ backup: {
+                has_db: true, file_count: 2, uncompressed_mb: size, max_uncompressed_mib: limit,
+            } }, "test.zip");
+            for (const size of [2048, 3072, 4096]) {
+                const model = review(size, 4096);
+                assert.equal(model.checks.at(-1).label, "Größenlimit von 4 GiB eingehalten");
+                assert.ok(model.checks.every(check => check.ok));
+            }
+            const tooLarge = review(513, 512).checks.at(-1);
+            assert.equal(tooLarge.ok, false);
+            assert.equal(tooLarge.label, "Größenlimit von 512 MiB überschritten");
+            assert.equal(review(3072, undefined).checks.length, 2);
+            assert.equal(review(null, 4096).checks.length, 2);
             """
         )
     )

@@ -10,11 +10,14 @@ from flask import Flask
 from mcbe_editor import nbt
 
 from mcbe_editor.players import (
+    MAX_PLAYER_LABEL_LENGTH,
     classify_player_record,
+    classify_player_record_and_tag,
     create_player_export,
     decode_player_key,
     encode_player_key,
     player_preview_from_bytes,
+    player_short_ids,
     read_player_export,
 )
 from mcbe_editor.world import LOCAL_PLAYER_KEY
@@ -50,6 +53,73 @@ class TestPlayerKeyEncoding(unittest.TestCase):
     def test_rejects_oversized_encoded_key(self):
         with self.assertRaisesRegex(ValueError, "Spieler-Key"):
             decode_player_key("A" * 513)
+
+
+@pytest.mark.parametrize(
+    ("player_name", "expected_name", "expected_source"),
+    [
+        (nbt.StringTag("  §aKäpt’n §LTest§r  "), "Käpt’n Test", "PlayerName"),
+        (nbt.StringTag(" §a§R "), "Testfigur", "NameTag"),
+        (nbt.StringTag("Eins\nZwei"), "Testfigur", "NameTag"),
+        (nbt.string_from_bytes(b"\xff"), "Testfigur", "NameTag"),
+        (nbt.string_from_bytes("␛xff".encode()), "␛xff", "PlayerName"),
+        (nbt.IntTag(123), "Testfigur", "NameTag"),
+    ],
+)
+def test_saved_name_uses_the_first_readable_root_field(player_name, expected_name, expected_source):
+    tag = make_minimal_player_tag()
+    tag["PlayerName"] = player_name
+    tag["NameTag"] = nbt.StringTag("§bTestfigur")
+    key = b"player_server_example"
+    raw = tag.save_to(compressed=False, little_endian=True)
+    player, parsed = classify_player_record_and_tag(key, raw)
+
+    assert (player["saved_name"], player["name_source"]) == (expected_name, expected_source)
+    assert parsed.save_to(compressed=False, little_endian=True) == raw
+    assert player["player_key"] == encode_player_key(key)
+    assert player["label"] == player["raw_key_preview"] == key.decode()
+
+
+@pytest.mark.parametrize("invalid", ["", "  ", "§7§r", "A\x00B", "A\tB", "A\u202eB", "A\u2066B", "A" * (MAX_PLAYER_LABEL_LENGTH + 1)])
+def test_unusable_names_never_fall_back_to_nested_names_or_account_fields(invalid):
+    tag = make_minimal_player_tag()
+    tag["NameTag"] = nbt.StringTag(invalid)
+    tag["MsaId"] = nbt.StringTag("account-reference")
+    tag["Name"] = nbt.StringTag("generic-name")
+    tag["Inventory"] = nbt.ListTag([nbt.CompoundTag({"PlayerName": nbt.StringTag("item-name")})])
+    player = classify_player_record(LOCAL_PLAYER_KEY, tag.save_to(compressed=False, little_endian=True))
+
+    assert player["editable"]
+    assert "saved_name" not in player and "name_source" not in player
+
+
+def test_named_account_link_is_not_a_player_record():
+    tag = nbt.CompoundTag({"MsaId": nbt.StringTag("account"), "ServerId": nbt.StringTag("player_server_example"), "PlayerName": nbt.StringTag("Example")})
+    assert classify_player_record(b"player_account", tag.save_to(compressed=False, little_endian=True)) is None
+
+
+def test_short_ids_expand_colliding_ends_of_full_keys_ignoring_case():
+    prefix = b"player_server_" + b"x" * MAX_PLAYER_LABEL_LENGTH
+    keys = [encode_player_key(prefix + end) for end in (b"01ABC123", b"02abc123", b"03DEF456")]
+    rows = [{"kind": "remote", "player_key": key, "saved_name": "Same"} for key in keys]
+    rows.append({"kind": "local", "player_key": encode_player_key(LOCAL_PLAYER_KEY)})
+    expected = {keys[0]: "…01ABC123", keys[1]: "…02abc123", keys[2]: "…DEF456"}
+    assert player_short_ids(rows) == player_short_ids(rows[::-1]) == expected
+
+
+def test_short_ids_disambiguate_binary_keys_identical_tails_and_two_local_players():
+    rows = [
+        {"kind": "local", "player_key": encode_player_key(LOCAL_PLAYER_KEY)},
+        {"kind": "local", "player_key": encode_player_key(b"local_player")},
+        {"kind": "remote", "player_key": encode_player_key(b"player_server_A-123456789012")},
+        {"kind": "remote", "player_key": encode_player_key(b"player_server_B-123456789012")},
+        {"kind": "unknown", "player_key": encode_player_key(b"\xff\x01")},
+    ]
+    ids = player_short_ids(rows)
+    assert ids == player_short_ids(rows[::-1])
+    assert {row["player_key"] for row in rows} == set(ids)
+    assert len({short_id.lower() for short_id in ids.values()}) == len(rows)
+    assert all(short_id.startswith("#") for short_id in ids.values())
 
 
 class TestClassifyPlayerRecord(unittest.TestCase):
@@ -303,6 +373,40 @@ def test_create_player_export_removes_partial_archive_on_write_failure(monkeypat
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_full_scan_keeps_known_keys_and_rejects_invalid_values_before_the_fallback_limit(monkeypatch):
+    from mcbe_editor import players
+
+    raw = nbt.CompoundTag({"EnderChestInventory": nbt.ListTag([])}).save_to(compressed=False, little_endian=True)
+    monkeypatch.setattr(players, "MAX_PLAYER_NBT_CANDIDATE_BYTES", len(raw))
+    monkeypatch.setattr(players, "FALLBACK_PLAYER_SCAN_LIMIT", 1)
+
+    class Db:
+        def get(self, key):
+            raise KeyError(key)
+
+        def iter_items(self):
+            return [
+                (b"empty", b""),
+                (b"other-root", b"\x09" + raw[1:]),
+                (b"oversized", raw + b"\x00"),
+                (b"at-limit", raw),
+                (b"over-budget", raw),
+                (LOCAL_PLAYER_KEY, raw),
+                (b"local_player", raw),
+                (b"player_server_example", raw),
+                (b"\xffPrePLayeRpost", raw),
+            ]
+
+    rows = players.PlayerScanner(Db()).list_players()
+    assert {decode_player_key(row["player_key"]): row["kind"] for row in rows} == {
+        b"at-limit": "unknown",
+        LOCAL_PLAYER_KEY: "local",
+        b"local_player": "local",
+        b"player_server_example": "remote",
+        b"\xffPrePLayeRpost": "remote",
+    }
 
 
 @pytest.mark.parametrize("container", ["Inventory", "EnderChestInventory"])

@@ -322,6 +322,7 @@ _TYPES = {
     for cls in (ByteTag, ShortTag, IntTag, LongTag, FloatTag, DoubleTag, ByteArrayTag, StringTag, ListTag, CompoundTag, IntArrayTag, LongArrayTag)
 }
 _FORMATS = {1: "b", 2: "h", 3: "i", 4: "q", 5: "f", 6: "d", 7: "b", 11: "i", 12: "q"}
+_STRUCTS = {order: {fmt: struct.Struct(order + fmt) for fmt in {*_FORMATS.values(), "H"}} for order in ("<", ">")}
 
 
 class _Reader:
@@ -331,30 +332,39 @@ class _Reader:
             raise NBTError("NBT exceeds size limit")
         # Offsets and limits are bytes, even for typed or multidimensional views.
         # Only non-contiguous views require a copy, after checking their size.
-        self.data = view.cast("B") if view.c_contiguous else memoryview(view.tobytes())
+        self.limit = view.nbytes
+        if type(data) is bytes:
+            self.data = data
+        else:
+            self.data = view.cast("B") if view.c_contiguous else view.tobytes()
         self.pos = 0
         self.endian = "<" if little_endian else ">"
+        self.structs = _STRUCTS[self.endian]
         self.decoder = decoder
         self.nodes = 0
 
-    def take(self, size):
-        if size < 0 or size > len(self.data) - self.pos:
-            raise NBTError("Truncated NBT")
+    def advance(self, size):
         start = self.pos
-        self.pos += size
-        return bytes(self.data[start : self.pos])
+        end = start + size
+        if size < 0 or end > self.limit:
+            raise NBTError("Truncated NBT")
+        self.pos = end
+        return start
+
+    def byte(self):
+        pos = self.pos
+        if pos >= self.limit:
+            raise NBTError("Truncated NBT")
+        self.pos = pos + 1
+        return self.data[pos]
 
     def number(self, fmt):
-        size = struct.calcsize(fmt)
-        pos = self.pos
-        if size > len(self.data) - pos:
-            raise NBTError("Truncated NBT")
-        value = struct.unpack_from(self.endian + fmt, self.data, pos)[0]
-        self.pos = pos + size
-        return value
+        codec = self.structs[fmt]
+        return codec.unpack_from(self.data, self.advance(codec.size))[0]
 
     def string(self):
-        raw = self.take(self.number("H"))
+        start = self.advance(self.number("H"))
+        raw = bytes(self.data[start : self.pos])
         return self.decoder(raw), raw
 
     def tag(self, tag_id, depth=0, *, materialize=True, fields=None):
@@ -366,12 +376,16 @@ class _Reader:
             raise NBTError(f"Invalid NBT tag ID: {tag_id}")
         if tag_id <= 6:
             fmt = _FORMATS[tag_id]
-            raw = self.take(struct.calcsize(fmt))
             if not materialize:
+                self.advance(self.structs[fmt].size)
                 return None
-            tag = cls(struct.unpack(self.endian + fmt, raw)[0])
-            if tag_id in (5, 6):
-                tag._raw = raw if self.endian == "<" else raw[::-1]
+            if tag_id <= 4:
+                return cls(self.number(fmt))
+            codec = self.structs[fmt]
+            start = self.advance(codec.size)
+            raw = bytes(self.data[start : self.pos])
+            tag = cls(codec.unpack(raw)[0])
+            tag._raw = raw if self.endian == "<" else raw[::-1]
             return tag
         if tag_id == 8:
             value, raw = self.string()
@@ -383,7 +397,7 @@ class _Reader:
         if tag_id == 10:
             tag = CompoundTag() if materialize else None
             names = set()
-            while child_id := self.number("B"):
+            while child_id := self.byte():
                 name, raw = self.string()
                 if name in names:
                     raise NBTError("Duplicate or ambiguously decoded NBT name")
@@ -394,7 +408,7 @@ class _Reader:
                     tag[name] = child
                     tag._raw_names[name] = raw
             return tag
-        child_id = self.number("B") if tag_id == 9 else None
+        child_id = self.byte() if tag_id == 9 else None
         length = self.number("i")
         if length < 0:
             raise NBTError("Negative NBT container length")
@@ -403,20 +417,22 @@ class _Reader:
         if tag_id == 9:
             if child_id not in range(13) or (length and child_id == 0):
                 raise NBTError("Invalid NBT list element type")
-            if length > MAX_NODES - self.nodes or length > len(self.data) - self.pos:
+            if length > MAX_NODES - self.nodes or length > self.limit - self.pos:
                 raise NBTError("NBT list exceeds available data or complexity limit")
             if materialize:
                 return ListTag([self.tag(child_id, depth + 1) for _ in range(length)], child_id)
             for _ in range(length):
                 self.tag(child_id, depth + 1, materialize=False)
             return None
-        fmt = _FORMATS[tag_id]
-        size = struct.calcsize(fmt)
+        codec = self.structs[_FORMATS[tag_id]]
         if length > MAX_NODES - self.nodes:
             raise NBTError("NBT exceeds complexity limit")
         self.nodes += length
-        raw = self.take(length * size)
-        return cls(v[0] for v in struct.iter_unpack(self.endian + fmt, raw)) if materialize else None
+        start = self.advance(length * codec.size)
+        if not materialize:
+            return None
+        raw = bytes(self.data[start : self.pos])
+        return cls(v[0] for v in codec.iter_unpack(raw))
 
 
 class _Writer:
@@ -517,11 +533,11 @@ def load(
     if not isinstance(data, bytes | bytearray | memoryview):
         raise TypeError("NBT input must be bytes")
     reader = _Reader(data, little_endian, string_decoder)
-    tag_id = reader.number("B")
+    tag_id = reader.byte()
     name, raw_name = reader.string()
     result = NamedTag(reader.tag(tag_id, fields=root_fields), name)
     result._raw_name = raw_name
-    if reader.pos != len(reader.data):
+    if reader.pos != reader.limit:
         raise NBTError("Trailing bytes after NBT root")
     return result
 
@@ -531,8 +547,8 @@ def iter_bedrock_roots(data: bytes | bytearray | memoryview):
     if not isinstance(data, bytes | bytearray | memoryview):
         raise TypeError("NBT input must be bytes")
     reader = _Reader(data, True, utf8_escape_decoder)
-    while reader.pos < len(reader.data):
-        tag_id = reader.number("B")
+    while reader.pos < reader.limit:
+        tag_id = reader.byte()
         name, raw_name = reader.string()
         result = NamedTag(reader.tag(tag_id), name)
         result._raw_name = raw_name

@@ -131,20 +131,22 @@ def _read_int_tag(player_tag: Any, *tag_names: str) -> int | None:
     return None
 
 
-def _enrich_mount_snapshot_from_player_nbt(
-    deps: MountRouteDeps, world_path: str, encoded_player_key: str, player_snapshot: dict[str, Any], *, tamed: bool = False
-) -> dict[str, Any]:
-    """Read authoritative placement context directly from the current player NBT."""
+def _mount_player_snapshot(deps: MountRouteDeps, world_path: str, encoded_player_key: str, *, tamed: bool = False) -> dict[str, Any]:
+    """Derive editability, placement and revision from one fresh player record."""
 
-    stats = player_snapshot.get("stats") if isinstance(player_snapshot.get("stats"), dict) else None
-    if stats is None:
-        raise ValueError("Spielerposition fehlt. Bitte Spieler neu laden.")
-    db = None
-    try:
-        raw_player_key = decode_player_key(encoded_player_key)
+    raw_player_key = decode_player_key(encoded_player_key)
+    with deps.service._locked_world(world_path):
         db = deps.service._open_db_readonly(world_path)
-        player_bytes = deps.service._read_player(db, raw_player_key)
-        player_tag = load_player_nbt(player_bytes).tag
+        try:
+            player_bytes = deps.service._read_player(db, raw_player_key)
+            player, named_tag = deps.service._get_player_info_and_tag(db, raw_player_key, raw_bytes=player_bytes)
+            if not player["editable"]:
+                raise ValueError(f"Dieser Spieler ist read-only: {player['reason']}")
+        finally:
+            close_db_preserving_active_exception(db, context="Mount-Vorschau: Spielerposition laden")
+
+    try:
+        player_tag = named_tag.tag if named_tag is not None else load_player_nbt(player_bytes).tag
         if tamed:
             mount_owner_unique_id_from_player(player_tag)
         position = _read_float_list(player_tag, "Pos", 3)
@@ -152,18 +154,16 @@ def _enrich_mount_snapshot_from_player_nbt(
             raise ValueError("Spielerposition fehlt oder ist ungültig. Mount-Vorschau wurde sicherheitshalber abgebrochen.")
         rotation = _read_float_list(player_tag, "Rotation", 2)
         dimension_id = _read_int_tag(player_tag, "DimensionId", "dimension_id", "dimension")
-        enriched_stats = {**stats, "pos": position}
+        stats: dict[str, Any] = {"pos": position}
         if rotation is not None:
-            enriched_stats["rotation"] = rotation
+            stats["rotation"] = rotation
         if dimension_id is not None:
-            enriched_stats["dimension_id"] = dimension_id
-        return {**player_snapshot, "stats": enriched_stats, "player_revision": hashlib.sha256(player_bytes).hexdigest()}
+            stats["dimension_id"] = dimension_id
+        return {"player": player, "stats": stats, "player_revision": hashlib.sha256(player_bytes).hexdigest()}
     except ValueError:
         raise
     except Exception as exc:
         raise ValueError("Aktuelle Spielerposition konnte nicht sicher aus dem Player-NBT gelesen werden.") from exc
-    finally:
-        close_db_preserving_active_exception(db, context="Mount-Vorschau: Spielerposition laden")
 
 
 def _annotate_preview_with_chunk_probe(deps: MountRouteDeps, world_path: str, preview: dict[str, Any]) -> dict[str, Any]:
@@ -191,8 +191,7 @@ def _preview_from_request(data: dict, deps: MountRouteDeps):
     world_path = deps.json_string(data, "world_path")
     player_key = deps.json_string(data, "player_key")
     mount_type = deps.json_string(data, "mount_type", "minecraft:horse")
-    player_snapshot = deps.service.load_player(world_path, player_key)
-    player_snapshot = _enrich_mount_snapshot_from_player_nbt(deps, world_path, player_key, player_snapshot, tamed=_strict_boolean(data, "tamed"))
+    player_snapshot = _mount_player_snapshot(deps, world_path, player_key, tamed=_strict_boolean(data, "tamed"))
     result = build_mount_preview(
         player_snapshot,
         player_key,

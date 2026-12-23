@@ -45,16 +45,47 @@ one worker, then restart all workers so they load the saved decision and signing
 key together. Interprocess write locks prevent concurrent world writes but do not
 provide authentication-state synchronization.
 
-Player/list reads use bounded background read jobs. The browser submits a random
-`X-MCBE-Read-ID` and polls `/api/world_reads/<id>` for phases, scanned-record counts
-and the result. Each HTTP request has a 15-second deadline, including body parsing;
-the complete operation can take up to five minutes. Retrying after a lost response
-reuses the ID and its original client response order and does not start another
-scan. A retained player response cannot replace a newer server-status observation;
-its original player guard token still determines whether the snapshot is stale.
-Clients without the header retain the synchronous API. Unknown player-key
-discovery still examines the complete
-database; the existing state-specific player directory reuses a verified scan.
+World, player and villager reads use background jobs. The browser sends
+a random `X-MCBE-Read-ID` and `X-MCBE-Read-Wait: short` to wait up to one
+second for a result. After HTTP 202 it polls `/api/world_reads/<id>`.
+Requests time out after 15 seconds and the full operation after five minutes.
+Clients without a read ID use the synchronous API.
+
+A lost response can be retried under the same ID. The original request order
+and server guard still apply. Saving a player or alias invalidates retries
+for that player and the world’s player list.
+
+### Optional native player discovery
+
+The Windows app includes `mcbe-scan`. For a source checkout, install stable
+Rust and run `python scripts/build_scan.py`. This builds the locked dependencies
+and places the executable, checksum and licenses in `native/scan/bin`.
+Only use a trusted build. The Windows app also checks the executable against
+an embedded digest. Set `MCBE_NATIVE_SCAN=0` to use Python, the default in
+Docker and the browser runtime ZIP.
+
+Python owns all database handles. It sends checksum-verified blocks to the
+helper over pipes, merges the results with other levels and the write-ahead
+log, and classifies players. On the map, the helper can also validate
+non-villager records. Python checks possible villagers and duplicate IDs.
+Unsupported data, invalid responses or a 20-second timeout trigger Python
+fallback. Cancellation and database errors stop the read.
+
+Keep the Rust candidate filter a superset of the Python filters. Check changes
+with `cargo test --locked --manifest-path native/scan/Cargo.toml` and, after
+building the helper, `python -m pytest tests/test_native_discovery.py tests/test_native_actors.py -q`.
+
+### Python discovery and shared scan results
+
+Both the Rust scanner and Python 3.14 parallel discovery require at least three
+available CPUs and a non-overlapping LevelDB level of at least 96 MiB.
+A completed scan can keep up to 100,000 candidate records within 48 MiB for
+the other view to use once. The database state must still match.
+
+Before writes, Python checks known player keys directly and scans unfamiliar
+targets afresh. Villager previews and writes always use fresh entity data.
+
+### Read job lifecycle
 
 The shared private `data/cache/world_reads` directory lets different application
 workers serve the same job. Jobs are scoped to the requesting CSRF session.
@@ -380,10 +411,14 @@ Regression coverage is in `tests/test_item_damage_policy.py`, the catalog/slot-d
 
 ## Dependency and security checks
 
-Dependency security findings appear in CI in the `Dependency audit` step. Locally they can be checked with:
+The CI integrity job checks Python packages and the Rust scanner's lockfile on
+pull requests, main pushes, release tags and the weekly run. CI verifies the
+pinned RustSec tool archive before use. Local checks with pip-audit and
+cargo-audit installed include the following commands.
 
 ```bash
 python scripts/security_check.py --require-pip-audit
+cargo audit --file native/scan/Cargo.lock
 docker build --target dependency-audit .
 ```
 

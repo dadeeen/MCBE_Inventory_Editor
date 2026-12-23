@@ -11,6 +11,8 @@
 **/.pip-tools-cache/
 **/.lockcheck/
 **/.tmp/
+native/scan/target/
+native/scan/bin/
 **/.coverage
 **/.coverage.*
 **/coverage.xml

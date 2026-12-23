@@ -30,6 +30,79 @@ def _finished(jobs, identifier=IDENTIFIER, owner=OWNER):
     pytest.fail("Read job did not finish")
 
 
+def test_sweep_skips_retained_results_and_still_accepts_older_files(tmp_path, monkeypatch):
+    jobs = WorldReadJobs(tmp_path)
+    now = time.time()
+    large = {"success": True, "items_db": {"test": 'ä,\n"result": ' * 20000}}
+    data = {"state": "done", "status": 200, "owner": jobs._owner(OWNER), "result": large, "finished": now}
+    path = jobs._path(IDENTIFIER)
+    jobs._write(path, data)
+    assert json.loads(path.read_text(encoding="utf-8")) == data
+    old = jobs._path("b" * 32)
+    old.write_text(json.dumps({**data, "finished": now - 61, "result": {"success": False}}), encoding="utf-8")
+    loads = json.loads
+    sizes = []
+
+    def measured(raw):
+        sizes.append(len(raw))
+        return loads(raw)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(json, "loads", measured)
+        assert jobs._sweep(now) == (0, 0)
+    assert len(sizes) == 2 and max(sizes) < 4096
+    assert not old.exists()
+    assert jobs.poll(IDENTIFIER, OWNER) == (large, 200)
+
+
+def test_short_wait_is_bounded_and_leaves_a_slow_read_resumable(tmp_path, monkeypatch):
+    jobs = WorldReadJobs(tmp_path)
+    release = Event()
+    monkeypatch.setattr("mcbe_editor.world_read_jobs._INITIAL_WAIT_SECONDS", 0.01)
+
+    def work():
+        assert release.wait(5)
+        return {"success": True}, 200
+
+    try:
+        result, status = jobs.start(IDENTIFIER, OWNER, "read", work, wait_briefly=True)
+        assert status == 202 and result["read_id"] == IDENTIFIER
+        assert jobs.start(IDENTIFIER, OWNER, "read", lambda: pytest.fail("duplicate"), wait_briefly=True)[1] == 202
+    finally:
+        release.set()
+    assert _finished(jobs) == ({"success": True}, 200)
+
+
+def test_short_wait_observes_cancellation_from_another_worker(tmp_path, monkeypatch):
+    jobs = WorldReadJobs(tmp_path)
+    other = WorldReadJobs(tmp_path)
+    monkeypatch.setattr("mcbe_editor.world_read_jobs._INITIAL_WAIT_SECONDS", 5)
+
+    def work():
+        other.poll(IDENTIFIER, OWNER, cancel=True)
+        return {"success": True}, 200
+
+    result, status = jobs.start(IDENTIFIER, OWNER, "read", work, wait_briefly=True)
+    assert status == 408 and result["code"] == "read_cancelled"
+    assert jobs.poll(IDENTIFIER, OWNER) == (result, status)
+
+
+def test_short_wait_never_returns_a_replacement_generation(tmp_path, monkeypatch):
+    jobs = WorldReadJobs(tmp_path)
+    monkeypatch.setattr("mcbe_editor.world_read_jobs._INITIAL_WAIT_SECONDS", 5)
+
+    def work():
+        with jobs._lock():
+            path = jobs._path(IDENTIFIER)
+            data = jobs._load(path, OWNER)
+            data.update(generation="replacement", state="done", status=200, result={"success": True}, finished=time.time())
+            jobs._write(path, data)
+        return {"success": True}, 200
+
+    with pytest.raises(ReadJobError, match="abgelaufen"):
+        jobs.start(IDENTIFIER, OWNER, "read", work, wait_briefly=True)
+
+
 def test_progress_retries_and_cross_manager_polling_share_one_job(tmp_path):
     jobs = WorldReadJobs(tmp_path)
     other_worker = WorldReadJobs(tmp_path)
@@ -443,7 +516,8 @@ def test_async_api_keeps_csrf_and_authentication_and_translates_errors(job_api, 
     assert response.json["message"] == "Symlinks and reparse points are not supported as world paths."
 
 
-def test_async_real_service_remains_readonly_online_and_returns_stale_write_guard(job_api, tmp_path, monkeypatch):
+@pytest.mark.parametrize("short_wait", [False, True])
+def test_async_real_service_remains_readonly_online_and_returns_stale_write_guard(job_api, tmp_path, monkeypatch, short_wait):
     from mcbe_editor.item_data import ENCHANTMENTS, ITEMS
     from mcbe_editor.players import encode_player_key
     from mcbe_editor.services import BedrockEditorService
@@ -470,10 +544,17 @@ def test_async_real_service_remains_readonly_online_and_returns_stale_write_guar
         ("b" * 32, "/api/player/load", {"player_key": encode_player_key(b"~local_player")}),
     ]:
         headers = {"X-CSRF-Token": OWNER, "X-MCBE-Read-ID": identifier}
+        if short_wait:
+            monkeypatch.setattr("mcbe_editor.world_read_jobs._INITIAL_WAIT_SECONDS", 5)
+            headers["X-MCBE-Read-Wait"] = "short"
         response = client.post(endpoint, json={"world_path": str(world), **extra}, headers=headers)
-        assert response.status_code == 202
+        assert response.status_code == (200 if short_wait else 202)
         result, status = _finished(jobs, identifier)
         assert status == 200 and result["success"]
+        if short_wait:
+            assert response.headers["Cache-Control"] == "no-store"
+            assert response.json == result
+            assert client.post(endpoint, json={"world_path": str(world), **extra}, headers=headers).json == result
     assert result["server_guard_stale"] is True
     assert result["player_server_guard_token"] == "old"
     assert result["write_gate"]["allowed"] is False

@@ -112,7 +112,8 @@ an existing output path and never merges a build into a user installation.
 
 ## Build
 
-Release builds use Windows x64 and CPython 3.12 in a clean, isolated environment,
+Release builds use Windows x64, a stable MSVC Rust toolchain with Cargo and
+CPython 3.12 in a clean, isolated environment,
 matching the desktop CI job and the hash-locked build dependencies. This is the
 reference desktop build configuration; the browser/source runtime supports
 CPython 3.12–3.14. A clean build environment prevents optional GUI frameworks from
@@ -125,6 +126,13 @@ py -3.12 -m venv .tmp/desktop-build
 .tmp/desktop-build/Scripts/python.exe -m pip install --require-hashes --only-binary=:all: --no-binary=proxy-tools --no-build-isolation -r requirements/desktop-build.lock
 .tmp/desktop-build/Scripts/python.exe scripts/build_desktop.py
 ```
+
+The builder compiles the [read-only scanner](development.md#optional-native-player-discovery)
+from the locked Rust sources into the staging area. Its executable, checksum
+and license notices are covered by the desktop manifest. The build embeds the
+expected scanner digest in the main executable. The packaged startup probe
+requires the helper to decode a compressed synthetic block and return the
+expected result. A Python fallback fails this build check. Users do not need Rust.
 
 The small pure-Python `proxy-tools` dependency publishes only a source archive.
 Its source hash is pinned; it is built using the already locked setuptools/wheel

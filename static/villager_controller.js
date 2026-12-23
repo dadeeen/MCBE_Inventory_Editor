@@ -21,7 +21,7 @@
     function createVillagerController({ doc = document, api, view = window.MCBEVillagerView.createVillagerView({ doc }),
         getWorldPath = () => "", getWorldLabel = () => "", getWriteGate = () => ({}), getServerGuard = () => ({}),
         getReadOnly = () => false, getIsBusy = () => false, getSessionId = () => "", getActiveView = () => "villagers",
-        getSelectedPlayerKey = () => "",
+        getSelectedPlayerKey = () => "", getPlayerLabels = () => null,
         showToast = () => {}, showConfirmDialog = async () => false, buildErrorMessage = data => data?.error || t("Fehler"),
         copyTextToClipboard = async () => {}, confirmPresenceConflict = async () => false,
         onReviewRequested = () => {}, onPendingChanged = () => {}, onBusyChanged = () => {}, onDraftChanged = () => {}, onWorldWritten = () => {}, onWriteGate = () => {},
@@ -65,6 +65,9 @@
         function render() {
             readContext();
             state.selectedPlayerKey = getSelectedPlayerKey();
+            // Only reuse names. Map positions belong to the scanned snapshot.
+            state.playerLabels = state.mapOpen && state.mapPlayers.length && getWorldPath() === state.worldPath
+                ? getPlayerLabels() : null;
             const page = view.render(state);
             state.page = page.page;
         }
@@ -507,9 +510,12 @@
             state.mapPlayersLoading = false;
         }
 
-        async function loadMapPlayers() {
+        async function loadMapPlayers({ renderIfSkipped = false } = {}) {
             if (!state.mapOpen || !state.loaded || state.scanning || state.mapPlayerMode === "none"
-                || state.mapPlayersLoaded || mapPlayersRequest) return;
+                || state.mapPlayersLoaded || mapPlayersRequest) {
+                if (renderIfSkipped) render();
+                return;
+            }
             const request = { worldPath: state.worldPath, generation, worldRevision: state.worldRevision, controller: new AbortController() };
             mapPlayersRequest = request;
             state.mapPlayersLoading = true; state.mapPlayersError = ""; render();
@@ -1012,11 +1018,16 @@
                 table?.scrollIntoView({ block: "start" });
             });
             on("villagerMapDimension", "change", () => { state.mapDimension = value("villagerMapDimension"); render(); });
-            on("villagerMapPlayers", "change", () => { state.mapPlayerMode = value("villagerMapPlayers"); if (state.mapPlayerMode === "none") cancelMapPlayers(); render(); void loadMapPlayers(); });
+            on("villagerMapPlayers", "change", () => {
+                state.mapPlayerMode = value("villagerMapPlayers");
+                if (state.mapPlayerMode === "none") cancelMapPlayers();
+                void loadMapPlayers({ renderIfSkipped: true });
+            });
             on("villagerMapToggle", "click", event => {
                 state.mapOpen = !state.mapOpen;
                 if (!state.mapOpen) cancelMapPlayers();
-                render();
+                // Render the map and its loading status together before measuring the panel.
+                void loadMapPlayers({ renderIfSkipped: true });
                 if (state.mapOpen) {
                     const panel = el("villagerMapPanel");
                     const footer = panel?.querySelector?.(".villager-map-footer");
@@ -1028,7 +1039,6 @@
                         } else panel?.scrollIntoView?.({ block: "nearest" });
                     }
                     if (event?.detail === 0) el("villagerMapDimension")?.focus?.();
-                    void loadMapPlayers();
                 }
             });
             on("villagerMapClose", "click", () => {

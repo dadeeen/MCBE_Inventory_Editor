@@ -318,10 +318,14 @@ test("restore review traps keyboard focus and requires its confirmation before r
   } }));
   const filename = "synthetic-restore.zip";
   const backup = { filename, kind: "manual", size_mb: 1, date: "17.10.2026", file_count: 4,
-    dir_count: 1, uncompressed_mb: 2, has_db: true, top_level_entries: ["db", "level.dat"] };
+    dir_count: 1, uncompressed_mb: 3072, max_uncompressed_mib: 4096, has_db: true, top_level_entries: ["db", "level.dat"] };
   await page.route("**/api/world/presence", route => route.fulfill({ json: { success: true, other_sessions: [] } }));
   const unrelated = { filename: "unrelated.zip", restorable: false, size_mb: 1, date: backup.date };
-  await page.route("**/api/backups", route => route.fulfill({ json: { success: true, backups: [backup, unrelated] } }));
+  let backupReads = 0;
+  await page.route("**/api/backups", route => {
+    backupReads++;
+    return route.fulfill({ json: { success: true, backups: [backup, unrelated] } });
+  });
   await page.route("**/api/backup/restore_preview", route => route.fulfill({ json: {
     success: true, backup, backup_token: "synthetic-preview", effects: [], target_world: { name: "Drag Test World" },
   } }));
@@ -333,7 +337,9 @@ test("restore review traps keyboard focus and requires its confirmation before r
   let loads = 0;
   await openDragFixture(page, () => { loads++; return {}; });
   await page.locator('.app-workflow-nav [data-workflow-view="tools"]').click();
+  expect(backupReads).toBe(0);
   await page.locator('[data-tab-dash="dashBackups"]').click();
+  await expect.poll(() => backupReads).toBe(1);
   const trigger = page.locator('.restore-btn');
   const overlay = page.locator('#restoreReviewOverlay');
   const input = page.locator('#restoreConfirmInput');
@@ -355,6 +361,17 @@ test("restore review traps keyboard focus and requires its confirmation before r
     await page.keyboard.press('Enter');
     await expect(overlay).toBeVisible();
     await expect(input).toBeFocused();
+    await expect(overlay.locator(".restore-check.ok").filter({ hasText: "Größenlimit von 4 GiB eingehalten" })).toBeVisible();
+    await expect(overlay.locator(".restore-check.warn")).toHaveCount(0);
+    await expect(overlay.locator(".restore-meta-grid")).toContainText("3 GiB");
+    const box = overlay.locator(".restore-review-box");
+    expect(await box.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    if (width === 1280) expect(await box.evaluate(el => el.clientWidth)).toBeGreaterThan(440);
+    expect(await overlay.locator("#btnRestoreReviewClose").evaluate(button => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      return range.getClientRects().length;
+    })).toBe(1);
     await expect(confirm).toBeDisabled();
     await page.keyboard.press('Shift+Tab');
     await expect(page.locator('#btnRestoreReviewClose')).toBeFocused();

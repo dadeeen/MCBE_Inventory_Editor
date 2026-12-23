@@ -800,6 +800,17 @@ body[data-workflow-view="world"] #selectedWorldBar .selected-world-actions {
 }
 :root[data-layout="studio"] #playerManagerSearch { grid-column: 1 / -1; grid-row: 2; }
 :root[data-layout="studio"] #playerManagerCount { grid-column: 2; grid-row: 1; }
+@media (max-width: 700px) {
+    /* The mobile navigation already offers both destinations above the list. */
+    :root[data-layout="studio"] .layout-player-shortcuts { display: none; }
+    :root[data-layout="studio"] .player-card-header {
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: baseline;
+        justify-content: space-between;
+    }
+    :root[data-layout="studio"] .player-header-actions { flex: 0 0 auto; width: auto; }
+}
 /* Player data reuses the EXISTING dashboard and edit state, only its visibility changes. */
 :root[data-layout="studio"] body[data-workflow-view="player-edit"] #inventoryContainer,
 :root[data-layout="studio"] body[data-workflow-view="player-edit"] #saveWorkflowPanel,

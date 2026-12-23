@@ -42,7 +42,16 @@ def verify_bundle(directory: Path) -> None:
             or path.name.casefold().endswith((".mcbe-player.zip", ".mcbe-player-bundle.zip"))
         ):
             raise ValueError(f"Unexpected file in desktop bundle: {relative}")
-    for name in ("MCBEInventoryEditor.exe", "_internal/python312.dll", "_internal/templates/index.html", "_internal/static/app.js"):
+    for name in (
+        "MCBEInventoryEditor.exe",
+        "_internal/python312.dll",
+        "_internal/templates/index.html",
+        "_internal/static/app.js",
+        "_internal/native/scan/bin/mcbe-scan.exe",
+        "_internal/native/scan/bin/mcbe-scan.sha256",
+        "_internal/native/scan/bin/adler2-LICENSE.txt",
+        "_internal/native/scan/bin/miniz_oxide-LICENSE.txt",
+    ):
         if not (directory / name).is_file():
             raise ValueError(f"Missing desktop bundle file: {name}")
 
@@ -89,12 +98,13 @@ def smoke_bundle(directory: Path, temporary: Path) -> None:
         or result.get("ok") is not True
         or result.get("checks", {}).get("native_close") is not True
         or result.get("checks", {}).get("native_crc32c") is not True
+        or result.get("checks", {}).get("native_scan") is not True
     ):
         log = temporary / "data" / "desktop.log"
         details = log.read_text(encoding="utf-8")[-8000:] if log.is_file() else "No desktop log was written."
         raise RuntimeError(f"Packaged application check failed: {result}\n{details}")
     smoke_recovery(directory / "MCBEInventoryEditor.exe", temporary, env)
-    print("Packaged assets, native CRC32C, updater entry points, native window/close and guarded recovery passed with no Python in PATH.")
+    print("Packaged assets, native CRC32C, Rust scanner, updater entry points, native window/close and guarded recovery passed with no Python in PATH.")
 
 
 def smoke_recovery(executable: Path, temporary: Path, env: dict[str, str]) -> None:

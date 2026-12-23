@@ -377,6 +377,7 @@ ROUTE_READONLY_POLICY = {
     "/api/open_player_export_folder": "local_file",
     "/api/pick_folder": "local_file",
     "/api/pick_player_export": "local_file",
+    "/api/player/alias": "app_write",
     "/api/player/export": "app_write",
     "/api/player/import": "world_write",
     "/api/player/import_preview": "read",

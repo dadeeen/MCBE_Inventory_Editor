@@ -6,6 +6,7 @@
     const playerViewModels = window.MCBEPlayerViewModels;
     if (!playerViewModels) throw new Error("MCBEPlayerViewModels must be loaded before MCBEPlayerLoadController.");
     const {
+        playerLabel,
         playerListStatusHtml,
         playerRowElement,
         playerRowModel,
@@ -150,6 +151,41 @@
         const pendingLoads = new Set();
         const lastPlayerByWorld = new Map();
         let wasLoading = false;
+        const aliasEditor = elements.aliasDialog && !appConfig.read_only
+            ? window.MCBEPlayerAliases.createAliasEditor({
+                dialog: elements.aliasDialog, getState, getPlayerApi, isLoading, buildErrorMessage,
+                onSaved: applyPlayerAlias,
+            }) : null;
+
+        function renderAliasWarning(data) {
+            if (!elements.aliasWarning) return;
+            elements.aliasWarning.textContent = data.alias_warning || "";
+            elements.aliasWarning.hidden = !data.alias_warning;
+        }
+
+        function applyPlayerAlias(player, patch) {
+            const state = getState();
+            Object.assign(player, patch);
+            if (state.currentPlayerKey === player.player_key && state.currentPlayer) {
+                Object.assign(state.currentPlayer, patch);
+                if (state.currentPlayer.editable) {
+                    renderPlayerInventorySummary();
+                    saveWorkspace({ player_key: player.player_key, player_label: playerLabel(player), world_path: state.worldPath });
+                }
+                scheduleWorldPresenceUpdate();
+            }
+            renderPlayersList();
+            renderPlayerToolOptions();
+            renderStatusCenter();
+            renderWorldAnalysis();
+            showToast(patch.alias ? t("Alias gespeichert.") : t("Alias entfernt."), "success");
+            // The search filter runs after the list mutation and may hide a renamed entry.
+            queueMicrotask(() => {
+                const row = [...playersList.querySelectorAll(".player-row")].find(el => el.dataset.playerKey === player.player_key);
+                const button = row?.nextElementSibling;
+                (button?.getClientRects().length ? button : playerManagerSearch)?.focus();
+            });
+        }
 
         function isLoading() {
             // Superseded responses may still be pending, but must neither keep
@@ -311,7 +347,7 @@
 
         function playerLoadLabel(playerKey) {
             const player = (getState().players || []).find(candidate => candidate.player_key === playerKey);
-            return player?.label || playerKey || t("Spieler");
+            return playerLabel(player) || playerKey || t("Spieler");
         }
 
         async function choosePlayer(player, row) {
@@ -331,7 +367,7 @@
                 return request === playerLoadRequestId && state.worldPath === worldPath
                     && state.currentPlayerKey === currentPlayerKey && state.players.includes(player);
             };
-            const target = player.label || t("Spieler");
+            const target = playerLabel(player) || t("Spieler");
             const message = [
                 info.openInputs || !info.count
                     ? t("Du hast noch offene Eingaben. Prüfe sie vor dem Wechsel zu „{target}“.", { target })
@@ -365,13 +401,13 @@
             state.players.forEach(player => {
                 const model = playerRowModel(player, state.currentPlayerKey);
                 if (!state.currentPlayerKey && player.editable && lastPlayerByWorld.get(state.worldPath) === player.player_key) {
-                    model.meta = t("Zuletzt geöffnet") + " · " + model.meta;
+                    model.meta = [t("Zuletzt geöffnet"), model.meta].filter(Boolean).join(" · ");
                 }
                 const row = playerRowElement(model);
                 if (player.editable || player.exportable || player.reason) {
                     row.addEventListener("click", () => choosePlayer(player, row));
                 }
-                playersList.appendChild(row);
+                playersList.appendChild(aliasEditor ? aliasEditor.wrapRow(player, row) : row);
             });
         }
 
@@ -413,6 +449,7 @@
                     return false;
                 }
                 setState({ players: data.players || [] });
+                renderAliasWarning(data);
                 renderPlayersList();
                 renderPlayerToolOptions();
                 renderWorldAnalysis();
@@ -510,6 +547,11 @@
                 discardEditorDrafts();
                 clearPendingMounts();
                 const state = getState();
+                const listed = state.players?.find(player => player.player_key === playerKey);
+                if (listed && data.player?.player_key === playerKey && "alias_revision" in data.player) {
+                    Object.assign(listed, data.player, { saved_name: data.player.saved_name, name_source: data.player.name_source });
+                    renderAliasWarning(data);
+                }
                 const responseServerEpoch = normalizeServerGuardEpoch(data.server_guard_epoch);
                 const nextServerEpoch = Math.max(state.currentServerGuardEpoch || 0, responseServerEpoch);
                 const nextPlayerServerEpoch = normalizeServerGuardEpoch(
@@ -598,7 +640,7 @@
                     );
                     markLoadedPlayerStale(staleReason);
                 }
-                saveWorkspace({ player_key: playerKey, player_label: data.player?.label || playerKey, world_path: state.worldPath, world_name: state.selectedWorld?.name || state.worldPath });
+                saveWorkspace({ player_key: playerKey, player_label: playerLabel(data.player) || playerKey, world_path: state.worldPath, world_name: state.selectedWorld?.name || state.worldPath });
                 updateProtectedKnownSlotsFromMeta(nextHiddenUnknownSlots);
                 if (options.refreshIcons !== false) loadLocalIconIndex({ rescan: false });
                 if (inventoryContainer) inventoryContainer.style.display = "flex";
@@ -732,6 +774,10 @@
                 // new world, including when the following player read fails.
                 resetLoadedPlayerState({ showEmptyState: false });
                 setState({ worldPath: nextWorldPath, players: nextPlayers });
+                // Invalidate the old world's actions immediately. A hidden
+                // backup scan would compete with player reads for the world lock.
+                loadBackupsList({ deferIfHidden: true });
+                renderAliasWarning(data);
                 if (playerManagerSearch) playerManagerSearch.value = "";
                 // This explicit world read succeeded, including empty worlds.
                 // A reset or a list refresh alone cannot establish that fact.
@@ -740,7 +786,6 @@
                 if (worldBanner) worldBanner.style.display = "flex";
                 if (playerManager) playerManager.style.display = "flex";
                 renderPlayersList();
-                loadBackupsList();
                 recordAction(t("Welt geladen: {world}", { world: data.world_name || nextWorldPath }), "load");
                 saveRecentWorld(nextWorldPath, data.world_name);
                 renderRecentWorlds();
@@ -752,10 +797,7 @@
                     if (requestId !== worldLoadRequestId) return false;
                     if (!playerLoaded) return false;
                 } else {
-                    if (playerManager) playerManager.style.display = "flex";
-                    renderPlayersList();
                     renderPlayerToolOptions();
-                    renderWorldAnalysis();
                     scheduleWorldPresenceUpdate();
                     if (requestId !== worldLoadRequestId) return false;
                     updateAppMode();
@@ -803,6 +845,7 @@
 
         return {
             isLoading,
+            invalidatePlayerReads: (worldPath, playerKey) => playerApi?.invalidatePlayerReads(worldPath, playerKey),
             loadPlayer,
             loadPlayersList,
             loadWorldFromInput,
@@ -819,6 +862,8 @@
     function collectPlayerLoadElements(doc = document) {
         return {
             playersList: doc.getElementById("playersList"),
+            aliasDialog: doc.getElementById("playerAliasDialog"),
+            aliasWarning: doc.getElementById("playerAliasWarning"),
             playerManagerSearch: doc.getElementById("playerManagerSearch"),
             playerManager: doc.getElementById("playerManager"),
             inventoryContainer: doc.getElementById("inventoryContainer"),

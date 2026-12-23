@@ -131,7 +131,7 @@
         return `<div class="backup-row">
             <div class="backup-info">
                 ${titleBlock}
-                <span class="backup-meta"><span${backupTimestampTitle(backup)}>${escapeHtml(backupTimestamp(backupIsoTimestamp(backup), backup.date))}</span> &nbsp;•&nbsp; ${escapeHtml(backup.size_mb)} MB</span>
+                <span class="backup-meta"><span${backupTimestampTitle(backup)}>${escapeHtml(backupTimestamp(backupIsoTimestamp(backup), backup.date))}</span> &nbsp;•&nbsp; ${escapeHtml(backup.size_mb)} MiB</span>
             </div>
             <div class="backup-actions">
                 ${restoreButton}
@@ -367,7 +367,7 @@
                         data.cleanup_warning ? "warning" : "success",
                         data.cleanup_warning ? 7000 : 5000,
                     );
-                    await loadBackupsList();
+                    if (worldPath === getWorldPath()) await loadBackupsList();
                 } else {
                     const message = data.error || t("Backup konnte nicht erstellt werden.");
                     logBackupStatus(BACKUP_CREATE_STATUS_KEY, message, "error");
@@ -385,6 +385,7 @@
 
         async function openBackupFolder() {
             const requestedWorldPath = getWorldPath();
+            const requestId = backupsLoadRequestId;
             if (!requestedWorldPath) return false;
             try {
                 const res = await fetch("/api/open_backup_folder", {
@@ -397,13 +398,13 @@
                 // user to load another world. A late response must neither
                 // replace that world's copy path nor show a toast for the old
                 // selection.
-                if (requestedWorldPath !== getWorldPath()) return false;
+                if (requestId !== backupsLoadRequestId || requestedWorldPath !== getWorldPath()) return false;
                 const outcome = window.MCBEBackupRestoreLogic.openBackupFolderOutcome(data);
                 showToast(outcome.toast.message, outcome.toast.type, outcome.toast.ms);
                 if (outcome.ok && outcome.nextBackupDir) lastBackupDir = outcome.nextBackupDir;
                 return outcome.ok;
             } catch (_e) {
-                if (requestedWorldPath !== getWorldPath()) return false;
+                if (requestId !== backupsLoadRequestId || requestedWorldPath !== getWorldPath()) return false;
                 showToast(t("Fehler beim Öffnen des Backupordners."), "error", 5000);
                 return false;
             }
@@ -439,7 +440,7 @@
                 const message = t("Backup gelöscht: {file}", { file: data.backup_file || filename });
                 logBackupStatus(statusKey, message, "success");
                 showToast(message, "success", 4500);
-                await loadBackupsList();
+                if (worldPath === getWorldPath()) await loadBackupsList();
                 return true;
             } catch (_e) {
                 const message = t("Backup konnte nicht gelöscht werden.");
@@ -452,11 +453,13 @@
             }
         }
 
-        async function loadBackupsList() {
-            if (!settingsLoaded) loadSettings();
+        async function loadBackupsList({ deferIfHidden = false } = {}) {
+            const deferred = deferIfHidden && !container?.getClientRects?.().length;
+            if (!deferred && !settingsLoaded) loadSettings();
             if (!container) return;
             const requestId = ++backupsLoadRequestId;
             const requestedWorldPath = getWorldPath();
+            const isCurrent = () => requestId === backupsLoadRequestId && requestedWorldPath === getWorldPath();
             // Der Pfad gehört immer exakt zur zuletzt erfolgreich geladenen
             // Liste. Schon während des Weltwechsels darf keine Aktion mehr auf
             // den Ordner der vorherigen Welt zeigen.
@@ -472,6 +475,8 @@
             }
             container.innerHTML = backupsStatusHtml("loading");
             applyFolderControlsFor("", "loading");
+            // Opening or restoring the dashboard tab always requests its list.
+            if (deferred) return false;
             try {
                 const res = await fetch("/api/backups", {
                     method: "POST",
@@ -479,7 +484,7 @@
                     body: JSON.stringify({ world_path: requestedWorldPath }),
                 });
                 const data = await parseJsonResponse(res);
-                if (requestId !== backupsLoadRequestId || requestedWorldPath !== getWorldPath()) return false;
+                if (!isCurrent()) return false;
                 if (data.success) {
                     lastBackupDir = String(data.backup_dir ?? "").trim();
                     container.innerHTML = backupsListHtml({ ...data, read_only: appConfig.read_only === true });
@@ -495,19 +500,13 @@
                             // A world can change after this list was rendered but
                             // before the replacement list has arrived. Never send
                             // an old filename to the restore flow for a new world.
-                            if (requestedWorldPath !== getWorldPath()) {
-                                loadBackupsList();
-                                return;
-                            }
+                            if (!isCurrent()) return;
                             onRestoreBackup(button.dataset.backupFilename || "");
                         });
                     });
                     container.querySelectorAll(".delete-backup-btn[data-delete-backup-filename]").forEach(button => {
                         button.addEventListener("click", () => {
-                            if (requestedWorldPath !== getWorldPath()) {
-                                loadBackupsList();
-                                return;
-                            }
+                            if (!isCurrent()) return;
                             deleteBackup(button.dataset.deleteBackupFilename || "", button);
                         });
                     });
@@ -519,7 +518,7 @@
                 }
                 return true;
             } catch (e) {
-                if (requestId !== backupsLoadRequestId || requestedWorldPath !== getWorldPath()) return false;
+                if (!isCurrent()) return false;
                 console.error("loadBackupsList:", e);
                 container.innerHTML = backupsStatusHtml("error");
                 applyFolderControlsFor("", "unavailable");

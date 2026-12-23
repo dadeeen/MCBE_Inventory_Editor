@@ -7,7 +7,7 @@ function harness(fetchFn, extra = {}) {
     let now = 0, serial = 0;
     const timers = new Map();
     const context = {
-        window: {}, AbortController, console: { error() {} }, Date: { now: () => now },
+        window: {}, AbortController, AbortSignal, console: { error() {} }, Date: { now: () => now },
         setTimeout(fn, ms) { const id = ++serial; timers.set(id, { fn, at: now + ms }); return id; },
         clearTimeout(id) { timers.delete(id); },
     };
@@ -32,10 +32,42 @@ function harness(fetchFn, extra = {}) {
     return { api, context, timers, advance, flush, id, now: () => now };
 }
 
+test("quick reads request an inline result without a timer or follow-up request", async () => {
+    const calls = [];
+    const h = harness(async (url, options) => {
+        calls.push({ url, options });
+        return { success: true };
+    });
+    await h.api.listPlayers("world");
+    await h.api.loadPlayer("world", "player");
+    await h.api.readWorld("/api/villagers/map_players", { world_path: "world", world_revision: "revision" });
+    assert.equal(calls.length, 3);
+    for (const { options } of calls) {
+        assert.equal(options.headers["X-MCBE-Read-Wait"], "short");
+        assert.equal(options.headers["X-MCBE-Read-ID"], h.id);
+        assert.equal(options.headers["X-CSRF-Token"], "synthetic");
+    }
+    assert.equal(h.now(), 0);
+    assert.equal(h.timers.size, 0);
+});
+
+test("polling starts promptly and backs off to one request per second", async () => {
+    const times = [];
+    const h = harness(async () => {
+        times.push(h.now());
+        return times.length === 6 ? { success: true } : { success: true, pending: true, read_id: h.id };
+    });
+    const request = h.api.loadPlayer("world", "player");
+    for (let i = 0; i < 5; i++) await h.advance();
+    assert.equal((await request).success, true);
+    assert.deepEqual(times, [0, 125, 375, 875, 1375, 1875]);
+    assert.equal(h.timers.size, 0);
+});
+
 test("a 25-second first scan finishes via short polls without restarting discovery", async () => {
     const calls = [], progress = [];
     const h = harness(async (url, options) => {
-        calls.push({ url, options });
+        calls.push({ url, options, time: h.now() });
         return h.now() < 25000
             ? { success: true, pending: true, read_id: h.id, progress: { phase: "scanning", current: calls.length * 256 } }
             : { success: true, players: [{ label: "Synthetic player" }] };
@@ -48,6 +80,7 @@ test("a 25-second first scan finishes via short polls without restarting discove
     assert.ok(h.now() > 15000);
     assert.equal(calls.filter(call => call.options.method === "POST").length, 1);
     assert.ok(progress.length > 15);
+    assert.equal(calls.at(-1).time - calls.at(-2).time, 1000);
     assert.equal(calls[0].options.headers["X-MCBE-Read-ID"], h.id);
     assert.ok(calls.every(call => call.options.headers["X-CSRF-Token"] === "synthetic"));
     assert.equal(h.timers.size, 0);
@@ -68,6 +101,33 @@ test("a lost start response times out and a manual retry resumes the same read I
     assert.equal(created, 1);
     assert.equal(ids[0], ids[1]);
     assert.equal(h.timers.size, 0);
+});
+
+test("saving an alias invalidates only the affected player's and world's resumable reads", async () => {
+    let serial = 0, saved = false;
+    const ids = [];
+    const { api } = harness(async (url, options) => {
+        if (url === "/api/player/alias") return { success: saved };
+        ids.push(options.headers["X-MCBE-Read-ID"]);
+        if (!saved) throw new Error("response lost");
+        return { success: true };
+    }, { createReadId: () => (++serial).toString(16).padStart(32, "0") });
+    const read = () => Promise.allSettled([
+        api.loadPlayer("A", "one"), api.listPlayers("A"), api.loadPlayer("A", "two"),
+        api.loadPlayer("B", "one"), api.listPlayers("B"),
+    ]);
+    const body = { world_path: "A", player_key: "one", alias: "Mika" };
+    await read();
+    const original = ids.splice(0);
+    await api.savePlayerAlias(body);
+    await read();
+    assert.deepEqual(ids.splice(0), original, "a rejected edit keeps all retries");
+    saved = true;
+    await api.savePlayerAlias(body);
+    await read();
+    assert.notEqual(ids[0], original[0]);
+    assert.notEqual(ids[1], original[1]);
+    assert.deepEqual(ids.slice(2), original.slice(2));
 });
 
 test("cancellation during the poll delay cancels the job and prevents further polls", async () => {

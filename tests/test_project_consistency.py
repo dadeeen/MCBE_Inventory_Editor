@@ -1,11 +1,22 @@
 from __future__ import annotations
 
+import re
 import sys
 import tomllib
 from pathlib import Path
 
 from tests import project_consistency_base as _base
 from tests.project_consistency_base import *  # noqa: F403
+
+
+def test_ci_checks_rustsec_with_verified_tool_outside_checkout():
+    workflow = _base._read(".github/workflows/ci.yml")
+    integrity = workflow.split("  integrity:", 1)[1].split("  tests:", 1)[0]
+    checksum = re.search(r"echo '[0-9a-f]{64}  audit.tgz' \| sha256sum --check -", integrity)
+    assert checksum and checksum.end() < integrity.index("tar -xzf audit.tgz")
+    assert 'cd "$(mktemp -d)"' in integrity
+    assert 'audit --file "$GITHUB_WORKSPACE/native/scan/Cargo.lock"' in integrity
+    assert "cargo audit fix" not in workflow
 
 
 def test_ci_and_docker_bootstrap_pip_from_a_hash_locked_file():

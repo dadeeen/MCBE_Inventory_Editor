@@ -98,15 +98,65 @@ function controllerHarness() {
     const world = { path: "world-A", selected: "player-A", gate: { allowed: true }, markers: [{ player_key: "player-A", label: "A", ...position(10, 20) }] };
     const response = () => ({ success: true, villagers: [], world_revision: "revision-A" });
     const api = { scan: async () => response(), mapPlayers: async payload => ({ success: true, world_revision: payload.world_revision, map_players: plain(world.markers) }) };
-    const toggle = { addEventListener(_type, handler) { this.click = handler; } };
+    const renders = [];
+    const controls = Object.fromEntries(["villagerMapToggle", "villagerMapPlayers", "villagerMapPlayersRetry"].map(id =>
+        [id, { addEventListener(type, handler) { this[type] = handler; } }]));
     const controller = context.window.MCBEVillagerController.createVillagerController({
         doc: {}, api,
-        view: { element: id => id === "villagerMapToggle" ? toggle : null, render: () => ({ page: 1 }), renderDetail() {} },
+        view: {
+            element: id => controls[id],
+            render(state) {
+                renders.push({ open: state.mapOpen, loading: state.mapPlayersLoading, mode: state.mapPlayerMode });
+                return { page: 1 };
+            },
+            renderDetail() {},
+        },
         getWorldPath: () => world.path, getSelectedPlayerKey: () => world.selected, getWriteGate: () => world.gate,
     });
     controller.wire();
-    return { world, api, response, controller, toggle };
+    return { world, api, response, controller, renders, toggle: controls.villagerMapToggle,
+        mode: controls.villagerMapPlayers, retry: controls.villagerMapPlayersRetry };
 }
+
+test("map opening, mode changes and retries each render once before the position response", async () => {
+    const h = controllerHarness();
+    await h.controller.scan();
+    const requests = [];
+    h.api.mapPlayers = (_payload, { signal }) => new Promise(resolve => requests.push({ signal, resolve }));
+    h.renders.length = 0;
+    const expectRender = (mode, loading, open = true) => {
+        assert.deepEqual(h.renders.splice(0), [{ mode, loading, open }]);
+    };
+    h.toggle.click();
+    expectRender("selected", true);
+    h.mode.value = "all";
+    h.mode.change();
+    expectRender("all", true);
+    assert.equal(requests.length, 1);
+    h.mode.value = "none";
+    h.mode.change();
+    expectRender("none", false);
+    assert.equal(requests[0].signal.aborted, true);
+    h.mode.value = "selected";
+    h.mode.change();
+    expectRender("selected", true);
+    requests[0].resolve({ success: true, world_revision: "revision-A", map_players: h.world.markers });
+    await new Promise(setImmediate);
+    assert.deepEqual(h.renders, []);
+    requests[1].resolve({ success: false, error: "offline" });
+    await new Promise(setImmediate);
+    expectRender("selected", false);
+    h.retry.click();
+    expectRender("selected", true);
+    requests[2].resolve({ success: true, world_revision: "revision-A", map_players: h.world.markers });
+    await new Promise(setImmediate);
+    expectRender("selected", false);
+    h.toggle.click();
+    expectRender("selected", false, false);
+    h.toggle.click();
+    expectRender("selected", false);
+    assert.equal(requests.length, 3);
+});
 
 test("each successful scan replaces map positions and absent marker data never reuses older positions", async () => {
     const h = controllerHarness();

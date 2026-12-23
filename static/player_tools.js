@@ -9,6 +9,7 @@
         copyFromPlayerRequestModel,
         editablePlayers,
         playerByKey,
+        playerLabel,
         playerListStatusHtml,
         playerRowElement,
         playerRowHtml,
@@ -323,6 +324,10 @@
             renderStateTransferOptions();
         }
 
+        function transferLabel(player) {
+            return playerLabel(playerByKey(getPlayers(), player?.player_key) || player);
+        }
+
         function stateTransferCandidates() {
             return editablePlayers(getPlayers()).filter(player => ["local", "remote"].includes(player.kind));
         }
@@ -330,7 +335,7 @@
         function playerOptionsHtml(candidates, selectedValue) {
             return candidates.map(player => {
                 const selected = player.player_key === selectedValue ? " selected" : "";
-                return `<option value="${escapeAttr(player.player_key || "")}"${selected}>${escapeHtml(player.label || player.player_key || "")}</option>`;
+                return `<option value="${escapeAttr(player.player_key || "")}"${selected}>${escapeHtml(playerLabel(player) || player.player_key || "")}</option>`;
             }).join("");
         }
 
@@ -431,7 +436,7 @@
             const plan = playerCopyPlan(otherData, target, { inventory: true, ender_chest: true, stats: true });
             setUnavailableAreas(plan.unavailable);
             const other = snapshotSummary(otherData);
-            const otherLabel = otherData.player?.label || t("Vergleichsspieler");
+            const otherLabel = playerLabel(otherData.player) || t("Vergleichsspieler");
             playerToolsPanel.innerHTML = window.MCBEPlayerCompareView.comparisonHtml({
                 currentLabel: currentPlayerLabel(),
                 skipped: plan.skipped,
@@ -462,7 +467,7 @@
                     return false;
                 }
                 renderComparison(data);
-                recordAction(t("Vergleich mit {player} angezeigt", { player: data.player?.label || key }), "compare");
+                recordAction(t("Vergleich mit {player} angezeigt", { player: playerLabel(data.player) || key }), "compare");
                 return true;
             } catch (e) {
                 if (e?.name === "AbortError" || requestId !== compareRequestId || !playerContextIsCurrent(worldPath, currentKey)) return false;
@@ -491,7 +496,7 @@
                 useInventory: useInv,
                 useEnder,
                 useStats,
-                sourceLabel: source?.label || "",
+                sourceLabel: playerLabel(source),
                 targetLabel: currentPlayerLabel(),
             });
             if (!request.valid) { showToast(request.message, "warning"); return; }
@@ -527,7 +532,7 @@
                     showToast(t("Die Auswahl oder der Entwurf hat sich geändert. Bitte erneut prüfen."), "warning");
                     return false;
                 }
-                const actionMessage = t("Daten von {player} übernommen", { player: data.player?.label || key });
+                const actionMessage = t("Daten von {player} übernommen", { player: playerLabel(data.player) || key });
                 pushUndo(actionMessage);
                 for (const [area, container] of Object.entries(plan.containers)) {
                     const next = JSON.parse(JSON.stringify(container.items));
@@ -745,7 +750,7 @@
                 : "";
             stateTransferPreview.innerHTML = `
                 <div class="state-transfer-summary">
-                    <strong>${escapeHtml(data.source_player?.label || t("Quelle"))} → ${escapeHtml(data.target_player?.label || t("Ziel"))}</strong>
+                    <strong>${escapeHtml(transferLabel(data.source_player) || t("Quelle"))} → ${escapeHtml(transferLabel(data.target_player) || t("Ziel"))}</strong>
                     <ul>${allSummaryItems || `<li>${escapeHtml(t("Keine freigegebenen Zustandsfelder vorhanden."))}</li>`}</ul>
                     <div class="state-transfer-summary-item"><span aria-hidden="true">✓</span><span>${escapeHtml(t("Zielidentität und nicht freigegebene Zielwerte bleiben erhalten."))}</span></div>
                 </div>
@@ -872,8 +877,8 @@
             try {
                 const confirmed = await showConfirmDialog(
                     t("Spielerzustand von {source} nach {target} in der ausgewählten Welt übertragen? Vor jeder Änderung wird ein Backup erstellt. Zielidentität und Quelldatensatz bleiben erhalten.", {
-                        source: preview.source_player?.label || t("Quelle"),
-                        target: preview.target_player?.label || t("Ziel"),
+                        source: transferLabel(preview.source_player) || t("Quelle"),
+                        target: transferLabel(preview.target_player) || t("Ziel"),
                     }),
                 );
                 if (!confirmed) return false;

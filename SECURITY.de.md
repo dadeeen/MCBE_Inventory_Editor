@@ -77,6 +77,8 @@ Private Fixture-Welten gehören ausschließlich unter `fixtures/private/`; diese
 
 ## Abhängigkeiten und Prüfung
 
+Der Rust-Helfer erhält Daten über lokale Prozesskanäle und öffnet selbst keine Weltdateien. Er läuft mit den Rechten des Editors. Die Windows-App prüft seine SHA-256-Prüfsumme gegen den in der Haupt-EXE gespeicherten Wert. Verwende ein vertrauenswürdiges Release und schütze den Installationsordner vor fremden Schreibzugriffen. Der Abgleich setzt eine unveränderte Haupt-EXE voraus. Mit `MCBE_NATIVE_SCAN=0` lässt sich der Helfer deaktivieren.
+
 Abhängigkeiten sind für Python 3.12–3.14 hashgebunden; maßgeblich sind `pyproject.toml` und die Lockfiles. Das Windows-Browser-Setup und Docker benötigen vorgefertigte Pakete ohne automatischen Quellbau als Ersatz. Der portable Desktop enthält Python und verwendet die installierte WebView2 Runtime. Build-Details stehen im [Abhängigkeitsleitfaden](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/requirements/README.md) und in der [Desktop-Dokumentation](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docs/desktop.md).
 
 Mitwirkende sollten betroffene Pakete gezielt aktualisieren und die [Test- und Abhängigkeitsprüfungen](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docs/development.md#local-check-round) in der Entwicklungsumgebung des Quellcode-Checkouts ausführen. Audits bieten keinen Laufzeitschutz; vermeide breite automatische Upgrades.

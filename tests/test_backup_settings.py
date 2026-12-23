@@ -130,9 +130,20 @@ def test_size_limit_rejects_before_creating_zip_and_can_be_raised(tmp_path, monk
     created = backup.create_backup(str(world))
     backup_settings.save_backup_settings(1)
     with pytest.raises(backup_settings.BackupLimitError):
+        backup.preview_backup(str(world), os.path.basename(created))
+    with pytest.raises(backup_settings.BackupLimitError):
         backup.restore_backup(str(world), os.path.basename(created))
     backup_settings.save_backup_settings(2)
     backup.restore_backup(str(world), os.path.basename(created))
+
+
+def test_preview_reports_limit_used_for_archive_validation(tmp_path, monkeypatch):
+    world = _world(tmp_path)
+    created = Path(backup.create_backup(str(world)))
+    backup_settings.save_backup_settings(2560)
+    assert backup.preview_backup(str(world), created.name)["backup"]["max_uncompressed_mib"] == 2560
+    monkeypatch.setenv(backup_settings.BACKUP_LIMIT_ENV, "4096")
+    assert backup.preview_backup(str(world), created.name)["backup"]["max_uncompressed_mib"] == 4096
 
 
 def test_low_disk_space_blocks_backup_before_zip_creation(tmp_path, monkeypatch):

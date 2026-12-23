@@ -68,7 +68,9 @@ from .players import (
     decode_player_key,
     encode_player_key,
     evaluate_player_import_preview,
+    player_location,
     player_preview_from_bytes,
+    player_short_ids,
     read_player_export,
     snapshot_player_export_for_import,
 )
@@ -145,7 +147,7 @@ class BedrockEditorService:
         self.db_factory = db_factory
         self.readonly_db_factory = readonly_db_factory
         self._player_directory = player_directory if player_directory is not None else PlayerDirectory()
-        self._villager_directory = VillagerDirectory()
+        self._villager_directory = VillagerDirectory(discovery=self._player_directory.discovery)
 
     @staticmethod
     def _lock_key(world_path: str) -> str:
@@ -230,14 +232,14 @@ class BedrockEditorService:
         )
 
     def _scan_players(self, db) -> list[dict]:
-        """Get complete discovery metadata for this reader's database state."""
+        """Get identity, editability and map coordinates for this database state."""
 
-        return self._player_directory.list_players(db)
+        return self._player_directory.list_players(db, details=False)
 
-    def _get_player_info(self, db, player_key, *, players=None, raw_bytes=None):
-        return self._get_player_info_and_tag(db, player_key, players=players, raw_bytes=raw_bytes)[0]
+    def _get_player_info(self, db, player_key, *, raw_bytes=None):
+        return self._get_player_info_and_tag(db, player_key, raw_bytes=raw_bytes)[0]
 
-    def _get_player_info_and_tag(self, db, player_key, *, players=None, raw_bytes=None):
+    def _get_player_info_and_tag(self, db, player_key, *, raw_bytes=None, use_directory=False):
         """Classify the selected record; also return the NBT parsed for it, if any."""
 
         # Revalidate the selected record itself. Familiar player keys do not
@@ -249,8 +251,9 @@ class BedrockEditorService:
             return player, named_tag
         # Preserve bounded discovery membership for unfamiliar keys; accepting
         # arbitrary candidate-shaped records directly would broaden selection.
-        if players is None:
-            players = self._scan_players(db)
+        # Only read views opt in to accelerated discovery. A cached match
+        # must never authorize a save, import or mount creation.
+        players = self._player_directory.list_players(db, details=False, use_cache=use_directory)
         encoded_key = encode_player_key(player_key)
         if any(entry["player_key"] == encoded_key for entry in players):
             player, named_tag = classify_player_record_and_tag(player_key, raw_bytes, allow_unknown_key=True)
@@ -290,6 +293,11 @@ class BedrockEditorService:
             return {str(slot): item["source_item_digest"] for slot, item in items_by_slot.items() if isinstance(item.get("source_item_digest"), str)}
 
         return {
+            "saved_player": {
+                **player_location(player_tag),
+                "has_inventory": isinstance(player_tag.get("Inventory"), nbt.ListTag),
+                "has_ender_chest": isinstance(player_tag.get("EnderChestInventory"), nbt.ListTag),
+            },
             "item_source_digests": {"inventory": digest_map(inventory_data), "ender_chest": digest_map(ender_chest_data)},
             # Origins inside lists refer to the serialized record, not the old
             # browser draft. Return canonical items for subsequent saves/edits.
@@ -409,8 +417,11 @@ class BedrockEditorService:
         with self._locked_world(world_path):
             try:
                 db = self._open_db_readonly(world_path)
-                players = self._scan_players(db)
+                players = self._player_directory.list_players(db)
                 read_operation.checkpoint("analyzing")
+                short_ids = player_short_ids(players)
+                for player in players:
+                    player["short_id"] = short_ids.get(player["player_key"], "")
                 capabilities = self._capabilities_for_players(world_path, players)
                 compatibility = analyze_world_structure(world_path)
                 return {
@@ -442,13 +453,14 @@ class BedrockEditorService:
                 db = self._open_db_readonly(world_path)
                 player_key = decode_player_key(encoded_player_key)
                 player_bytes = self._read_player(db, player_key)
-                player_info, player_named_tag = self._get_player_info_and_tag(db, player_key, raw_bytes=player_bytes)
+                player_info, player_named_tag = self._get_player_info_and_tag(db, player_key, raw_bytes=player_bytes, use_directory=True)
                 if not player_info["editable"]:
                     raise ValueError(f"Dieser Spieler ist read-only: {player_info['reason']}")
                 # The API still returns complete world-wide capabilities. Keep
                 # their discovery separate from validation of the chosen record.
                 players = self._scan_players(db)
                 read_operation.checkpoint("player")
+                player_info["short_id"] = player_short_ids(players).get(player_info["player_key"], "")
                 if player_named_tag is None:
                     player_named_tag = load_player_nbt(player_bytes)
                 player_tag = player_named_tag.tag
@@ -886,9 +898,14 @@ class BedrockEditorService:
 
         source_key = decode_player_key(encoded_source_player_key)
         target_key = decode_player_key(encoded_target_player_key)
-        players = self._scan_players(db)
-        source_info = self._get_player_info(db, source_key, players=players)
-        target_info = self._get_player_info(db, target_key, players=players)
+        # Only known local/remote keys can participate. Validate the very
+        # records used for the preview token and transfer without discovery.
+        source_raw = self._read_player(db, source_key)
+        target_raw = self._read_player(db, target_key)
+        source_info = classify_player_record(source_key, source_raw)
+        target_info = classify_player_record(target_key, target_raw)
+        if source_info is None or target_info is None:
+            raise ValueError("Der ausgewählte Datensatz wurde nicht als Spieler erkannt.")
         if not source_info.get("editable"):
             raise ValueError(t("Quellspieler ist nicht sicher übertragbar: {reason}", reason=t(source_info.get("reason") or "Unbekannter Grund")))
         if not target_info.get("editable"):
@@ -896,8 +913,6 @@ class BedrockEditorService:
         if {source_info.get("kind"), target_info.get("kind")} != {"local", "remote"}:
             raise ValueError(t("Zustandsübertragung abgelehnt: Erlaubt ist nur zwischen vorhandenem lokalem Spieler und vorhandenem Multiplayer-Spieler."))
 
-        source_raw = self._read_player(db, source_key)
-        target_raw = self._read_player(db, target_key)
         return source_key, target_key, source_info, target_info, source_raw, target_raw
 
     def _state_transfer_token(self, world_path, source_info, target_info, source_raw, target_raw):
@@ -1217,10 +1232,10 @@ class BedrockEditorService:
             try:
                 db = self._open_db_readonly(world_path)
                 player_key = decode_player_key(encoded_player_key)
-                player_info = self._get_player_info(db, player_key)
+                raw_bytes = self._read_player(db, player_key)
+                player_info, _ = self._get_player_info_and_tag(db, player_key, raw_bytes=raw_bytes, use_directory=True)
                 if not player_info["exportable"]:
                     raise ValueError(f"Dieser Spieler kann nicht exportiert werden: {player_info['reason']}")
-                raw_bytes = self._read_player(db, player_key)
             finally:
                 close_db_preserving_active_exception(db, context="Spieler exportieren")
 
@@ -1446,10 +1461,10 @@ class BedrockEditorService:
                             )
                         target_before_raw = None
                     else:
-                        target_info = self._get_player_info(db, target_player_key)
+                        target_before_raw = self._read_player(db, target_player_key)
+                        target_info = self._get_player_info(db, target_player_key, raw_bytes=target_before_raw)
                         if not target_info["editable"]:
                             raise ValueError(f"Zielspieler ist read-only: {target_info['reason']}")
-                        target_before_raw = self._read_player(db, target_player_key)
                         self._assert_import_target_revision_current(target_before_raw, base_revision)
                         # Fallback-discovered players are valid existing targets,
                         # but the replacement must still be recognizable under

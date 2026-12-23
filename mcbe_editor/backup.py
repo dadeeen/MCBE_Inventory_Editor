@@ -1544,9 +1544,11 @@ def _preflight_restore(world_path: str, archive_path: str, backups_dir: str) -> 
         _ensure_space(path, size)
 
 
-def validate_zip_members(zipf: zipfile.ZipFile, target_dir: str) -> None:
+def validate_zip_members(zipf: zipfile.ZipFile, target_dir: str) -> int:
+    """Validate all members and return the uncompressed limit applied, in MiB."""
     limit = get_backup_settings(default_mib=MAX_BACKUP_UNCOMPRESSED_MB)["max_uncompressed_mib"]
     _check_zip_members(zipf, target_dir, limit_mib=limit)
+    return limit
 
 
 def _check_zip_members(zipf: zipfile.ZipFile, target_dir: str, *, limit_mib: int | None) -> None:
@@ -1788,7 +1790,7 @@ def preview_backup(world_path: str, backup_file: str) -> JsonObject:
             source.seek(0)
             with zipfile.ZipFile(source, "r") as zipf:
                 metadata = _read_backup_metadata(zipf, os.path.basename(backup_zip_path))
-                validate_zip_members(zipf, world_path)
+                limit_mib = validate_zip_members(zipf, world_path)
                 infos = zipf.infolist()
                 file_count = sum(1 for member in infos if not member.is_dir())
                 dir_count = sum(1 for member in infos if member.is_dir())
@@ -1832,6 +1834,7 @@ def preview_backup(world_path: str, backup_file: str) -> JsonObject:
             "retention_class": metadata["retention_class"],
             "restore_source": metadata.get("restore_source"),
             "uncompressed_mb": round(total_uncompressed / (1024 * 1024), 2),
+            "max_uncompressed_mib": limit_mib,
             "file_count": file_count,
             "dir_count": dir_count,
             "has_db": True,

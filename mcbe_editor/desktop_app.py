@@ -246,8 +246,36 @@ def run_recovery(args: list[str], report: Path) -> int:
     return result
 
 
+def _probe_native_scan() -> None:
+    """Run the packaged scanner on one checked, synthetic Bedrock block."""
+    import struct
+    import zlib
+
+    from . import native_discovery
+    from .leveldb_readonly import _crc32c, _mask_crc32c, _validate_block
+
+    def entry(key: bytes, value: bytes) -> bytes:
+        # No shared prefix. All lengths fit one varint byte.
+        internal = key + struct.pack("<Q", (1 << 8) | 1)
+        return bytes((0, len(internal), len(value))) + internal + value
+
+    block = entry(b"player_probe", b"ok") + entry(b"terrain", b"skip") + struct.pack("<II", 0, 1)
+    compressed = zlib.compress(block, wbits=-15) + b"\x04"
+    raw = compressed + struct.pack("<I", _mask_crc32c(_crc32c(compressed)))
+    _validate_block(raw)
+    exe = native_discovery._executable()
+    if exe is None:
+        raise RuntimeError("Packaged Rust scanner integrity check failed")
+    try:
+        result = native_discovery._run(exe, [(raw,)], 1, {})
+    except native_discovery._UnavailableError as exc:
+        raise RuntimeError("Packaged Rust scanner did not complete") from exc
+    if result != (2, [(b"player_probe", b"ok")]):
+        raise RuntimeError("Packaged Rust scanner returned an unexpected result")
+
+
 def _diagnose(application, server) -> dict:
-    """Offline check of the packaged assets and both updater entry points."""
+    """Offline check of packaged assets, the scanner and both updater entry points."""
     import urllib.request
 
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -264,6 +292,11 @@ def _diagnose(application, server) -> dict:
         if _native_crc32c is None or _crc32c(b"123456789") != 0xE3069283:
             raise RuntimeError("Packaged native CRC32C check failed")
         checks["native_crc32c"] = True
+        if os.environ.get("MCBE_NATIVE_SCAN") == "0":
+            checks["native_scan"] = "disabled"
+        else:
+            _probe_native_scan()
+            checks["native_scan"] = True
         for module in sorted(WORKERS):
             result = run_frozen_update(module, ["--help"], cwd=str(application.APP_ROOT), env=dict(os.environ), timeout=45)
             if result.returncode != 0 or "usage:" not in result.stdout.lower():

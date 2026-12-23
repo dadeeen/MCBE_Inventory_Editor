@@ -3,6 +3,7 @@
 
     const FACADE_METHODS = Object.freeze([
         "isLoading",
+        "invalidatePlayerReads",
         "loadPlayer",
         "loadPlayersList",
         "loadWorldFromInput",

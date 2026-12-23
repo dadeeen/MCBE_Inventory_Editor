@@ -23,6 +23,7 @@ from .read_operation import checkpoint
 ACTOR_PREFIX = b"actorprefix"
 DIGP_PREFIX = b"digp"
 LEGACY_ENTITY_TAG = 0x32
+_ENTITY_PREFIXES = (ACTOR_PREFIX, DIGP_PREFIX, b"VILLAGE_")
 MAX_ENTITY_RECORDS = 250_000
 MAX_INDEX_REFERENCES = 2_000_000
 MAX_DIAGNOSTICS = 200
@@ -188,7 +189,12 @@ def _finalize_identity(record: EntityRecord, unique_ids: dict[str, list[str]]) -
         record.issues.append(issue("dimension_mismatch", "Dimension im Kreaturdatensatz und Chunk-Index passen nicht zusammen."))
 
 
-def scan_entities(db: Any, *, identifiers: frozenset[str] | None = None) -> EntityScan:
+def may_contain_entities(key: bytes) -> bool:
+    """Include malformed indexes and unrelated actors for consistency checks."""
+    return key.startswith(_ENTITY_PREFIXES) or (len(key) in (9, 13) and key[-1] == LEGACY_ENTITY_TAG)
+
+
+def scan_entities(db: Any, *, identifiers: frozenset[str] | None = None, other_actor_ids: dict[bytes, int] | None = None) -> EntityScan:
     """Scan a single open database view, retaining only requested entity types.
 
     All actor identities are checked, including creatures outside the filter,
@@ -206,10 +212,13 @@ def scan_entities(db: Any, *, identifiers: frozenset[str] | None = None) -> Enti
     identity_fields = frozenset((*_IDENTIFIER_FIELDS, "UniqueID"))
     checkpoint("entities", current=0)
 
-    def add_root(key: bytes, value: bytes, root: nbt.NamedTag, storage: str, index: int | None = None, chunk=None) -> None:
+    def count_entity() -> None:
         result.scanned_entities += 1
         if result.scanned_entities > MAX_ENTITY_RECORDS:
             raise ValueError(t("Die Welt enthält zu viele Kreaturdatensätze für einen vollständigen Scan. Es wurde keine unvollständige Liste übernommen."))
+
+    def add_root(key: bytes, value: bytes, root: nbt.NamedTag, storage: str, index: int | None = None, chunk=None) -> None:
+        count_entity()
         tag = root.tag
         if not isinstance(tag, nbt.CompoundTag):
             raise nbt.NBTError("Entity root must be a compound")
@@ -238,6 +247,8 @@ def scan_entities(db: Any, *, identifiers: frozenset[str] | None = None) -> Enti
             checkpoint(current=result.scanned_records)
         if not isinstance(key, bytes) or not isinstance(value, bytes):
             raise ValueError(t("Die Welt-Datenbank liefert einen unbekannten Datensatztyp."))
+        if not may_contain_entities(key):
+            continue
         is_actor = key.startswith(ACTOR_PREFIX)
         is_index = key.startswith(DIGP_PREFIX)
         is_village = key.startswith(b"VILLAGE_") and key.endswith((b"_DWELLERS", b"_INFO"))
@@ -268,6 +279,12 @@ def scan_entities(db: Any, *, identifiers: frozenset[str] | None = None) -> Enti
             continue
         if is_actor:
             actor_suffixes.add(key[len(ACTOR_PREFIX) :])
+            # The map may already have validated this non-target actor. It
+            # still counts toward limits, chunk references and duplicate IDs.
+            if identifiers and other_actor_ids and key in other_actor_ids:
+                count_entity()
+                unique_ids[str(other_actor_ids[key])].append(entity_id(key))
+                continue
             try:
                 # The byte prefilter only chooses allocation cost. Membership
                 # and global duplicate IDs still come from fully validated NBT.

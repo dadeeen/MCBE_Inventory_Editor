@@ -4,6 +4,7 @@ import hashlib
 import math
 import re
 import struct
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,7 @@ from mcbe_editor.mounts import (
     normalize_mount_type,
 )
 from mcbe_editor.players import encode_player_key
+from mcbe_editor.services import BedrockEditorService
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,19 +59,17 @@ class _FakeMountDb:
         self.closed = True
 
 
-class _FakeMountService:
+class _FakeMountService(BedrockEditorService):
     def __init__(self, player_key: bytes, player_bytes: bytes) -> None:
+        super().__init__({}, {})
         self.player_key = player_key
         self.player_bytes = player_bytes
 
-    def load_player(self, _world_path: str, _encoded_player_key: str):
-        return _player_snapshot([0.0, 70.0, 0.0])
+    def _locked_world(self, world_path: str):
+        return nullcontext()
 
     def _open_db_readonly(self, _world_path: str):
         return _FakeMountDb(self.player_key, self.player_bytes)
-
-    def _read_player(self, db, player_key: bytes):
-        return db.get(player_key)
 
 
 def _mount_route_deps(service) -> MountRouteDeps:
@@ -207,14 +207,14 @@ def test_mount_route_enriches_preview_with_player_rotation_and_dimension() -> No
     encoded_key = encode_player_key(player_key)
     player_tag = nbt.CompoundTag(
         {
+            "Inventory": nbt.ListTag([]),
             "Pos": nbt.ListTag([nbt.FloatTag(0.0), nbt.FloatTag(70.0), nbt.FloatTag(0.0)]),
             "Rotation": nbt.ListTag([nbt.FloatTag(-90.0), nbt.FloatTag(0.0)]),
             "DimensionId": nbt.IntTag(0),
         }
     )
     service = _FakeMountService(player_key, save_player_nbt(nbt.NamedTag(player_tag)))
-    # load_player may have observed an older state than the authoritative NBT read.
-    service.load_player = lambda *_args: {**_player_snapshot(), "player_revision": "a" * 64}
+    service.load_player = lambda *_args: pytest.fail("Mount placement must not load a player directory")
 
     _world_path, _player_key, preview = _preview_from_request(
         {
@@ -238,7 +238,7 @@ def test_mount_route_enriches_preview_with_player_rotation_and_dimension() -> No
 def test_mount_route_rejects_missing_authoritative_player_position() -> None:
     player_key = b"local_player"
     encoded_key = encode_player_key(player_key)
-    player_tag = nbt.CompoundTag({"DimensionId": nbt.IntTag(0)})
+    player_tag = nbt.CompoundTag({"DimensionId": nbt.IntTag(0), "Inventory": nbt.ListTag([])})
     service = _FakeMountService(player_key, save_player_nbt(nbt.NamedTag(player_tag)))
 
     with pytest.raises(ValueError, match="Spielerposition fehlt oder ist ungültig"):
@@ -250,6 +250,14 @@ def test_mount_route_rejects_missing_authoritative_player_position() -> None:
             },
             _mount_route_deps(service),
         )
+
+
+def test_mount_route_rejects_read_only_player_before_using_placement() -> None:
+    key = b"~local_player"
+    tag = nbt.CompoundTag({"Inventory": nbt.StringTag("opaque"), "Pos": nbt.ListTag([nbt.FloatTag(1.0)] * 3)})
+    service = _FakeMountService(key, save_player_nbt(nbt.NamedTag(tag)))
+    with pytest.raises(ValueError, match="read-only"):
+        _preview_from_request({"world_path": "world", "player_key": encode_player_key(key)}, _mount_route_deps(service))
 
 
 def test_mount_route_reports_unchecked_placement_safety_until_block_probe_exists() -> None:

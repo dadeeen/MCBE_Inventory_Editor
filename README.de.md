@@ -70,6 +70,8 @@ Unbekannte Originalwerte und nicht bearbeitete Zusatzdaten bleiben erhalten. Beh
 
 Entpacke das **gesamte** Release-Archiv mit der Endung `_windows_x64.zip` in einen beschreibbaren Ordner und starte `MCBEInventoryEditor.exe` per Doppelklick. Die EXE und der mitgelieferte Ordner `_internal` gehören zusammen. Eine separate Python-Installation ist nicht erforderlich.
 
+Für die erste Spielersuche und die Dorfbewohnerkarte in großen Welten enthält die App einen Rust-Helfer. Er verarbeitet Daten im Speicher und hat keine Schreibfunktion für Welten. Ist die Datenbank ungeeignet oder der Helfer nicht verfügbar, übernimmt Python automatisch. Mit `MCBE_NATIVE_SCAN=0` lässt sich der Helfer vor dem Start deaktivieren.
+
 Voraussetzung ist **Microsoft Edge WebView2 Runtime**. Falls sie fehlt, installiere die [offizielle Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 Einstellungen, Icons und Backups liegen im Ordner `data` neben der EXE. Beim Schließen erinnert der Editor an ungespeicherte Änderungen und wartet auf laufende Schreibvorgänge.
@@ -90,6 +92,8 @@ Startfehler findest du in `data/desktop.log`. Bei unterbrochenen Wiederherstellu
 Lass das von `start.bat` geöffnete Kommandozeilenfenster während der Nutzung offen. Ein geschlossener Browser-Tab beendet den Editor nicht. Speichere deine Änderungen und beende ihn anschließend mit **Strg+C** im Kommandozeilenfenster.
 
 Im Quellcode-Checkout gelten dieselben Startbefehle. Einstellungen, Backups und heruntergeladene Icons liegen unter `data/`.
+
+Mit Python 3.14 kann der Editor die erste Spielersuche in großen Welten auf mehrere Prozessorkerne verteilen. Das geschieht automatisch, wenn die Datenbank dafür geeignet ist. Die Suche erfasst auch Spieler mit ungewöhnlichen Datenbankschlüsseln.
 
 **Programmupdate:** Beende den Editor, entpacke die neue Version in einen neuen Ordner und kopiere deinen bisherigen `data`-Ordner hinein. Führe dort erneut `setup.bat` aus und starte mit `start.bat`.
 
@@ -251,13 +255,21 @@ Nicht unterstützte Abkürzungen:
 
 1. Beende Minecraft oder den Bedrock-Server.
 2. Erstelle eine unabhängige Kopie der vollständigen Welt.
-3. Lade eine Welt. Bei mehreren bearbeitbaren Spielern wählst du einen Namen aus. Bei nur einem öffnet sich das Inventar direkt. Pro Speichervorgang bearbeitest du einen Spieler. Wähle zum Wechseln über den Spielernamen einen anderen Spieler aus. Bei offenen Änderungen führt **Speichern und wechseln** zur Prüfung. Erst nach erfolgreichem Speichern öffnet sich der nächste Spieler. **Verwerfen und wechseln** verwirft auch vorgemerkte Reittiere. Änderungen an Dorfbewohnern bleiben dabei vorgemerkt.
+3. Lade eine Welt und wähle einen Spieler aus. Ist nur ein Spieler bearbeitbar, öffnet sich sein Inventar direkt. Pro Speichervorgang bearbeitest du einen Spieler. Öffne zum Wechseln **Spieler**. Bei offenen Änderungen führt **Speichern und wechseln** zur Prüfung. Erst nach erfolgreichem Speichern öffnet sich der nächste Spieler. **Verwerfen und wechseln** verwirft auch vorgemerkte Reittiere. Änderungen an Dorfbewohnern bleiben dabei vorgemerkt.
 4. Wähle einen Slot und suche das Item nach Name oder ID. Lore und NBT-Details findest du unter **Erweitert**. Mit **Änderungen prüfen** oder **Strg+S** kontrollierst du Ziel, Werte und Warnungen. Offene Spielerwerte werden dabei in den Entwurf übernommen.
 5. Speichere. Vor einem tatsächlichen Schreibvorgang wird ein Backup erstellt.
 6. Schließe den Editor, öffne die Welt in Minecraft und prüfe das Ergebnis.
 7. Behalte die unabhängige Kopie bis zum Abschluss der Prüfung.
 
 Der Editor beendet oder startet Minecraft beziehungsweise einen Bedrock-Server nicht selbst.
+
+### Spieler erkennen
+
+Unter **Spieler** kannst du nach Name, Alias oder Kennung suchen. Im Mehrspielermodus unterscheidet eine Kurzkennung wie `…a1b2c3` oder `#47bf09` die Einträge in der aktuellen Liste auch bei gleichen oder fehlenden Namen. Soweit verfügbar, zeigt die Liste auch die Namensquelle, die Dimension und die zuletzt gespeicherte Position.
+
+Der Editor liest `PlayerName` direkt aus der Welt aus und greift ersatzweise auf das Namensschild (`NameTag`) zurück. Das funktioniert offline und ohne Add-on. Beide Felder können fehlen oder vom aktuellen Gamertag abweichen.
+
+Über **Alias** neben einem Spieler kannst du einen Anzeigenamen vergeben oder entfernen. Der Alias hat Vorrang vor dem gespeicherten Namen. Der Editor speichert Aliase pro Weltpfad unter `data/player_aliases/`. Die Welt bleibt unverändert. Alle Nutzer dieser Editor-Installation teilen sich die Aliase. Im schreibgeschützten Modus kannst du sie nur ansehen.
 
 ## Spielermigration und Import
 
@@ -296,7 +308,7 @@ Erst beim Speichern werden Spieleränderungen und vorgemerkte Reittiere gemeinsa
 - Vor dem Speichern prüft der Editor Serverstatus, Dateisperren und zwischenzeitliche Änderungen. Vor jeder tatsächlichen Änderung erstellt er ein vollständiges Welt-Backup.
 - Bei einer unterbrochenen Wiederherstellung oder ungewissem Ausgang behalte Backup und Wiederherstellungsdateien und folge vor weiteren Bearbeitungen der [Recovery-Anleitung](SECURITY.de.md#unterbrochene-wiederherstellungen).
 - Weltordner müssen reguläre Dateien und Verzeichnisse enthalten. Symlinks, Windows-Junctions und andere Reparse-Points werden nicht unterstützt.
-- Backups und Wiederherstellungen sind standardmäßig auf **1 GiB unkomprimiert** und **50.000 Einträge** pro Archiv begrenzt. Prüfe das Größenlimit unter **Werkzeuge → Backup-Manager** und halte genügend freien Speicher für Backup- und Restore-Kopien bereit.
+- Backups und Wiederherstellungen sind standardmäßig auf **1 GiB unkomprimiert** und **50.000 Einträge** pro Archiv begrenzt. Die Vorschau zur Wiederherstellung zeigt die entpackte Größe und das bei der Prüfung verwendete Limit. Prüfe die Einstellung unter **Werkzeuge → Backup-Manager** und halte genügend freien Speicher für Backup- und Restore-Kopien bereit.
 - Die automatische Bereinigung überspringt ZIP-Dateien ohne erkennbare Bedrock-Datenbank. Vor dem Austausch der Welt prüft der Editor die entpackte Datenbank. Das kann bei großen Welten einige Zeit dauern.
 - Welten, Backups, Exporte und Diagnosedaten können persönliche Angaben enthalten. Halte sie privat.
 

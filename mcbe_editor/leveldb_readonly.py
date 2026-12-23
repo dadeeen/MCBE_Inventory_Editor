@@ -84,6 +84,7 @@ _MAX_OPEN_TABLES = 64
 _MIN_OPEN_TABLES = 24
 _TYPE_DELETION = 0
 _TYPE_VALUE = 1
+_UNPACK_INTERNAL_TAIL = struct.Struct("<Q").unpack_from
 
 # Log record types (shared by WAL and MANIFEST files).
 _RECORD_FULL = 1
@@ -289,15 +290,13 @@ def _decode_length_prefixed(data: bytes, pos: int) -> tuple[bytes, int]:
 
 
 def _split_internal_key(internal_key: bytes) -> tuple[bytes, int, int]:
-    tail_offset = len(internal_key) - 8
-    if tail_offset < 0:
+    if len(internal_key) < 8:
         raise CorruptDatabaseError("Interner Schlüssel ist zu kurz.")
-    user_key = internal_key[:tail_offset]
-    tail = struct.unpack_from("<Q", internal_key, tail_offset)[0]
+    tail = _UNPACK_INTERNAL_TAIL(internal_key, -8)[0]
     entry_type = tail & 0xFF
-    if entry_type not in (_TYPE_DELETION, _TYPE_VALUE):
+    if entry_type > _TYPE_VALUE:  # The only valid unsigned bytes are deletion (0) and value (1).
         raise CorruptDatabaseError("Unbekannter Eintragstyp im internen SST-Schlüssel.")
-    return user_key, tail >> 8, entry_type
+    return internal_key[:-8], tail >> 8, entry_type
 
 
 def _internal_key_order(internal_key: bytes) -> tuple[bytes, int]:
@@ -464,7 +463,7 @@ def _parse_manifest(data: bytes) -> Manifest:
     return Manifest(files, log_number, prev_log_number, next_file_number, last_sequence, comparator)
 
 
-def _decompress_block(raw: bytes) -> bytes:
+def _validate_block(raw: bytes) -> None:
     if len(raw) < 5:
         raise CorruptDatabaseError("Block ist zu kurz.")
     if len(raw) - 5 > _MAX_BLOCK_BYTES:
@@ -472,17 +471,29 @@ def _decompress_block(raw: bytes) -> bytes:
     expected_crc = struct.unpack_from("<I", raw, len(raw) - 4)[0]
     if expected_crc != _mask_crc32c(_crc32c(raw[:-4])):
         raise CorruptDatabaseError("SST-Block-CRC ist ungültig.")
+
+
+def _decompress_block(raw: bytes) -> bytes:
+    _validate_block(raw)
+    return _decode_checked_block(raw, _MAX_BLOCK_BYTES)
+
+
+def _decode_checked_block(raw: bytes, limit: int) -> bytes:
+    """Decode a checksum-verified block, optionally under a smaller read-ahead budget."""
+    limit = min(limit, _MAX_BLOCK_BYTES)
     compression = raw[-5]
     content = raw[:-5]
     if compression == 0:
+        if len(content) > limit:
+            raise CorruptDatabaseError("SST-Block überschreitet das Größenlimit.")
         return content
     if compression in (2, 4):
         try:
             decoder = zlib.decompressobj(15 if compression == 2 else -15)
-            result = decoder.decompress(content, _MAX_BLOCK_BYTES + 1)
+            result = decoder.decompress(content, limit + 1)
         except zlib.error as exc:
             raise CorruptDatabaseError("Ungültiger komprimierter SST-Block.") from exc
-        if len(result) > _MAX_BLOCK_BYTES or decoder.unconsumed_tail:
+        if len(result) > limit or decoder.unconsumed_tail:
             raise CorruptDatabaseError("SST-Block überschreitet das Größenlimit.")
         if not decoder.eof or decoder.unused_data:
             raise CorruptDatabaseError("Ungültiger komprimierter SST-Block.")
@@ -1110,34 +1121,39 @@ class ReadonlyLevelDbAdapter:
     def iter_items(self) -> Iterator[tuple[bytes, bytes]]:
         """Yield (key, value) pairs, newest version per key, tombstones skipped."""
 
+        yield from self._merged_items(self._table_stream)
+
+    def _table_stream(self, stream_rank: int, *file_numbers: int) -> Iterator[tuple[bytes, int, int, int, bytes]]:
+        for file_no in file_numbers:
+            for internal_key, value in self._table(file_no).iter_entries():
+                user_key, sequence, entry_type = _split_internal_key(internal_key)
+                yield user_key, -sequence, stream_rank, entry_type, value
+
+    def _merged_items[T](self, table_stream: Callable[..., Iterator[tuple[bytes, int, int, int, T]]]) -> Iterator[tuple[bytes, bytes | T]]:
+        """Use the same merge for full records and projected discovery streams."""
         if self._closed:
             raise RuntimeError("Datenbank ist geschlossen.")
 
-        def memtable_stream() -> Iterator[tuple[bytes, int, int, bytes]]:
+        # Merge directly on the yielded tuples. The stream rank preserves the
+        # stable order for equal sequences before type or payload can break a tie.
+        def memtable_stream() -> Iterator[tuple[bytes, int, int, int, bytes]]:
             for user_key in sorted(self._memtable):
                 sequence, entry_type, value = self._memtable[user_key]
-                yield user_key, sequence, entry_type, value
+                yield user_key, -sequence, 0, entry_type, value
 
-        def table_stream(*file_numbers: int) -> Iterator[tuple[bytes, int, int, bytes]]:
-            for file_no in file_numbers:
-                for internal_key, value in self._table(file_no).iter_entries():
-                    user_key, sequence, entry_type = _split_internal_key(internal_key)
-                    yield user_key, sequence, entry_type, value
-
-        streams = [memtable_stream()]
+        streams: list[Iterator[tuple[bytes, int, int, int, bytes | T]]] = [memtable_stream()]
         for level in sorted(self._files):
             ordered = self._disjoint_level_order(level) if level > 0 else None
             if ordered is not None:
                 # One table of this level is read at a time, as native LevelDB
                 # does, so a scan keeps few files open however large the world.
-                streams.append(table_stream(*ordered))
+                streams.append(table_stream(len(streams), *ordered))
             else:
                 for file_no in sorted(self._files[level]):
-                    streams.append(table_stream(file_no))
+                    streams.append(table_stream(len(streams), file_no))
 
-        merged = heapq.merge(*streams, key=lambda item: (item[0], _MAX_SEQUENCE - item[1]))
         previous_key: bytes | None = None
-        for user_key, _sequence, entry_type, value in merged:
+        for user_key, _negative_sequence, _rank, entry_type, value in heapq.merge(*streams):
             if user_key == previous_key:
                 continue
             previous_key = user_key

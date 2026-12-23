@@ -13,6 +13,7 @@ from .db import BedrockDb
 class SavedItemState(TypedDict):
     item_source_digests: dict[str, dict[str, str]]
     saved_items: dict[str, Any]
+    saved_player: dict[str, Any]
 
 
 class SaveNoOp(SavedItemState):
@@ -105,6 +106,7 @@ def save_no_op(state: SavedItemState, revision: str) -> SaveNoOp:
     return {
         "item_source_digests": state["item_source_digests"],
         "saved_items": state["saved_items"],
+        "saved_player": state["saved_player"],
         "success": True,
         "message": "Keine Änderungen erkannt. Es wurde kein Backup erstellt und nichts geschrieben.",
         "backup_file": None,
@@ -120,6 +122,7 @@ def save_completed(
         return {
             "item_source_digests": state["item_source_digests"],
             "saved_items": state["saved_items"],
+            "saved_player": state["saved_player"],
             "success": False,
             "message": "; ".join(errors),
             "backup_file": backup_file,
@@ -136,6 +139,7 @@ def save_completed(
     return {
         "item_source_digests": state["item_source_digests"],
         "saved_items": state["saved_items"],
+        "saved_player": state["saved_player"],
         "success": True,
         "message": "Erfolgreich gespeichert!",
         "backup_file": backup_file,
@@ -153,6 +157,7 @@ def save_post_write_failure(state: SavedItemState, backup_file: str | None) -> S
     return {
         "item_source_digests": state["item_source_digests"],
         "saved_items": state["saved_items"],
+        "saved_player": state["saved_player"],
         "success": False,
         "write_committed": True,
         "validation_failed": True,

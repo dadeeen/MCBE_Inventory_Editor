@@ -173,6 +173,9 @@ function getVillagerController() {
             getWorldPath: () => worldPath,
             getWorldLabel: () => worldNameEl?.textContent || selectedWorld?.name || worldPath,
             getSelectedPlayerKey: () => currentPlayerKey,
+            getPlayerLabels: () => new Map(players
+                .filter(p => p.short_id || p.alias || p.saved_name)
+                .map(p => [p.player_key, window.MCBEPlayerViewModels.playerLabel(p)])),
             getWriteGate: () => currentWriteGate,
             getServerGuard: () => ({ epoch: currentServerGuardEpoch, token: currentServerGuardToken }),
             getReadOnly: () => appConfig.read_only === true,
@@ -886,7 +889,7 @@ function setDirty(dirty) {
 }
 
 function currentPlayerLabel() {
-    return currentPlayer ? currentPlayer.label : t("Spieler");
+    return window.MCBEPlayerViewModels.playerLabel(currentPlayer) || t("Spieler");
 }
 
 const worldPresenceController = window.MCBEPresenceView.createConfiguredWorldPresenceController({
@@ -1442,11 +1445,16 @@ function createConfiguredSaveAppController() {
             getPlayerAbilities: () => playerAbilities,
             getPlayerEffects: () => playerEffects,
             getPlayerStats: () => playerStats,
+            getPlayers: () => players,
             getProtectedKnownSlots: () => protectedKnownSlots,
             getProtectedNbt: () => protectedNbt,
             getWorldPath: () => worldPath,
             getWorldPresenceSessionId,
-            setCurrentPlayerRevision: value => { currentPlayerRevision = value || currentPlayerRevision; },
+            setCurrentPlayerRevision: value => {
+                if (!value || value === currentPlayerRevision) return;
+                currentPlayerRevision = value;
+                getPlayerLoadApp().invalidatePlayerReads(worldPath, currentPlayerKey);
+            },
             setPlayerAbilities: value => { playerAbilities = value; },
         },
         ui: {
@@ -1474,6 +1482,7 @@ function createConfiguredSaveAppController() {
             openSaveReview,
             recordAction,
             removeProtectedStatsFromPayload,
+            renderPlayersList,
             renderServerStatus,
             sectionChanged,
             showConfirmDialog,

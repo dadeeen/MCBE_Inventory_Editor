@@ -77,6 +77,8 @@ player_exports/
 player_raw_export_index.json
 
 # Build and release artifacts
+/native/scan/target/
+/native/scan/bin/
 dist/
 /wheels/
 RELEASE_MANIFEST.json

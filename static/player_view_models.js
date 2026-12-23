@@ -11,6 +11,28 @@
         return players.filter(player => player.editable);
     }
 
+    // Keep the distinguishing part first, also in truncated selects and headers.
+    // API requests always use the full player_key, never this presentation text.
+    function playerLabel(player) {
+        if (!player) return "";
+        const name = player.alias || player.saved_name;
+        if (player.short_id) return name ? `${player.short_id} · ${name}` : `${t("Spieler")} ${player.short_id}`;
+        if (name && player.kind === "local") return `${t("Lokal")} · ${name}`;
+        return name || player.label || "";
+    }
+
+    function savedNameLabel(player) {
+        if (!player.saved_name) return "";
+        return player.name_source === "NameTag" ? t("Namensschild") : t("Name aus der Welt");
+    }
+
+    function playerLocation(player) {
+        const point = player.position;
+        const dimension = [t("Oberwelt"), t("Nether"), t("Ende")][player.dimension];
+        const coords = point && [point.x, point.y, point.z];
+        return [dimension, coords?.every(Number.isFinite) ? coords.map(Math.floor).join(", ") : ""].filter(Boolean).join(" · ");
+    }
+
     function escapeHtml(value) {
         if (window.MCBEHtmlUtils?.escapeHtml) return window.MCBEHtmlUtils.escapeHtml(value);
         return String(value)
@@ -38,7 +60,7 @@
             selectedValue,
             options: editable.map(player => ({
                 value: player.player_key,
-                label: player.player_key === currentPlayerKey ? t("{label} (aktuell)", { label: player.label }) : player.label,
+                label: player.player_key === currentPlayerKey ? t("{label} (aktuell)", { label: playerLabel(player) }) : playerLabel(player),
                 isCurrent: player.player_key === currentPlayerKey,
             })),
         };
@@ -166,27 +188,41 @@
         }
         const actionMeta = player.editable
             ? (player.inventory_create_requires_confirmation ? t("Bearbeitbar · kein Inventory-Tag, Erzeugung nur nach Bestätigung") : t("Klick zum Bearbeiten"))
-            : player.exportable
-                ? t("Nur Export · {reason}", { reason: player.reason || t("nicht bearbeitbar") })
-                : t("Nicht bearbeitbar · {reason}", { reason: player.reason || t("unbekannter Grund") });
+            : player.reason || "";
+        const location = playerLocation(player);
+        const source = player.alias ? t("Editor-Alias") : savedNameLabel(player);
+        const standardAccess = player.editable && !player.inventory_create_requires_confirmation;
+        const description = standardAccess && (source || location) ? "" : actionMeta;
+        const displayName = player.alias || player.saved_name;
+        const omitKind = (player.kind === "remote" && (source || location))
+            || (player.kind === "local" && !displayName && !player.short_id);
         return {
             active: player.player_key === currentPlayerKey,
             badgeClass: player.editable ? "player-badge" : "player-badge readonly",
             badgeText,
             badgeTitle,
+            standardAccess,
             canSelect,
-            meta: `${kindLabel} · ${actionMeta}`,
-            name: player.label || "",
+            meta: [!omitKind && kindLabel, source, description].filter(Boolean).join(" · "),
+            location,
+            name: displayName || playerLabel(player),
+            shortId: displayName ? player.short_id : "",
+            searchText: [player.saved_name, player.raw_key_preview, player.label].filter(Boolean).join(" "),
+            keyLabel: player.raw_key_preview || player.label,
             playerKey: player.player_key || "",
         };
     }
 
     function playerRowHtml(model = {}) {
         const title = model.badgeTitle ? ` title="${escapeAttr(model.badgeTitle)}"` : "";
+        const id = model.shortId ? ` <span class="player-short-id">${escapeHtml(model.shortId)}</span>` : "";
+        const location = model.location ? `<span class="player-location">${escapeHtml(model.location)}</span>` : "";
+        const badge = model.standardAccess ? "" :
+            `<span class="${escapeAttr(model.badgeClass || "player-badge")}"${title}>${escapeHtml(model.badgeText || "")}</span>`;
         return `
-            <span class="player-name">${escapeHtml(model.name || "")}</span>
-            <span class="${escapeAttr(model.badgeClass || "player-badge")}"${title}>${escapeHtml(model.badgeText || "")}</span>
-            <span class="player-meta">${escapeHtml(model.meta || "")}</span>
+            <span class="player-name"><bdi>${escapeHtml(model.name || "")}</bdi>${id}</span>
+            ${badge}
+            <span class="player-meta">${escapeHtml(model.meta || "")}${model.meta && location ? " · " : ""}${location}</span>
         `;
     }
 
@@ -194,11 +230,15 @@
         const row = doc.createElement("button");
         row.type = "button";
         row.className = "player-row";
-        if (model.active) row.classList.add("active");
+        if (model.active) {
+            row.classList.add("active");
+            row.setAttribute?.("aria-current", "true");
+        }
         if (!model.canSelect) row.disabled = true;
         // Finds the row again after the list is rendered anew.
         if (model.playerKey) row.dataset.playerKey = model.playerKey;
-        row.title = [model.name, model.playerKey].filter(Boolean).join(" · ");
+        row.dataset.searchText = model.searchText || "";
+        row.title = [...new Set([model.name, model.keyLabel, model.playerKey].filter(Boolean))].join(" · ");
         row.innerHTML = playerRowHtml(model);
         return row;
     }
@@ -217,6 +257,9 @@
     }
 
     window.MCBEPlayerViewModels = {
+        playerLabel,
+        savedNameLabel,
+        playerLocation,
         comparisonFields,
         comparisonValue,
         containerReadable,

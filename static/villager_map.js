@@ -113,7 +113,7 @@
                 const isPlayer = kind === "player", active = isPlayer ? row.player_key === state.selectedPlayerKey : row.id === state.activeId;
                 node.className = isPlayer ? `villager-map-player${active ? " active" : ""}`
                     : `villager-map-point${model.isInjured(row) ? " injured" : ""}${active ? " active" : ""}${state.selected.has(row.id) ? " selected" : ""}`;
-                const name = isPlayer ? row.label || t("Spieler") : model.displayName(row, state.preferences.aliases);
+                const name = isPlayer ? playerName(row) : model.displayName(row, state.preferences.aliases);
                 const parts = [name, model.positionText(row)];
                 if (isPlayer) parts.push(t("Zuletzt gespeicherte Position"));
                 if (!isPlayer && model.isInjured(row)) parts.push(t("Verletzt"));
@@ -209,11 +209,14 @@
             inspectedPlayerKey = "";
             el("villagerMapPlayerTooltip").hidden = true;
         }
+        function playerName(player) {
+            return state.playerLabels?.get(player.player_key) || player.label || t("Spieler");
+        }
         function showPlayerInfo() {
             const player = players.find(row => row.player_key === inspectedPlayerKey);
             const node = nodes.get(`player:${inspectedPlayerKey}`), tooltip = el("villagerMapPlayerTooltip");
             if (!player || !node || selecting) { hidePlayerInfo(); return; }
-            text("villagerMapPlayerTooltip", `${player.label || t("Spieler")} · ${model.positionText(player)} · ${t("Zuletzt gespeicherte Position")}`);
+            text("villagerMapPlayerTooltip", `${playerName(player)} · ${model.positionText(player)} · ${t("Zuletzt gespeicherte Position")}`);
             tooltip.hidden = false;
             const x = parseFloat(node.style.left) / 100 * map.clientWidth, y = parseFloat(node.style.top) / 100 * map.clientHeight;
             tooltip.style.left = `${Math.max(8, Math.min(map.clientWidth - tooltip.offsetWidth - 8, x - tooltip.offsetWidth / 2))}px`;

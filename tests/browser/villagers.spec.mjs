@@ -64,7 +64,7 @@ function orphanVillagerFixture(index) {
     };
 }
 
-async function openVillagerFixture(page, { readOnly = false, rows: suppliedRows, locale = "de", preferences: suppliedPreferences, withPlayer = false, withSecondPlayer = false, mapPlayers: suppliedMapPlayers = [], equipment: suppliedEquipment, diagnostics = [], diagnosticSummary = {} } = {}) {
+async function openVillagerFixture(page, { readOnly = false, rows: suppliedRows, locale = "de", preferences: suppliedPreferences, withPlayer = false, withSecondPlayer = false, playerAlias = "", mapPlayers: suppliedMapPlayers = [], equipment: suppliedEquipment, diagnostics = [], diagnosticSummary = {} } = {}) {
     const rows = structuredClone(suppliedRows || [
         { id: "actor:a", unique_id: "-9007199254740993", revision: "a".repeat(64), identifier: "minecraft:villager_v2", name: "Bücherwart",
             profession: { id: "librarian", label: "Bibliothekar" }, trade_tier: 4, trade_tier_label: "Meister", trade_experience: 250,
@@ -107,6 +107,7 @@ async function openVillagerFixture(page, { readOnly = false, rows: suppliedRows,
     const players = withPlayer ? [player] : [];
     if (withSecondPlayer) players.push({ ...player, player_key: "second", label: "Zweiter Spieler" });
     const mapPlayers = structuredClone([...players, ...suppliedMapPlayers]);
+    if (playerAlias) Object.assign(player, { alias: playerAlias, short_id: "…000001" });
     await page.route("**/api/players", route => route.fulfill({ json: { success: true, world_name: "Villager Test World", players, ...guard } }));
     if (withPlayer) await page.route("**/api/player/load", route => route.fulfill({ json: {
         success: true, player: players.find(row => row.player_key === route.request().postDataJSON().player_key),
@@ -1438,7 +1439,7 @@ test("villager map buttons and keyboard zoom, pan and restore the whole view", a
 test("villager map player modes use saved scan positions and separate dimensions", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1050 });
     const errors = collectBrowserErrors(page);
-    const h = await openVillagerFixture(page, { rows: mapVillagers(), withPlayer: true, mapPlayers: [
+    const h = await openVillagerFixture(page, { rows: mapVillagers(), withPlayer: true, playerAlias: "Mika", mapPlayers: [
         { player_key: "neighbor", label: "Nachbarin", position: { x: 40, y: 66, z: -30 }, dimension: 0 },
         { player_key: "nether-player", label: "Netherbesucher", position: { x: 10, y: 70, z: 12 }, dimension: 1 },
     ] });
@@ -1446,12 +1447,12 @@ test("villager map player modes use saved scan positions and separate dimensions
     const markers = page.locator(".villager-map-player");
     await expect(page.locator("#villagerMapPlayers")).toHaveValue("selected");
     await expect(markers).toHaveCount(1);
-    await expect(markers.first()).toHaveAttribute("aria-label", /Testspieler/);
+    await expect(markers.first()).toHaveAttribute("aria-label", /…000001 · Mika/);
     const playerInfo = page.locator("#villagerMapPlayerTooltip");
     await expect(playerInfo).toBeHidden();
     await markers.first().focus();
     await expect(playerInfo).toBeVisible();
-    await expect(playerInfo).toContainText("Testspieler · 0 / 64 / 0");
+    await expect(playerInfo).toContainText("…000001 · Mika · 0 / 64 / 0");
     const savedPosition = await markers.first().getAttribute("aria-label");
     // Editing the player's location must not move a marker sourced from the scan.
     await page.locator('.app-workflow-nav [data-workflow-view="player-edit"]').click();
@@ -1465,7 +1466,7 @@ test("villager map player modes use saved scan positions and separate dimensions
     await expect(playerInfo).toContainText("Nachbarin · 40 / 66 / -30");
     await expect(playerInfo).toContainText("Zuletzt gespeicherte Position");
     await page.locator('.villager-map-player[data-player-key="villager-test-player"]').focus();
-    await expect(playerInfo).toContainText("Testspieler · 0 / 64 / 0");
+    await expect(playerInfo).toContainText("…000001 · Mika · 0 / 64 / 0");
     await expect(page.locator('.villager-map-player[aria-label*="Netherbesucher"]')).toHaveCount(0);
     await page.locator("#villagerMapDimension").selectOption("1");
     await expect(markers).toHaveCount(1);
@@ -1488,7 +1489,7 @@ test("villager map player modes use saved scan positions and separate dimensions
     await expect(page.locator("#villagerStale")).toBeVisible();
     await expect(markers).toHaveCount(2);
     await markers.first().click();
-    await page.locator("#villagerMapChoicesList button").filter({ hasText: "Testspieler" }).click();
+    await page.locator("#villagerMapChoicesList button").filter({ hasText: "…000001 · Mika" }).click();
     await expect(playerInfo).toBeVisible();
     expect(h.playerWrites).toHaveLength(0);
     expect(h.writes).toHaveLength(0);

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import os
 import contextlib
+import hashlib
 import json
+import runpy
 import subprocess
 import sys
 import threading
@@ -13,7 +15,7 @@ from unittest.mock import MagicMock, Mock
 import pytest
 
 from mcbe_editor import desktop_app, desktop_window, desktop_worker, gui_dialogs, update_script_runner
-from scripts import build_desktop
+from scripts import build_desktop, build_scan
 from scripts.build_desktop import verify_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -234,7 +236,52 @@ def test_desktop_bundles_the_build_runtimes_ssl_policy_without_other_certificate
     assert build_desktop.ssl_runtime_data_files() == expected
 
 
-@pytest.mark.parametrize("backend", ["native", "missing", "incorrect"])
+def test_frozen_scanner_requires_the_embedded_hash_even_if_sidecar_matches(tmp_path, monkeypatch):
+    from mcbe_editor import native_discovery
+
+    def fake_build(_destination):
+        directory = tmp_path / "native" / "scan" / "bin"
+        directory.mkdir(parents=True)
+        binary = directory / ("mcbe-scan.exe" if os.name == "nt" else "mcbe-scan")
+        binary.write_bytes(b"synthetic scanner")
+        binary.with_suffix(".sha256").write_text(hashlib.sha256(binary.read_bytes()).hexdigest(), encoding="ascii")
+        return binary
+
+    monkeypatch.setattr(build_scan, "build_scan", fake_build)
+    files, hook = build_scan.desktop_scan_files(tmp_path)
+    binary = Path(files[0][0])
+    monkeypatch.setattr(native_discovery, "_ROOT", tmp_path)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_mcbe_scan_sha256", None, raising=False)
+    assert native_discovery._executable() is None
+    runpy.run_path(str(hook))
+    assert native_discovery._executable() == binary
+    binary.write_bytes(b"replaced")
+    binary.with_suffix(".sha256").write_text(hashlib.sha256(binary.read_bytes()).hexdigest(), encoding="ascii")
+    assert native_discovery._executable() is None
+
+
+def test_native_scan_probe_uses_real_helper_when_built():
+    from mcbe_editor import native_discovery
+
+    if native_discovery._executable() is None:
+        pytest.skip("Build with python scripts/build_scan.py to exercise the real Rust process")
+    desktop_app._probe_native_scan()
+
+
+@pytest.mark.parametrize("failure", ["missing", "error", "incomplete"])
+def test_native_scan_probe_cannot_pass_via_fallback(monkeypatch, failure):
+    from mcbe_editor import native_discovery
+
+    monkeypatch.setattr(native_discovery, "_executable", lambda: None if failure == "missing" else Path("synthetic"))
+    run = Mock(side_effect=native_discovery._UnavailableError if failure == "error" else None, return_value=(1, [(b"player_probe", b"ok")]))
+    monkeypatch.setattr(native_discovery, "_run", run)
+    with pytest.raises(RuntimeError, match="Packaged Rust scanner"):
+        desktop_app._probe_native_scan()
+    assert run.call_count == int(failure != "missing")
+
+
+@pytest.mark.parametrize("backend", ["native", "disabled_scan", "missing", "incorrect"])
 def test_frozen_diagnose_requires_a_working_native_crc32c(monkeypatch, tmp_path, backend):
     import urllib.request
 
@@ -245,35 +292,44 @@ def test_frozen_diagnose_requires_a_working_native_crc32c(monkeypatch, tmp_path,
     opener.open.side_effect = lambda *args, **kwargs: contextlib.nullcontext(response)
     monkeypatch.setattr(urllib.request, "build_opener", Mock(return_value=opener))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    native = Mock(return_value=0xE3069283 if backend == "native" else 0)
+    native = Mock(return_value=0xE3069283 if backend in ("native", "disabled_scan") else 0)
     monkeypatch.setattr(leveldb_readonly, "_native_crc32c", None if backend == "missing" else native)
+    probe = Mock()
+    monkeypatch.setattr(desktop_app, "_probe_native_scan", probe)
+    monkeypatch.setenv("MCBE_NATIVE_SCAN", "0" if backend == "disabled_scan" else "1")
     workers = Mock(return_value=SimpleNamespace(returncode=0, stdout="usage: updater --help"))
     monkeypatch.setattr(desktop_app, "run_frozen_update", workers)
     application = SimpleNamespace(APP_ROOT=tmp_path, APP_CONFIG=SimpleNamespace(data_root=str(tmp_path / "data")))
     server = SimpleNamespace(port=12345)
 
-    if backend == "native":
+    if backend in ("native", "disabled_scan"):
         result = desktop_app._diagnose(application, server)
         assert result["ok"] is True
         assert result["checks"]["native_crc32c"] is True
+        assert result["checks"]["native_scan"] == ("disabled" if backend == "disabled_scan" else True)
+        assert probe.call_count == int(backend == "native")
         native.assert_called_once_with(b"123456789")
         assert workers.call_count == len(desktop_app.WORKERS)
     else:
         with pytest.raises(RuntimeError, match="native CRC32C check failed"):
             desktop_app._diagnose(application, server)
+        probe.assert_not_called()
         workers.assert_not_called()
 
 
-@pytest.mark.parametrize("crc_check", ["passed", "failed", "missing"])
-def test_bundle_smoke_requires_explicit_native_crc32c_success(monkeypatch, tmp_path, crc_check):
+@pytest.mark.parametrize("check", ["native_crc32c", "native_scan"])
+@pytest.mark.parametrize("status", [True, False, None, "disabled"])
+def test_bundle_smoke_requires_explicit_native_success(monkeypatch, tmp_path, check, status):
     bundle = tmp_path / "bundle"
     temporary = tmp_path / "smoke"
     bundle.mkdir()
     temporary.mkdir()
     monkeypatch.setenv("SYSTEMROOT", str(tmp_path / "Windows"))
-    checks = {"native_close": True}
-    if crc_check != "missing":
-        checks["native_crc32c"] = crc_check == "passed"
+    checks = {"native_close": True, "native_crc32c": True, "native_scan": True}
+    if status is None:
+        del checks[check]
+    else:
+        checks[check] = status
 
     def run(command, **kwargs):
         report = Path(command[command.index("--diagnose") + 1])
@@ -283,7 +339,7 @@ def test_bundle_smoke_requires_explicit_native_crc32c_success(monkeypatch, tmp_p
     monkeypatch.setattr(build_desktop.subprocess, "run", run)
     recovery = Mock()
     monkeypatch.setattr(build_desktop, "smoke_recovery", recovery)
-    if crc_check == "passed":
+    if status is True:
         build_desktop.smoke_bundle(bundle, temporary)
         recovery.assert_called_once()
     else:

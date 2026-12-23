@@ -129,6 +129,37 @@ def test_synthetic_tables_merge_with_wal_versions_and_tombstones(tmp_path, compr
     assert _snapshot(root) == before
 
 
+def test_equal_sequences_preserve_stream_order_before_type_or_value(tmp_path):
+    # For equal versions, keep the old stable merge order: WAL, level 0, level 1.
+    wal = struct.pack("<QI", 8, 2) + b"\x00" + _length_prefixed(b"a")
+    wal += b"\x01" + _length_prefixed(b"b") + _length_prefixed(b"wal")
+    first = [
+        (_key(b"a", 8), b"hidden"),
+        (_key(b"b", 9, 0), b""),
+        (_key(b"c", 10), b"visible"),
+        (_key(b"d", 11, 0), b""),
+        (_key(b"e", 12), b"z"),
+    ]
+    second = [(_key(b"c", 10, 0), b""), (_key(b"d", 11), b"hidden"), (_key(b"e", 12), b"a")]
+    upper = _table([first], 0)
+    lower = _table([second], 0)
+    manifest = _new_file(1, 3, lower, second[0][0], second[-1][0]) + _new_file(0, 4, upper, first[0][0], first[-1][0])
+    root = _world_db(tmp_path, manifest=manifest, wal=wal)
+    (root / "000003.ldb").write_bytes(lower)
+    (root / "000004.ldb").write_bytes(upper)
+    reader = ReadonlyLevelDbAdapter(str(root))
+    try:
+        assert list(reader.iter_items()) == [(b"b", b"wal"), (b"c", b"visible"), (b"e", b"z")]
+    finally:
+        reader.close()
+
+
+@pytest.mark.parametrize("key", [b"\x00" * 7, _key(b"", 0, 2), _key(b"player", (1 << 56) - 1, 255)])
+def test_invalid_internal_keys_are_rejected(key):
+    with pytest.raises(CorruptDatabaseError):
+        leveldb_readonly._split_internal_key(key)
+
+
 @pytest.mark.parametrize("older_type,newer_type", [(1, 1), (0, 1), (1, 0)])
 @pytest.mark.parametrize("reverse_manifest_order", [False, True])
 def test_deeper_level_versions_follow_sequence_not_manifest_order(tmp_path, older_type, newer_type, reverse_manifest_order):

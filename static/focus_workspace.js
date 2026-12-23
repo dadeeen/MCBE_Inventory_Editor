@@ -13,8 +13,9 @@
             byId("playersList")?.querySelectorAll(".player-row").forEach(row => {
                 const name = row.querySelector(".player-name")?.textContent || "";
                 totalPlayers++;
-                const matches = `${name} ${row.dataset?.playerKey || ""}`.toLocaleLowerCase().includes(query);
-                row.style.display = matches ? "" : "none";
+                const matches = `${name} ${row.dataset?.searchText || ""} ${row.dataset?.playerKey || ""}`.toLocaleLowerCase().includes(query);
+                const entry = row.closest?.(".player-entry") || row;
+                entry.style.display = matches ? "" : "none";
                 if (matches) visiblePlayers++;
             });
             const managerEmpty = byId("playerManagerSearchEmpty");

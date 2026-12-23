@@ -74,6 +74,17 @@ jobs:
           python scripts/check_lockfiles.py
       - name: Dependency audit
         run: python scripts/security_check.py --require-pip-audit
+      - name: Audit the locked scanner dependencies against RustSec
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          tool=cargo-audit-x86_64-unknown-linux-gnu-v0.23.0
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/$tool.tgz" -o audit.tgz
+          echo 'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  audit.tgz' | sha256sum --check -
+          tar -xzf audit.tgz "$tool/cargo-audit"
+          "./$tool/cargo-audit" audit --file "$GITHUB_WORKSPACE/native/scan/Cargo.lock"
 
   tests:
     name: Python ${{ matrix.python }} tests (${{ matrix.os }})
@@ -98,6 +109,14 @@ jobs:
           python -m pip install --only-binary=:all: --require-hashes -r requirements/dev.lock
       - name: Verify application environment has no native references
         run: python -c "import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ('leveldb', 'amulet_nbt', 'numpy', 'Cython'))"
+      - name: Build and test the optional read-only scanner
+        if: matrix.python == '3.12'
+        run: |
+          cargo fmt --manifest-path native/scan/Cargo.toml --check
+          cargo clippy --manifest-path native/scan/Cargo.toml --locked --all-targets -- -D warnings
+          cargo test --manifest-path native/scan/Cargo.toml --locked
+          python scripts/build_scan.py
+          python -c "from mcbe_editor.native_discovery import _executable; assert _executable() is not None"
       - name: Smoke checks
         run: |
           python -c "from mcbe_editor.leveldb_readonly import _native_crc32c, _crc32c; assert _native_crc32c is not None and _crc32c(b'123456789') == 0xE3069283"

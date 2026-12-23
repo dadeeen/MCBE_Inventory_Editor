@@ -11,6 +11,7 @@ import shutil
 import stat
 import tempfile
 import zipfile
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 
@@ -18,6 +19,8 @@ from mcbe_editor import nbt
 
 from .archive_errors import ZIP_READ_ERRORS
 from .bedrock_nbt import load_player_nbt
+from .discovery_blocks import looks_like_player_key as _looks_like_player_key
+from .discovery_blocks import may_contain_inventory
 from .entities import entity_position, scalar_integer
 from .i18n import t
 from .inventory import extract_player_stats, nbt_to_json, protected_player_nbt_flags
@@ -34,7 +37,6 @@ MAX_PLAYER_LABEL_LENGTH = 128
 EXPORT_FORMAT = "mcbe-player-export"
 EXPORT_VERSION = 1
 PLAYER_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-PLAYER_LIKE_KEY_PREFIXES = (b"player_",)
 LOCAL_PLAYER_KEY_ALIASES = {LOCAL_PLAYER_KEY, b"local_player"}
 PLAYER_HINT_TAGS = {
     "Inventory",
@@ -118,6 +120,72 @@ def _safe_key_label(key: bytes) -> str:
     return _truncate_label(key.hex())
 
 
+def _saved_player_name(player_tag: nbt.CompoundTag) -> dict[str, str]:
+    # Neither a display name nor the nameplate is a verified account identity.
+    # Only read the player's own root tags, never item names or account links.
+    for field in ("PlayerName", "NameTag"):
+        tag = player_tag.get(field)
+        if not isinstance(tag, nbt.StringTag):
+            continue
+        # The NBT decoder represents malformed bytes as printable escape text.
+        try:
+            raw = nbt.string_bytes(tag).decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if not raw.isprintable() or len(raw) > MAX_PLAYER_LABEL_LENGTH:
+            continue
+        name = re.sub(r"§[0-9a-v]", "", raw, flags=re.IGNORECASE).strip()
+        if name:
+            return {"saved_name": name, "name_source": field}
+    return {}
+
+
+def player_location(player_tag: nbt.CompoundTag) -> dict:
+    """Use the same display limits during discovery and after a save."""
+    position = entity_position(player_tag)
+    if position is not None and any(abs(position[axis]) > 2**35 for axis in ("x", "z")):
+        position = None
+    dimension = scalar_integer(player_tag.get("DimensionId"))
+    if dimension is not None and not -(2**31) <= dimension < 2**31:
+        dimension = None
+    return {"position": position, "dimension": dimension}
+
+
+def player_short_ids(players: list[dict]) -> dict[str, str]:
+    """Disambiguate the visible ends of keys within this world's player list."""
+    local_count = sum(player.get("kind") == "local" for player in players)
+    remaining = {}
+    for player in players:
+        if player.get("kind") == "local" and local_count == 1:
+            continue
+        key = player["player_key"]
+        # Use the full key, even if its diagnostic preview was truncated.
+        raw = base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))
+        suffix = re.search(rb"[A-Za-z0-9]{6,12}$", raw)
+        remaining[key] = suffix[0].decode("ascii") if suffix else ""
+
+    result = {}
+    for length in (6, 8, 10, 12):
+        counts = Counter(value[-length:].lower() for value in remaining.values())
+        for key, value in list(remaining.items()):
+            if len(value) >= length and counts[value[-length:].lower()] == 1:
+                result[key] = "…" + value[-length:]
+                del remaining[key]
+        if not remaining:
+            break
+    # Binary keys, short keys and identical tails get a compact fingerprint.
+    fingerprints = {key: hashlib.sha256(key.encode("ascii")).hexdigest() for key in remaining}
+    for length in range(6, 65, 2):
+        counts = Counter(value[:length] for value in fingerprints.values())
+        for key, value in list(fingerprints.items()):
+            if counts[value[:length]] == 1:
+                result[key] = "#" + value[:length]
+                del fingerprints[key]
+        if not fingerprints:
+            break
+    return result
+
+
 def _tag_type_name(value) -> str:
     return type(value).__name__
 
@@ -155,24 +223,11 @@ def _load_player_tag(raw_bytes):
     return named_tag, named_tag.tag
 
 
-def _looks_like_player_key(key: bytes) -> bool:
-    lower_key = key.lower()
-    return key in LOCAL_PLAYER_KEY_ALIASES or lower_key.startswith(PLAYER_LIKE_KEY_PREFIXES) or b"player" in lower_key
-
-
-def _looks_like_nbt_candidate(raw_bytes: bytes) -> bool:
-    # Bedrock player records are usually uncompressed little-endian NBT with a
-    # Compound root.  Chunk data and most LevelDB metadata do not start this way,
-    # so this keeps the fallback scan cheap and avoids trying to parse the world.
-    return bool(raw_bytes) and raw_bytes[0] == 10 and len(raw_bytes) <= MAX_PLAYER_NBT_CANDIDATE_BYTES
-
-
 def _looks_like_unknown_player_candidate(raw_bytes: bytes) -> bool:
     """Cheaply reject ordinary actor NBT before the bounded fallback parser."""
 
-    # Both accepted shapes contain Inventory. Reject ordinary NBT with one
-    # search before looking for the more specific ender chest/player markers.
-    if not _looks_like_nbt_candidate(raw_bytes) or b"Inventory" not in raw_bytes:
+    # Require a bounded compound root before searching the record for hints.
+    if len(raw_bytes) > MAX_PLAYER_NBT_CANDIDATE_BYTES or not may_contain_inventory(raw_bytes):
         return False
     if b"EnderChestInventory" in raw_bytes:
         return True
@@ -293,13 +348,6 @@ def classify_player_record_and_tag(key: bytes, raw_bytes: bytes, *, allow_unknow
         reason_code = "insufficient_player_shape"
         reason = "Datensatz ist nicht ausreichend als sicher bearbeitbarer Player-NBT erkennbar; read-only."
 
-    position = entity_position(player_tag)
-    if position is not None and any(abs(position[axis]) > 2**35 for axis in ("x", "z")):
-        position = None
-    dimension = scalar_integer(player_tag.get("DimensionId"))
-    if dimension is not None and not -(2**31) <= dimension < 2**31:
-        dimension = None
-
     return {
         "player_key": encode_player_key(key),
         "raw_key_preview": _safe_key_label(key),
@@ -319,8 +367,8 @@ def classify_player_record_and_tag(key: bytes, raw_bytes: bytes, *, allow_unknow
         "has_ender_chest": has_ender_chest_list,
         "has_ender_chest_tag": has_ender_chest_tag,
         "ender_chest_opaque": ender_chest_opaque,
-        "position": position,
-        "dimension": dimension,
+        **player_location(player_tag),
+        **_saved_player_name(player_tag),
     }, named_tag
 
 
@@ -369,7 +417,7 @@ class PlayerScanner:
 
         for count, (key, value) in enumerate(self.db.iter_items(), 1):
             if count % 256 == 0:
-                checkpoint(current=count)
+                checkpoint(current=getattr(self.db, "scanned_records", 0) or count)
             if key in seen_keys:
                 continue
             if _looks_like_player_key(key):

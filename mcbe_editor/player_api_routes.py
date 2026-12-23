@@ -21,6 +21,7 @@ from .api_errors import (
 )
 from .i18n import localize_message_record, t
 from .leveldb_readonly import WorldChangedWhileReadingError
+from .player_aliases import PlayerAliases, PlayerAliasStaleError
 from .read_operation import ReadStoppedError
 from .service_errors import (
     PlayerImportPreviewStaleError,
@@ -68,6 +69,7 @@ class PlayerRouteDeps:
     audit_event: Callable[..., None]
     server_online_epoch: Callable[[], int]
     final_write_gate_blocked_error: type[Exception]
+    player_aliases: PlayerAliases | None = None
 
 
 DOCKER_IMPORT_PATH_ERROR = "Spieler-Import ist im Docker-/LAN-Modus nur für .mcbe-player.zip-Dateien im Exportordner der geladenen Welt erlaubt."
@@ -120,7 +122,11 @@ def list_players(data: dict, deps: PlayerRouteDeps):
     if blocked:
         return blocked
     try:
-        return deps.jsonify(deps.service.list_players(deps.json_string(data, "world_path")))
+        world_path = deps.json_string(data, "world_path")
+        result = deps.service.list_players(world_path)
+        if deps.player_aliases is not None:
+            deps.player_aliases.annotate(world_path, result)
+        return deps.jsonify(result)
     except ReadStoppedError:
         raise
     except WorldChangedWhileReadingError as exc:
@@ -142,10 +148,13 @@ def load_player(data: dict, deps: PlayerRouteDeps):
     if not gate.get("read_allowed", gate.get("allowed", False)):
         return deps.db_access_block_response(gate)
     try:
+        world_path = deps.json_string(data, "world_path")
         result = deps.service.load_player(
-            deps.json_string(data, "world_path"),
+            world_path,
             deps.json_string(data, "player_key"),
         )
+        if deps.player_aliases is not None:
+            deps.player_aliases.annotate(world_path, result)
         current_epoch = int(gate.get("server_guard_epoch") or 0)
         current_guard_token = str(gate.get("server_guard_token") or "")
         status = gate.get("server_status") or {}
@@ -203,6 +212,28 @@ def load_player(data: dict, deps: PlayerRouteDeps):
             details=public_error_text(exc),
             hints=deps.world_load_hints(exc),
         )
+
+
+def save_player_alias(data: dict, deps: PlayerRouteDeps):
+    try:
+        world_path = deps.json_string(data, "world_path")
+        deps.ensure_valid_world_path(world_path)
+        if deps.player_aliases is None:
+            raise RuntimeError("Missing player alias storage")
+        saved = deps.player_aliases.save(
+            world_path,
+            player_key=deps.json_string(data, "player_key"),
+            alias=data.get("alias"),
+            alias_revision=data.get("alias_revision"),
+        )
+        return deps.jsonify({"success": True, **saved})
+    except PlayerAliasStaleError as exc:
+        return deps.api_error(exc, 409, code="player_alias_stale")
+    except ValueError as exc:
+        return deps.api_error(exc, code="player_alias_invalid")
+    except Exception as exc:
+        deps.log_api_exception("player.alias", exc)
+        return deps.api_error(t("Der Spieler-Alias konnte nicht gespeichert werden."), 500, code="player_alias_failed")
 
 
 def preview_player_state_transfer(data: dict, deps: PlayerRouteDeps):
