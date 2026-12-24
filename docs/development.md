@@ -57,12 +57,11 @@ for that player and the world’s player list.
 
 ### Optional native player discovery
 
-The Windows app includes `mcbe-scan`. For a source checkout, install stable
+Both Windows release ZIPs and the Docker image include `mcbe-scan`. For a source checkout, install stable
 Rust and run `python scripts/build_scan.py`. This builds the locked dependencies
 and places the executable, checksum and licenses in `native/scan/bin`.
 Only use a trusted build. The Windows app also checks the executable against
-an embedded digest. Set `MCBE_NATIVE_SCAN=0` to use Python, the default in
-Docker and the browser runtime ZIP.
+an embedded digest. Set `MCBE_NATIVE_SCAN=0` to use Python.
 
 Python owns all database handles. It sends checksum-verified blocks to the
 helper over pipes, merges the results with other levels and the write-ahead
@@ -192,9 +191,10 @@ restricts installation to the project's `.venv`, installs the pinned pip and
 runtime wheels with hashes, runs `pip check`, and verifies imports in a fresh
 process. Setup uses published wheels without source builds or LevelDB bundles.
 
-CI creates a runtime ZIP, extracts it, and installs it in a fresh environment on
-each supported Python version. It checks that Amulet, NumPy and Cython are absent
-and that the app imports with an intact release manifest. Repeat using an extracted
+CI builds the runtime ZIP on Windows, extracts it and installs it in a fresh environment on
+each supported Python version. It runs the packaged scanner on a synthetic block,
+checks that Amulet, NumPy and Cython are absent and verifies the release manifest.
+The ZIP tested with Python 3.12 passes through archive validation to publication. Repeat using an extracted
 runtime ZIP or a separate clean checkout:
 
 ```powershell
@@ -247,7 +247,9 @@ functional changes so reviews remain focused.
 
 Docker uses a wheel-download stage with hash verification and installs those wheels offline in the runtime stage. The pinned pip bootstrap is shared with setup and CI. The runtime uses the project's Python storage implementation and contains neither native compilers nor LevelDB-specific system packages. Independent reference libraries stay outside this image.
 
-Both Docker stages use the same multi-architecture digest for `python:3.12-slim`. During a deliberate dependency or release refresh, inspect the current official digest with `docker buildx imagetools inspect python:3.12-slim`, review the reported Python/Debian version, update the single `PYTHON_BASE_IMAGE` argument in `Dockerfile`, and run the complete Docker and release checks. A digest update is a reviewed dependency change, not an automatic side effect of an ordinary build.
+A separate digest-pinned Rust stage builds the scanner with `Cargo.lock`. Only the executable, checksum and license notices enter the runtime image. The build tests a synthetic block as the app user.
+
+Both Python stages use the same multi-architecture digest for `python:3.12-slim`. During a deliberate dependency or release refresh, inspect the current official digest with `docker buildx imagetools inspect python:3.12-slim`, review the reported Python/Debian version, update the single `PYTHON_BASE_IMAGE` argument in `Dockerfile`, and run the complete Docker and release checks. A digest update is a reviewed dependency change, not an automatic side effect of an ordinary build.
 
 ## Frontend tests and Node.js
 
@@ -503,12 +505,13 @@ The replacement is built under a temporary name and validated completely before 
 
 The portable EXE has a separate Windows x64/Python 3.12 build described in [Desktop build](desktop.md#build). `release_windows.bat` does not build it. CI's `desktop` job creates its ZIP and checksum and runs the packaged startup probe.
 
-The corresponding individual browser-runtime packaging steps remain available for Linux and CI:
+The Windows x64 release build uses stable Rust. To build a Python-only archive
+on any platform, omit `--windows-scan` from both commands.
 
 ```bash
 python scripts/release_check.py --path .
-python scripts/make_release_zip.py --output dist/mcbe_inventory_editor_vX_runtime.zip
-python scripts/release_check.py --archive dist/mcbe_inventory_editor_vX_runtime.zip
+python scripts/make_release_zip.py --output dist/mcbe_inventory_editor_vX_runtime.zip --windows-scan
+python scripts/release_check.py --archive dist/mcbe_inventory_editor_vX_runtime.zip --windows-scan
 ```
 
 Pushing a tag named `v<project-version>` is the official release path. CI compares it exactly with the version from `pyproject.toml` before anything is published.
@@ -524,7 +527,7 @@ A tagged GitHub Release attaches four build assets:
 - `mcbe_inventory_editor_v<version>_runtime.zip` and its `.sha256` file;
 - `mcbe_inventory_editor_<version>_windows_x64.zip` and its `.sha256` file.
 
-GitHub also supplies its own source snapshots. The two README screenshots are inside both application ZIPs, not separate release assets. The GitHub Release job waits for `package`, `docker-publish` and `desktop`; failure in any required job prevents that release. GHCR publication depends on `package` and its own Docker checks, not on `desktop`, so it can finish before a later desktop failure.
+GitHub also supplies its own source snapshots. Both application ZIPs contain the README screenshots. After pushing to GHCR, CI pulls the image by digest, checks its commit label and reruns the read-only container and scanner tests. The GitHub Release waits for `package`, `docker-publish` and `desktop`. A failure blocks the release but leaves an already pushed GHCR image in place.
 
 Exclude development environments, Git metadata, caches, coverage reports and
 previous build outputs. Runtime `data/`, `.env*`, private fixtures, real worlds,

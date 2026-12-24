@@ -49,6 +49,45 @@ def test_release_check_accepts_an_independently_constructed_valid_archive(tmp_pa
     archive = tmp_path / "valid.zip"
     write_archive(archive)
     assert check_archive(str(archive)) == 0
+    assert check_archive(str(archive), windows_scan=True) == 1
+
+
+def _scanner_files(binary=b"synthetic scanner", ending=b"\r\n"):
+    return {
+        "native/scan/bin/mcbe-scan.exe": binary,
+        "native/scan/bin/mcbe-scan.sha256": hashlib.sha256(binary).hexdigest().encode() + ending,
+        "native/scan/bin/adler2-LICENSE.txt": b"adler2",
+        "native/scan/bin/miniz_oxide-LICENSE.txt": b"miniz_oxide",
+    }
+
+
+@pytest.mark.parametrize("size, ending, expected", [(16 * 1024 * 1024, b"\r\n", 0), (16 * 1024 * 1024 + 1, b"\n", 1), (10, b"\r\n ", 1)])
+def test_archive_matches_scanner_runtime_size_limits(tmp_path, size, ending, expected):
+    archive = tmp_path / "scanner.zip"
+    write_archive(archive, extra_files=_scanner_files(b"x" * size, ending))
+    assert check_archive(str(archive), windows_scan=True) == expected
+
+
+def test_runtime_scanner_is_generated_for_the_archive_only(tmp_path, monkeypatch):
+    from scripts import make_release_zip
+
+    scanner = _scanner_files()
+    assert all(not make_release_zip.should_include(make_release_zip.ROOT / name) for name in scanner)
+    monkeypatch.setattr(make_release_zip, "_windows_scan_files", lambda: scanner)
+    archive = tmp_path / "runtime.zip"
+    assert make_release_zip.build_zip(archive, windows_scan=True) == 0
+    assert check_archive(str(archive), windows_scan=True) == 0
+    with zipfile.ZipFile(archive) as package:
+        for name, data in scanner.items():
+            assert package.read(f"{make_release_zip.ARCHIVE_ROOT}/{name}") == data
+
+    # Even a consistent manifest cannot repair a missing notice or a wrong sidecar.
+    for override in ({"native/scan/bin/mcbe-scan.exe": b"changed"}, {"native/scan/bin/unrelated.exe": b"extra"}):
+        write_archive(archive, extra_files=scanner | override)
+        assert check_archive(str(archive)) == 1
+    del scanner["native/scan/bin/adler2-LICENSE.txt"]
+    write_archive(archive, extra_files=scanner)
+    assert check_archive(str(archive)) == 1
 
 
 @pytest.mark.parametrize(

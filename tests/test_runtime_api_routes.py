@@ -184,12 +184,14 @@ def test_compatibility_only_reads_player_after_gate(player):
 
 
 @pytest.mark.parametrize("read_only", [None, False, True])
-def test_diagnostics_preserves_effective_configuration_and_snapshots(read_only):
+def test_diagnostics_preserves_effective_configuration_and_snapshots(read_only, monkeypatch):
+    monkeypatch.setenv("MCBE_NATIVE_SCAN", "0")
     deps = _deps()
     if read_only is not None:
         deps.app_config.read_only = read_only
     result = routes.diagnostics_status(deps)
     assert result["success"] is True
+    assert result["native_scan"] == "disabled"
     assert result["config"]["read_only"] is bool(read_only)
     assert result["config"]["server_port"] == 19132
     assert result["worlds_root"] == {"accessible": True}

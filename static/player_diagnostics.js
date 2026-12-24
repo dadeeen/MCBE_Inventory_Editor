@@ -10,11 +10,25 @@
         return t("Suchbereich");
     }
 
-    function buildPlayersDiagnosticsText({ players = [], worldName = "-", worldPath = "-", selectedWorld = null } = {}) {
+    function scanSummary(mode, availability) {
+        const helper = availability === "available" ? t("Rust-Scanner verfügbar")
+            : availability === "disabled" ? t("Rust-Scanner deaktiviert")
+            : availability === "unavailable" ? t("Rust-Scanner nicht verfügbar") : "";
+        const used = mode === "rust" ? "Rust" : mode === "python" ? "Python"
+            : mode === "python_fallback" ? t("Python (Rust-Scan nicht abgeschlossen)")
+            : mode === "cache" ? t("Zwischenspeicher") : "";
+        if (!used) return helper;
+        const last = t("Letzte Spielersuche: {mode}", { mode: used });
+        if (availability === "available" && (mode === "rust" || mode === "python_fallback")) return last;
+        return helper ? `${last} · ${helper}` : last;
+    }
+
+    function buildPlayersDiagnosticsText({ players = [], worldName = "-", worldPath = "-", selectedWorld = null, scanSummary = "" } = {}) {
         const lines = [];
         lines.push(t("Spieler-Diagnose:"));
         lines.push(t("Geladene Welt: {world}", { world: worldName || selectedWorld?.name || "-" }));
         lines.push(t("Weltpfad: {path}", { path: worldPath || selectedWorld?.path || "-" }));
+        if (scanSummary) lines.push(scanSummary);
         lines.push(t("Spieler-Datensätze: {count}", { count: Array.isArray(players) ? players.length : 0 }));
         (players || []).forEach((player, idx) => {
             const dbg = player.debug || {};
@@ -39,7 +53,7 @@
         return lines.join("\n");
     }
 
-    function buildWorldDiagnosticsText({ appConfig = {}, scan = {}, selectedWorld = null, players = [], worldName = "-", worldPath = "-" } = {}) {
+    function buildWorldDiagnosticsText({ appConfig = {}, scan = {}, selectedWorld = null, players = [], worldName = "-", worldPath = "-", scanSummary = "" } = {}) {
         const lines = [];
         lines.push(t("MCBE Inventory Editor Diagnose"));
         lines.push(`Version: ${appConfig?.distribution?.project_version || "dev"}`);
@@ -61,14 +75,15 @@
             });
         }
         if (selectedWorld?.path) lines.push(t("Ausgewählte Welt: {name} | {path}", { name: selectedWorld.name || "", path: selectedWorld.path }));
-        if (Array.isArray(players) && players.length) {
+        if (scanSummary || (Array.isArray(players) && players.length)) {
             lines.push("");
-            lines.push(buildPlayersDiagnosticsText({ players, worldName, worldPath, selectedWorld }));
+            lines.push(buildPlayersDiagnosticsText({ players, worldName, worldPath, selectedWorld, scanSummary }));
         }
         return lines.join("\n");
     }
 
     window.MCBEPlayerDiagnostics = {
+        scanSummary,
         buildPlayersDiagnosticsText,
         buildWorldDiagnosticsText,
         scanRootKindLabel,

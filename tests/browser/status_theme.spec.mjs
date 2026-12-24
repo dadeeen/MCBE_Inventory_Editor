@@ -1,11 +1,13 @@
 import { expect, test } from "@playwright/test";
 import {
   NORMAL_BASE_URL,
+  captureBrowserEvidence,
   collectBrowserErrors,
   colorComponents,
   compositeColor,
   contrastRatio,
   openAppWithEmptyWorldScan,
+  openAppWithSmokeWorldScan,
   openDragFixture,
   selectSetting,
 } from "./fixtures/app.mjs";
@@ -190,6 +192,44 @@ test("load errors and notifications stay opaque and readable in both themes", as
       expect(contrastRatio(toast.color, toast.background), `${detail} ${toast.kind} contrast`).toBeGreaterThanOrEqual(4.5);
     }
   }
+});
+
+test("diagnostics distinguish the last successful player scan from scanner availability", async ({ page }) => {
+  let mode = "rust";
+  let availability = "available";
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", {value: undefined, configurable: true}));
+  await page.route("**/api/world/presence", route => route.fulfill({ json: { success: true, other_sessions: [] } }));
+  await page.route("**/api/diagnostics/status", route => route.fulfill({ json: {
+    success: true, mode: "docker", native_scan: availability, worlds_root: { root: "/worlds", status: "ok" },
+  } }));
+  await page.route("**/api/players", route => route.fulfill({ json: {
+    success: true, world_name: "Smoke Test World", players: [], player_scan: mode,
+  } }));
+  await openAppWithSmokeWorldScan(page);
+  const tools = page.locator('.app-section-nav button[data-workflow-view="tools"]');
+  const details = page.locator("#runtimeDiagnostics");
+  await tools.click();
+  await page.locator("#diagnosticDetailsFoldout summary").click();
+  await expect(details).toContainText("Rust-Scanner verfügbar");
+  await expect(details).not.toContainText("Letzte Spielersuche");
+  for (const [value, status, label] of [
+    ["rust", "available", "Rust"],
+    ["cache", "available", "Zwischenspeicher · Rust-Scanner verfügbar"],
+    ["python", "disabled", "Python · Rust-Scanner deaktiviert"],
+    ["python", "unavailable", "Python · Rust-Scanner nicht verfügbar"],
+    ["python_fallback", "available", "Python (Rust-Scan nicht abgeschlossen)"],
+  ]) {
+    mode = value;
+    availability = status;
+    await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
+    await page.locator("#btnLoad").click();
+    await expect(page.locator("body")).toHaveAttribute("data-workflow-view", "player");
+    await tools.click();
+    await expect(details).toContainText(`Letzte Spielersuche: ${label}`);
+  }
+  await captureBrowserEvidence(page, "scan-diagnostics", "#runtimeDiagnostics");
+  await page.locator("#btnCopyRuntimeDiagnostics").click();
+  await expect(page.locator("#copyFallbackText")).toHaveValue(/Letzte Spielersuche: Python/);
 });
 
 test("status overview follows the server status shown in the header", async ({ page }) => {

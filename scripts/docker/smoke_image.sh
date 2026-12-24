@@ -34,9 +34,19 @@ done
 timeout 5 docker exec "$container" python -c 'from pathlib import Path; assert not Path("/app/.gunicorn").exists()'
 timeout 5 docker exec "$container" python -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("leveldb", "amulet_nbt", "numpy", "Cython"))'
 timeout 5 docker exec "$container" python -c '
+import os
+import shutil
 from pathlib import Path
+from mcbe_editor.desktop_app import _probe_native_scan
 from mcbe_editor.distribution import distribution_snapshot
 root = Path("/app")
+assert not shutil.which("cargo") and not shutil.which("rustc")
+scanner = root / "native/scan/bin/mcbe-scan"
+assert os.access(scanner, os.X_OK)
+for path in (scanner, scanner.with_suffix(".sha256"), *scanner.parents):
+    stat = path.stat()
+    assert stat.st_uid == 0 and not stat.st_mode & 0o022, path
+_probe_native_scan()
 blocked_dirs = {"__pycache__", ".git", ".github", ".tmp", ".venv", "venv", "node_modules", "docs", "tests", "fixtures", "private"}
 blocked_suffixes = {".pyc", ".pyo", ".log", ".jsonl", ".tmp", ".bak", ".orig", ".swp"}
 unexpected = [
@@ -55,4 +65,4 @@ if timeout 10 docker logs "$container" 2>&1 | grep -F 'Control server error'; th
 fi
 timeout 20 docker stop --time 10 "$container" >/dev/null
 [[ "$(timeout 5 docker inspect --format '{{.State.ExitCode}}' "$container")" == 0 ]]
-echo "Runtime content, read-only container startup, HTTP health check and graceful shutdown passed."
+echo "Runtime content, Rust scanner, read-only container startup, HTTP health check and graceful shutdown passed."

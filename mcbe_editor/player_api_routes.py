@@ -22,7 +22,7 @@ from .api_errors import (
 from .i18n import localize_message_record, t
 from .leveldb_readonly import WorldChangedWhileReadingError
 from .player_aliases import PlayerAliases, PlayerAliasStaleError
-from .read_operation import ReadStoppedError
+from .read_operation import ReadStoppedError, collect_player_scan
 from .service_errors import (
     PlayerImportPreviewStaleError,
     PlayerImportRecordRollbackError,
@@ -123,10 +123,11 @@ def list_players(data: dict, deps: PlayerRouteDeps):
         return blocked
     try:
         world_path = deps.json_string(data, "world_path")
-        result = deps.service.list_players(world_path)
+        with collect_player_scan() as scan:
+            result = deps.service.list_players(world_path)
         if deps.player_aliases is not None:
             deps.player_aliases.annotate(world_path, result)
-        return deps.jsonify(result)
+        return deps.jsonify({**result, **scan})
     except ReadStoppedError:
         raise
     except WorldChangedWhileReadingError as exc:

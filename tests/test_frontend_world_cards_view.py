@@ -50,7 +50,7 @@ def test_frontend_world_cards_view_count_and_card_html() -> None:
                 folder: "A&B",
             }], {
                 selectedPath: "C:/Worlds/A&B",
-                dirtyWorldPath: "C:/Worlds/A&B",
+                loadedWorldPath: "C:/Worlds/A&B",
                 isDirty: true,
                 sourceLabelForWorld: () => "Quelle <lokal>",
                 formatModified: () => "heute",
@@ -59,6 +59,8 @@ def test_frontend_world_cards_view_count_and_card_html() -> None:
             assert.ok(html.includes("world-card selected"));
             assert.ok(html.includes('role="option" aria-selected="true" tabindex="0"'));
             assert.ok(html.includes('role="group" aria-label="Quelle &lt;lokal&gt;"'));
+            assert.ok(html.includes('class="world-card-loaded">Geladen'));
+            assert.ok(!html.includes("Ausgewählt"));
             assert.ok(html.includes("Ungespeichert"));
             assert.ok(html.includes("Welt &lt;A&gt;"));
             assert.ok(html.includes("Quelle &lt;lokal&gt;"));

@@ -70,6 +70,7 @@
         getWorldPathInputValue = () => "",
         getIsDirty = () => false,
         getPlayers = () => [],
+        getScanSummary = () => "",
         getWorldName = () => "-",
         setLastWorldScan = () => {},
         updateSelectedWorld = () => {},
@@ -83,6 +84,7 @@
         withCsrf = () => ({}),
         appConfig = {},
         loadWorldFromInput = () => {},
+        getIsLoading = () => false,
     } = {}) {
         const {
             worldPathInput = null,
@@ -195,7 +197,7 @@
                 query,
                 selectedPath: selectedWorld?.path || "",
                 tabStopPath: focusedPath || selectedWorld?.path || "",
-                dirtyWorldPath: getWorldPath(),
+                loadedWorldPath: getWorldPath(),
                 isDirty: Boolean(getIsDirty()),
                 groupBySource: sortSelect?.value === "source",
                 sourceLabelForWorld,
@@ -212,6 +214,7 @@
                 return;
             }
             const worldsByPath = new Map(worlds.map(world => [world.path, world]));
+            let firstClick = null;
             const focusCard = (card, preventScroll = false) => {
                 cards.forEach(option => { option.tabIndex = option === card ? 0 : -1; });
                 card?.focus({ preventScroll });
@@ -249,13 +252,24 @@
                     event.preventDefault();
                     focusCard(cards[nextIndex]);
                 });
-                el.addEventListener("click", () => {
-                    const selected = getLastRenderedWorlds().find(world => world.path === el.dataset.worldPath);
+                el.addEventListener("click", event => {
+                    if (getIsLoading() || !worldList.contains(el)) return;
+                    const selected = worldsByPath.get(el.dataset.worldPath);
                     if (!selected) return;
-                    clearLoadError();
+                    // Use the browser's click count, but never combine clicks across rows or rescans.
+                    if (event.detail === 2) {
+                        const sameRow = firstClick === el;
+                        firstClick = null;
+                        if (sameRow && getSelectedWorld()?.path === selected.path && getWorldPathInputValue() === selected.path) {
+                            loadButton?.click();
+                        }
+                        return;
+                    }
+                    firstClick = event.detail === 1 ? el : null;
+                    // The next load clears the previous error. Removing it here moves the second click.
                     updateSelectedWorld(selected);
-                    renderWorldCards(getLastRenderedWorlds());
-                    logStatus(t("Welt ausgewählt. Klicke auf Laden, wenn du sie öffnen möchtest."), "info");
+                    window.MCBEWorldCardsView.applyWorldCardSelection(cards, el);
+                    logStatus(t("Welt ausgewählt. Mit Doppelklick oder „Welt laden“ öffnen."), "info");
                 });
             });
             if (hadListFocus) {
@@ -279,6 +293,7 @@
             return window.MCBEPlayerDiagnostics.buildWorldDiagnosticsText({
                 appConfig: diagnosticsAppConfig,
                 scan: getLastWorldScan() || {},
+                scanSummary: getScanSummary(),
                 selectedWorld: getSelectedWorld(),
                 players: getPlayers(),
                 worldName: getWorldName() || getSelectedWorld()?.name || "-",
@@ -288,6 +303,7 @@
 
         function buildPlayersDiagnosticsText() {
             return window.MCBEPlayerDiagnostics.buildPlayersDiagnosticsText({
+                scanSummary: getScanSummary(),
                 players: getPlayers(),
                 worldName: getWorldName() || getSelectedWorld()?.name || "-",
                 worldPath: getWorldPath() || getSelectedWorld()?.path || "-",
@@ -296,6 +312,18 @@
         }
 
 
+
+        function selectManualPath() {
+            const path = (worldPathInput?.value || "").trim();
+            const previous = getSelectedWorld()?.path || "";
+            if (path === previous) return;
+            const match = getLastWorldScan()?.worlds?.find(world => world.path === path);
+            const world = path ? match || { path, name: t("Manueller Pfad"), folder: path } : null;
+            updateSelectedWorld(world, { fromManual: !match });
+            // Only refresh rows when the selection enters or leaves the list.
+            const rows = getLastRenderedWorlds();
+            if (rows.some(row => row.path === previous || row.path === path)) renderWorldCards(rows);
+        }
 
         async function browseWorldFolder() {
             clearLoadError();
@@ -308,7 +336,7 @@
                 const data = await parseJsonResponse(res);
                 if (data.success && data.path) {
                     if (worldPathInput) worldPathInput.value = data.path;
-                    updateSelectedWorld({ path: data.path, name: t("Manuell gewählte Welt"), folder: data.path, source_label: t("Manueller Pfad") }, { fromManual: true });
+                    selectManualPath();
                     pickerStatus(t("Welt-Ordner ausgewählt. Bereit zum Laden."), "info");
                 } else if (data.error) {
                     pickerStatus(window.MCBEApiClient.errorMessageInContext(data, reason => t("Fehler: {error}", { error: reason })), "error");
@@ -329,11 +357,10 @@
         }
 
         function handleWorldPathKeydown(event) {
-            if (event.key !== "Enter") return;
+            if (event.key !== "Enter" || event.isComposing) return;
             event.preventDefault();
-            const manual = String(worldPathInput?.value || "").trim();
-            if (manual) updateSelectedWorld({ path: manual, name: t("Manueller Pfad"), folder: manual, source_label: t("Manueller Pfad") }, { fromManual: true });
-            loadWorldFromInput();
+            selectManualPath();
+            loadButton?.click();
         }
 
         async function scanWorlds() {
@@ -398,6 +425,7 @@
             refreshButton?.addEventListener("click", scanWorlds);
             browseButton?.addEventListener("click", browseWorldFolder);
             manualToggleButton?.addEventListener("click", toggleManualWorldPanel);
+            worldPathInput?.addEventListener("input", selectManualPath);
             worldPathInput?.addEventListener("keydown", handleWorldPathKeydown);
             loadButton?.addEventListener("click", loadWorldFromInput);
             copyDiagnosticsButton?.addEventListener("click", () => copyTextToClipboard(buildWorldDiagnosticsText(), t("Diagnose in die Zwischenablage kopiert.")));
@@ -423,10 +451,10 @@
                 });
             }
             copySelectedPathButton?.addEventListener("click", () => {
-                copyTextToClipboard(getSelectedWorld()?.path || getWorldPathInputValue() || "", t("Weltpfad kopiert."));
+                copyTextToClipboard(getSelectedWorld()?.path || "", t("Weltpfad kopiert."));
             });
             openSelectedWorldButton?.addEventListener("click", () => {
-                openPathInFileManager(getSelectedWorld()?.path || getWorldPathInputValue() || "");
+                openPathInFileManager(getSelectedWorld()?.path || "");
             });
         }
 

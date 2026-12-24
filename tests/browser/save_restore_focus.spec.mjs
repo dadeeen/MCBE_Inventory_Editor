@@ -291,6 +291,13 @@ test("dialogs return the keyboard focus to the element that opened them", async 
   await expect(fallback).toBeVisible();
   await expect(text).toBeFocused();
   await expect(text).toHaveValue("Unveränderter Prüftext");
+  expect(await text.evaluate(el => el.offsetHeight)).toBeLessThan(90);
+  await captureBrowserEvidence(page, "short-copy", ".copy-fallback-box");
+  expect(await page.locator("#btnCopyFallbackClose").evaluate(el => {
+    const label = document.createRange();
+    label.selectNodeContents(el);
+    return label.getClientRects().length;
+  })).toBe(1);
   expect(await text.evaluate(el => el.selectionEnd - el.selectionStart)).toBe("Unveränderter Prüftext".length);
   for (const selector of ["#btnCopyFallbackClose", "#btnCopyFallbackDone", "#btnCopyFallbackSelect", "#copyFallbackText"]) {
     await page.keyboard.press("Shift+Tab");
@@ -299,8 +306,9 @@ test("dialogs return the keyboard focus to the element that opened them", async 
   await page.keyboard.press("Escape");
   await expect(fallback).toBeHidden();
   await expect(helpButton).toBeFocused();
-  await page.evaluate(() => copyTextToClipboard("Erneute Prüfung"));
+  await page.evaluate(() => copyTextToClipboard("Diagnose\n".repeat(50)));
   await expect(text).toBeFocused();
+  expect(await text.evaluate(el => el.offsetHeight > 160 && el.scrollHeight > el.clientHeight)).toBe(true);
   for (const selector of ["#btnCopyFallbackSelect", "#btnCopyFallbackDone"]) {
     await page.keyboard.press("Tab");
     await expect(page.locator(selector)).toBeFocused();

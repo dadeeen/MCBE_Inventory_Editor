@@ -56,7 +56,13 @@ def test_real_helper_matches_python_and_keeps_db_untouched(tmp_path, executable,
 
         monkeypatch.setattr("mcbe_editor.discovery.player_scan_items", unexpected)
         directory = PlayerDirectory()
-        assert directory.list_players(reader) == expected
+        assert native.helper_status() == "available"
+        with read_operation.collect_player_scan() as first:
+            assert directory.list_players(reader) == expected
+        with read_operation.collect_player_scan() as repeat:
+            assert directory.list_players(reader) == expected
+        assert first == {"player_scan": "rust"}
+        assert repeat == {"player_scan": "cache"}
         assert directory.discovery._subset.total == total
         assert directory.discovery._subset.items == ((b"actorprefixabcdefgh", b"actor"), (b"digpbad", b"bad"))
         assert dict(reader.iter_items()) == full
@@ -103,6 +109,7 @@ def test_executable_must_have_matching_local_digest(tmp_path, monkeypatch):
     assert native._executable() is None
     path.with_suffix(".sha256").write_text("0" * 64, encoding="ascii")
     assert native._executable() is None
+    assert native.helper_status() == "unavailable"
 
 
 @pytest.mark.parametrize("reason", ["disabled", "missing", "launch", "limits", "cpu", "busy", "writer", "ambiguous"])
@@ -112,6 +119,7 @@ def test_python_fallback(tmp_path, monkeypatch, reason):
         expected = PlayerScanner(reader).list_players()
         if reason == "disabled":
             monkeypatch.setenv("MCBE_NATIVE_SCAN", "0")
+            assert native.helper_status() == "disabled"
         elif reason == "missing":
             monkeypatch.setattr(native, "_ROOT", tmp_path)
         elif reason == "launch":
@@ -129,7 +137,9 @@ def test_python_fallback(tmp_path, monkeypatch, reason):
         elif reason == "ambiguous":
             reader._files[3] = dict(reader._files[2])
         assert native.try_scan(reader, reader.content_token()) is None
-        assert PlayerDirectory().list_players(reader) == expected
+        with read_operation.collect_player_scan() as report:
+            assert PlayerDirectory().list_players(reader) == expected
+        assert report["player_scan"] == ("python_fallback" if reason == "launch" else "python")
 
 
 @pytest.mark.parametrize("failure", ["cancel", "io", "crc"])

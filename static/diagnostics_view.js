@@ -123,6 +123,7 @@
             ${gateSetup.local_world_access_warning ? `<div class="diagnostic-warning">${t("Lokalmodus: Die App kann ohne konfigurierte Serveradresse nicht zuverlässig erkennen, ob Minecraft oder ein Bedrock-Server diese Welt gerade geöffnet hat.")}</div>` : ""}
             <div>${t("Daten")}: <code>${escapeHtml(dataRoot.path || t("unbekannt"))}</code></div>
             <div>Distribution: ${escapeHtml(dist.kind || "dev")} · Version ${escapeHtml(dist.project_version || "dev")}</div>
+            ${options.scanSummary ? `<div>${escapeHtml(options.scanSummary)}</div>` : ""}
         </div>
     `;
     }
@@ -209,6 +210,7 @@
         getIsDirty = () => false,
         getWorldPath = () => "",
         getCurrentPlayerLabel = () => "",
+        getScanSummary = () => "",
         getWriteGate = () => null,
         onRuntimeDiagnostics = () => {},
     } = {}) {
@@ -225,11 +227,14 @@
 
         function renderRuntimeDiagnostics(data) {
             if (!runtimeDiagnostics) return;
-            runtimeDiagnostics.innerHTML = runtimeDiagnosticsHtml(data, { worldsRoot: appConfig.worlds_root });
+            runtimeDiagnostics.innerHTML = runtimeDiagnosticsHtml(data, {
+                worldsRoot: appConfig.worlds_root,
+                scanSummary: getScanSummary(data?.native_scan),
+            });
         }
 
         function statusCenterText() {
-            return window.MCBEStatusCenterView.statusCenterText({
+            const text = window.MCBEStatusCenterView.statusCenterText({
                 runtimeDiagnostics: lastRuntimeDiagnostics || {},
                 writeGate: getWriteGate(),
                 appConfig,
@@ -239,6 +244,7 @@
                 worldPath: getWorldPath(),
                 currentPlayerLabel: getCurrentPlayerLabel(),
             });
+            return [text, getScanSummary(lastRuntimeDiagnostics?.native_scan)].filter(Boolean).join("\n");
         }
 
         async function loadRuntimeDiagnostics() {
@@ -331,6 +337,7 @@
         getIsDirty = () => false,
         getWorldPath = () => "",
         getCurrentPlayerLabel = () => "",
+        getScanSummary = () => "",
         getWriteGate = () => null,
         onRuntimeDiagnostics = () => {},
     } = {}) {
@@ -344,6 +351,7 @@
             getIsDirty,
             getWorldPath,
             getCurrentPlayerLabel,
+            getScanSummary,
             getWriteGate,
             onRuntimeDiagnostics,
         });

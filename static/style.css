@@ -3510,6 +3510,7 @@ input.item-count-fixed::-webkit-inner-spin-button, input.item-count-fixed::-webk
 
 .load-error-title {
     color: var(--danger-text);
+    overflow-wrap: anywhere;
     font-weight: 800;
     margin-bottom: 5px;
 }
@@ -4014,16 +4015,21 @@ input.item-count-fixed::-webkit-inner-spin-button, input.item-count-fixed::-webk
     line-height: 1;
 }
 
-/* A single set of columns keeps folder IDs and dates aligned across the
-   whole list, including when source sorting creates several sections. */
+/* Each group shares one grid for its heading and all visible columns. */
 .world-source-group {
-    --world-columns: minmax(0, 1fr) minmax(138px, 28%) minmax(150px, 19%);
+    --world-columns: minmax(0, 1fr) minmax(150px, 19%);
     display: flex;
     flex-direction: column;
     flex: none;
     min-width: 0;
 }
+.world-source-group.has-folders {
+    --world-columns: minmax(0, 1fr) minmax(138px, 28%) minmax(150px, 19%);
+}
 .world-source-group.has-sources {
+    --world-columns: minmax(0, 1fr) minmax(115px, 23%) minmax(150px, 19%);
+}
+.world-source-group.has-folders.has-sources {
     --world-columns: minmax(0, 1fr) minmax(128px, 20%) minmax(115px, 23%) minmax(142px, 17%);
 }
 .world-source-title, .world-card-main {
@@ -4087,7 +4093,7 @@ input.item-count-fixed::-webkit-inner-spin-button, input.item-count-fixed::-webk
 .world-card-name strong { font-size: .93rem; font-weight: 600; }
 .world-card-main small, .world-card-source { font-size: .84rem; color: var(--text-secondary); }
 .world-card-main code { font-size: .8rem; }
-.world-card-action {
+.world-card-action, .world-card-loaded {
     color: var(--success-text);
     font-size: .76rem;
     font-weight: 700;
@@ -4839,7 +4845,8 @@ input.item-count-fixed::-webkit-inner-spin-button, input.item-count-fixed::-webk
     gap: 8px;
 }
 
-.restore-review-box .btn-text {
+.restore-review-box .btn-text,
+.copy-fallback-box .btn-text {
     flex: none;
     white-space: nowrap;
     min-height: 40px;
@@ -7853,9 +7860,23 @@ body[data-workflow-view="tools"] #dashboardPanel {
 .copy-fallback-box {
     max-width: min(760px, 92vw);
 }
+.copy-fallback-box .save-review-header { width: 100%; }
+@media (max-width: 760px) {
+    .copy-fallback-box .save-review-header {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 0;
+    }
+    .copy-fallback-box .save-review-header > div { display: contents; }
+    .copy-fallback-box :is(h3, p) { grid-column: 1 / -1; }
+    #btnCopyFallbackClose { grid-area: 1 / 2; }
+}
 .copy-fallback-text {
     width: 100%;
-    min-height: 280px;
+    field-sizing: content;
+    min-height: 48px;
+    max-height: min(280px, 40dvh);
     resize: vertical;
     border: 1px solid var(--border);
     border-radius: 14px;

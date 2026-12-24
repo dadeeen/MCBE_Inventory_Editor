@@ -48,6 +48,8 @@
             return false;
         }
         textEl.value = text || "";
+        // Fallback for browsers without field-sizing: content.
+        textEl.rows = textEl.value.split("\n", 13).length;
         overlay.style.display = "flex";
         if (copyFallbackFocusTimer != null) clearTimeout(copyFallbackFocusTimer);
         copyFallbackFocusTimer = setTimeout(() => {

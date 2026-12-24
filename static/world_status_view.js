@@ -20,7 +20,7 @@
         ];
     }
 
-    function loadErrorHtml({ message, hints = [], pathText = "", requestId = "", code = "" } = {}) {
+    function loadErrorHtml({ message, hints = [], pathText = "", worldName = "", requestId = "", code = "" } = {}) {
         const checklistHtml = (code.startsWith("read_") || code === "connection_error" ? [] : loadPathChecklist(pathText))
             .map(item => `<div class="load-check ${item.ok ? "ok" : "warn"}"><span>${item.ok ? "✓" : "!"}</span>${escapeHtml(item.text)}</div>`)
             .join("");
@@ -29,8 +29,11 @@
         const hintsHtml = cleanHints.length
             ? `<ul>${cleanHints.map(hint => `<li>${escapeHtml(hint)}</li>`).join("")}</ul>`
             : `<ul><li>${t("Prüfe, ob der Pfad auf den direkten Weltordner zeigt, der den Unterordner <code>db</code> enthält.")}</li><li>${t("Schließe Minecraft/den Bedrock Server vollständig und versuche es erneut.")}</li></ul>`;
+        const title = worldName
+            ? t("Letzter Ladeversuch · {world}", { world: escapeHtml(worldName) })
+            : t("Welt konnte nicht geladen werden");
         return `
-        <div class="load-error-title">${t("Welt konnte nicht geladen werden")}</div>
+        <div class="load-error-title" title="${escapeHtml(pathText)}">${title}</div>
         <div class="load-error-message">${escapeHtml(message)}</div>
         <div class="load-checklist">${checklistHtml}</div>
         <div class="load-error-help"><strong>${t("Was du tun kannst:")}</strong>${hintsHtml}</div>
@@ -85,7 +88,8 @@
             openTitle: openDisabled
                 ? t("Im Docker-/LAN-Modus kann der Browser keinen Host-Explorer öffnen.")
                 : t("Ausgewählten Weltordner im Dateimanager öffnen"),
-            pathText: `${source} · ${folder}`,
+            pathText: fromManual && source === selectedWorld.name ? selectedWorld.path
+                : folder && folder !== selectedWorld.name ? `${source} · ${folder}` : source,
             pathTitle: selectedWorld.path || "",
         };
     }
@@ -282,15 +286,16 @@
             clearLoadErrorPanel(loadErrorPanel);
         }
 
-        function renderLoadError(data, fallback = t("Welt konnte nicht geladen werden.")) {
+        function renderLoadError(data, fallback = t("Welt konnte nicht geladen werden."), failedPath = getWorldPath()) {
             if (!loadErrorPanel) return;
             const message = buildErrorMessage(data, fallback);
             const selectedWorld = getSelectedWorld();
-            const pathText = (worldPathInput?.value || selectedWorld?.path || "").trim();
+            const pathText = (failedPath || selectedWorld?.path || worldPathInput?.value || "").trim();
             const html = loadErrorHtml({
                 message,
                 hints: data?.hints,
                 pathText,
+                worldName: getLastRenderedWorlds().find(world => world.path === pathText)?.name || pathText.split(/[\\/]/).filter(Boolean).pop(),
                 requestId: data?.request_id || "",
                 code: data?.code || "",
             });
@@ -314,7 +319,9 @@
         function updateSelectedWorld(world, { fromManual = false } = {}) {
             const selectedWorld = world && world.path ? world : null;
             setSelectedWorld(selectedWorld);
-            if (selectedWorld && worldPathInput) worldPathInput.value = selectedWorld.path;
+            updateWorldSummary();
+            // Keep the caret and trailing spaces intact while a path is being typed.
+            if (selectedWorld && worldPathInput && !fromManual) worldPathInput.value = selectedWorld.path;
             const model = selectedWorldBarModel({
                 selectedWorld,
                 fromManual,
@@ -332,6 +339,15 @@
             }, model);
             if (!visible) return;
             updateSelectedWorldDirtyHint();
+        }
+
+        function updateWorldSummary() {
+            const path = getSelectedWorld()?.path;
+            const rows = getLastRenderedWorlds();
+            const visible = path && rows.some(world => world.path === path);
+            const loaded = getWorldPath();
+            selectedWorldBar?.classList?.toggle("is-current", Boolean(visible && path === loaded));
+            selectedWorldBar?.classList?.toggle("is-single", Boolean(visible && rows.length === 1 && (!loaded || path === loaded)));
         }
 
         function updateSelectedWorldDirtyHint() {
@@ -394,6 +410,7 @@
             updateSavePreviewTrigger,
             updateSelectedWorld,
             updateSelectedWorldDirtyHint,
+            updateWorldSummary,
         };
     }
 

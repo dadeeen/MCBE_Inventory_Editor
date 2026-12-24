@@ -1,5 +1,73 @@
 import { expect, test } from "@playwright/test";
-import { captureBrowserEvidence, openAppWithSmokeWorldScan } from "./fixtures/app.mjs";
+import { captureBrowserEvidence, openAppAndWaitForScan, openAppWithSmokeWorldScan } from "./fixtures/app.mjs";
+
+test("manual paths, folder picker and list selection share a single load target", async ({ page }) => {
+  const original = "/worlds/Original";
+  const other = "/worlds/My Copy";
+  const loaded = [];
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true }));
+  await page.route("**/api/scan_worlds", route => route.fulfill({ json: {
+    success: true, worlds: [{ name: "Original", path: original, folder: "Original" }],
+  } }));
+  await page.route("**/api/pick_folder", route => route.fulfill({ json: { success: true, path: other } }));
+  await page.route("**/api/world/presence", route => route.fulfill({ json: { success: true, other_sessions: [] } }));
+  await page.route("**/api/players", route => {
+    loaded.push(route.request().postDataJSON().world_path);
+    return route.fulfill({ json: { success: true, players: [], world_name: "My Copy" } });
+  });
+  await openAppAndWaitForScan(page);
+  const row = page.locator(".world-card");
+  const input = page.locator("#worldPath");
+  const toggle = page.locator("#btnToggleManualWorld");
+  const load = page.locator("#btnLoad");
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await toggle.click();
+  await input.fill("");
+  await expect(load).toBeDisabled();
+  await input.press("Enter");
+  await input.pressSequentially(other);
+  await expect(input).toHaveValue(other);
+  await expect(row).toHaveAttribute("aria-selected", "false");
+  await expect(page.locator("#selectedWorldPath")).toContainText(other);
+  await row.click();
+  await expect(input).toHaveValue(original);
+  await page.locator("#btnBrowse").click();
+  await expect(input).toHaveValue(other);
+  await expect(row).toHaveAttribute("aria-selected", "false");
+  await input.fill(original);
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await input.fill(other);
+  await toggle.click();
+  await page.locator("#btnCopySelectedWorldPath").click();
+  await expect(page.locator("#copyFallbackText")).toHaveValue(other);
+  await page.locator("#btnCopyFallbackClose").click();
+  expect(loaded).toEqual([]);
+  await load.click();
+  await expect(page.locator("#worldName")).toHaveText("My Copy");
+  expect(loaded).toEqual([other]);
+});
+
+test("a single click selects a world and a double-click loads the clicked path once", async ({ page }) => {
+  const worlds = ["Original", "Kopie"].map(folder => ({
+    name: "Survival", folder, path: `/worlds/${folder}`, source_kind: "docker-root",
+  }));
+  const starts = [];
+  await page.route("**/api/scan_worlds", route => route.fulfill({ json: { success: true, worlds } }));
+  await page.route("**/api/world/presence", route => route.fulfill({ json: { success: true, other_sessions: [] } }));
+  await page.route("**/api/players", route => {
+    starts.push(route.request().postDataJSON().world_path);
+    return route.fulfill({ json: { success: true, players: [], world_name: "Survival" } });
+  });
+  await openAppAndWaitForScan(page);
+  const first = page.getByRole("option", { name: "Survival · Original" });
+  await first.click();
+  await expect(first).toHaveAttribute("aria-selected", "true");
+  expect(starts).toEqual([]);
+  await page.getByRole("option", { name: "Survival · Kopie" }).locator("strong").dblclick();
+  await expect(page.locator("#worldName")).toContainText("Survival");
+  await expect(page.locator("#loadingOverlay")).toBeHidden();
+  expect(starts).toEqual(["/worlds/Kopie"]);
+});
 
 async function prepare(page) {
   await page.route("**/api/server_status", route => route.fulfill({ json: {

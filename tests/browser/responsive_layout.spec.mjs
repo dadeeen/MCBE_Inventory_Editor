@@ -94,6 +94,12 @@ for (const width of [390, 1440]) {
     await expect(note).toBeVisible();
     await expect(note).toHaveText('Ungespeicherte Änderungen');
 
+    await page.locator('.world-card').dblclick();
+    await expect(page.locator('#confirmMessage')).toContainText('Welt trotzdem wechseln?');
+    await page.locator('#confirmCancel').click();
+    await expect(badge).toBeVisible();
+    await expect(page.locator('body')).toHaveClass(/app-dirty/);
+
     await page.locator('#layoutSaveAction').click();
     await page.locator('#btnReviewDiscardChanges').click();
     await page.locator('#confirmOk').click();

@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 import sys
+import tempfile
 import tomllib
 import zipfile
 from pathlib import Path
@@ -29,7 +30,7 @@ try:
         is_generated_world_work_dir,
         is_rotated_log_name,
     )
-    from scripts.runtime_layout import REQUIRED_RUNTIME_FILES, is_runtime_relative_path, iter_runtime_files
+    from scripts.runtime_layout import REQUIRED_RUNTIME_FILES, WINDOWS_SCAN_FILES, is_runtime_relative_path, iter_runtime_files
 except ModuleNotFoundError:  # Direct execution from the scripts directory.
     from release_rules import (  # type: ignore[no-redef]
         BLOCKED_RELEASE_FILE_NAMES,
@@ -39,7 +40,7 @@ except ModuleNotFoundError:  # Direct execution from the scripts directory.
         is_generated_world_work_dir,
         is_rotated_log_name,
     )
-    from runtime_layout import REQUIRED_RUNTIME_FILES, is_runtime_relative_path, iter_runtime_files  # type: ignore[no-redef]
+    from runtime_layout import REQUIRED_RUNTIME_FILES, WINDOWS_SCAN_FILES, is_runtime_relative_path, iter_runtime_files  # type: ignore[no-redef]
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -91,16 +92,21 @@ def _project_version() -> str:
         return "unknown"
 
 
-def _file_entry(path: Path) -> dict:
-    data = path.read_bytes()
-    return {
-        "path": str(path.relative_to(ROOT).as_posix()),
-        "size": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
-    }
+def _windows_scan_files() -> dict[str, bytes]:
+    from scripts.build_scan import build_scan
+
+    if sys.platform != "win32":
+        raise SystemExit("--windows-scan requires a Windows build host")
+    with tempfile.TemporaryDirectory(prefix="mcbe-runtime-scan-") as work:
+        build_scan(Path(work))
+        return {name: (Path(work) / Path(name).name).read_bytes() for name in WINDOWS_SCAN_FILES}
 
 
-def build_zip(output: Path) -> int:
+def _file_entry(name: str, data: bytes) -> dict:
+    return {"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def build_zip(output: Path, *, windows_scan: bool = False) -> int:
     from mcbe_editor.distribution import build_manifest
 
     output = output.expanduser().resolve()
@@ -122,7 +128,9 @@ def build_zip(output: Path) -> int:
             print(f"- {rel}", file=sys.stderr)
         return 1
 
-    files = [_file_entry(path) for path in paths]
+    scanner = _windows_scan_files() if windows_scan else {}
+    files = [_file_entry(path.relative_to(ROOT).as_posix(), path.read_bytes()) for path in paths]
+    files.extend(_file_entry(name, data) for name, data in scanner.items())
     manifest = build_manifest(project_version=_project_version(), files=files)
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
@@ -130,6 +138,9 @@ def build_zip(output: Path) -> int:
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for path in paths:
             archive.write(path, Path(ARCHIVE_ROOT) / path.relative_to(ROOT))
+            count += 1
+        for name, data in scanner.items():
+            archive.writestr(f"{ARCHIVE_ROOT}/{name}", data)
             count += 1
         archive.writestr(str(Path(ARCHIVE_ROOT) / RELEASE_MANIFEST_NAME), manifest_bytes)
         count += 1
@@ -140,8 +151,9 @@ def build_zip(output: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Create a clean MCBE Inventory Editor runtime source ZIP.")
     parser.add_argument("--output", required=True, help="Target ZIP path.")
+    parser.add_argument("--windows-scan", action="store_true", help="Build and bundle the locked Windows scanner and its licenses.")
     args = parser.parse_args(argv)
-    return build_zip(Path(args.output))
+    return build_zip(Path(args.output), windows_scan=args.windows_scan)
 
 
 if __name__ == "__main__":

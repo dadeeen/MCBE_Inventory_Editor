@@ -299,6 +299,12 @@ def test_ci_publishes_docker_only_for_version_tags_and_protects_latest():
 def test_ci_release_artifacts_are_revision_specific_and_tags_match_project_version():
     workflow = _read(".github/workflows/ci.yml")
 
+    setup = workflow.split("  windows-setup:", 1)[1].split("  package:", 1)[0]
+    package = workflow.split("  package:", 1)[1].split("  desktop:", 1)[0]
+    assert 'scripts/make_release_zip.py --output "$zip" --windows-scan' in setup
+    assert setup.index("_probe_native_scan()") < setup.index("actions/upload-artifact@")
+    assert "actions/download-artifact@" in package
+    assert "scripts/release_check.py --archive dist/mcbe_inventory_editor_${GITHUB_SHA}_runtime.zip --windows-scan" in package
     assert "Verify release tag matches project version" in workflow
     assert 'test "v${project_version}" = "${GITHUB_REF_NAME}"' in workflow
     assert "mcbe_inventory_editor_${GITHUB_SHA}_runtime.zip" in workflow
@@ -397,8 +403,8 @@ def test_bundled_item_database_is_a_packaged_resource_not_runtime_data():
 
 def test_windows_release_workflow_replaces_only_explicitly_and_after_validation():
     workflow = _read("scripts/release_windows.bat")
-    build_temporary = 'scripts\\make_release_zip.py --output "%TEMP_RELEASE%"'
-    validate_temporary = 'scripts\\release_check.py --archive "%TEMP_RELEASE%"'
+    build_temporary = 'scripts\\make_release_zip.py --output "%TEMP_RELEASE%" --windows-scan'
+    validate_temporary = 'scripts\\release_check.py --archive "%TEMP_RELEASE%" --windows-scan'
     replace_validated = "os.replace(r'%TEMP_RELEASE%', r'%RELEASE%')"
 
     assert "scripts\\test_full.py -v" in workflow
@@ -533,6 +539,9 @@ def test_docker_base_image_is_pinned_once_by_multiarch_digest():
     assert match is not None
     assert dockerfile.count("FROM ${PYTHON_BASE_IMAGE}") == 2
     assert "FROM python:3.12-slim" not in dockerfile
+    assert re.search(r"^FROM rust:[\w.-]+@sha256:[0-9a-f]{64} AS scan-builder$", dockerfile, re.MULTILINE)
+    assert "cargo build --release --locked" in dockerfile
+    assert dockerfile.index("USER app") < dockerfile.index("_probe_native_scan()")
 
 
 def test_docker_disables_unused_control_socket_on_read_only_root():
@@ -547,6 +556,18 @@ def test_docker_disables_unused_control_socket_on_read_only_root():
         assert "bash scripts/docker/smoke_image.sh mcbe-inventory-editor:smoke" in job
     publish = workflow.split("  docker-publish:", 1)[1]
     assert publish.index("bash scripts/docker/smoke_image.sh") < publish.index("- name: Publish runtime image")
+
+
+def test_ci_checks_the_published_image_by_digest_before_release():
+    workflow = _read(".github/workflows/ci.yml")
+    job = workflow.split("  docker-publish:", 1)[1].split("  release:", 1)[0]
+    publish, verify = job.split("- name: Verify published image by digest", 1)
+    assert "images: ${{ env.IMAGE_REPOSITORY }}" in publish
+    assert "id: publish" in publish and "push: true" in publish
+    assert "DIGEST: ${{ steps.publish.outputs.digest }}" in verify
+    assert 'image="${IMAGE_REPOSITORY}@${DIGEST}"' in verify
+    assert verify.index('docker pull "$image"') < verify.index('test "$revision" = "$GITHUB_SHA"') < verify.index('bash scripts/docker/smoke_image.sh "$image"')
+    assert "_probe_native_scan()" in _read("scripts/docker/smoke_image.sh")
 
 
 def test_lockfile_check_ignores_platform_specific_piptools_annotations(tmp_path):

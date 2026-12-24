@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import struct
 from collections.abc import Callable
 from typing import IO
@@ -38,7 +37,7 @@ def other_actor_ids(items: _Items, identifiers: frozenset[str]) -> dict[bytes, i
     A matching ASCII identifier necessarily occurs verbatim in the payload.
     Escaping invalid bytes in Bedrock strings inserts a non-ASCII character.
     """
-    if os.environ.get("MCBE_NATIVE_SCAN") == "0" or len(items) < _MIN_ACTORS or not identifiers:
+    if not native.helper_enabled() or len(items) < _MIN_ACTORS or not identifiers:
         return {}
     if nbt.MAX_NODES < 16_384 or nbt.MAX_DEPTH < 64 or nbt.MAX_BYTES < _MAX_RECORD:
         return {}

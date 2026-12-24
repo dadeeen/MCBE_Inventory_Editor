@@ -24,7 +24,7 @@ from typing import IO
 from . import discovery_scan
 from . import leveldb_readonly as db
 from .path_safety import is_linklike
-from .read_operation import checkpoint
+from .read_operation import checkpoint, record_player_scan
 
 _LOGGER = logging.getLogger(__name__)
 _MIN_LEVEL_BYTES = 96 * 1024 * 1024
@@ -55,6 +55,15 @@ def _helper_io() -> Iterator[None]:
         raise _UnavailableError from exc
 
 
+def helper_enabled() -> bool:
+    return os.environ.get("MCBE_NATIVE_SCAN") != "0"
+
+
+def valid_helper_sizes(binary: int, checksum: int) -> bool:
+    """Apply the same limits to packaged files and extracted helpers."""
+    return 0 < binary <= 16 * 1024 * 1024 and 0 < checksum <= 66
+
+
 def _executable() -> Path | None:
     # Never look in PATH, the working directory or a user-selected world.
     directory = _ROOT / "native" / "scan" / "bin"
@@ -64,13 +73,26 @@ def _executable() -> Path | None:
         return None
     if any(is_linklike(p) for p in (directory.parent.parent, directory.parent, directory, exe, digest)):
         return None
-    if digest.stat().st_size > 66 or exe.stat().st_size > 16 * 1024 * 1024:
+    if not valid_helper_sizes(exe.stat().st_size, digest.stat().st_size):
         return None
     with exe.open("rb") as handle:
         actual = hashlib.file_digest(handle, "sha256").hexdigest()
         if actual.encode() != digest.read_bytes().strip() or (getattr(sys, "frozen", False) and actual != getattr(sys, "_mcbe_scan_sha256", None)):
             return None
     return exe
+
+
+def helper_status() -> str:
+    """Check installation on demand, without starting a subprocess or opening a world."""
+    if not helper_enabled():
+        return "disabled"
+    try:
+        exe = _executable()
+        if exe is not None and os.access(exe, os.X_OK):
+            return "available"
+    except OSError:
+        pass
+    return "unavailable"
 
 
 def _overlay(reader: db.ReadonlyLevelDbAdapter, primary: int) -> _Overlay:
@@ -268,7 +290,7 @@ def _run(exe: Path, groups: Iterable[tuple[bytes, ...]], workers: int, overlay: 
 
 
 def try_scan(reader: db.ReadonlyLevelDbAdapter, token: db._ContentToken) -> Projection | None:
-    if type(reader) is not db.ReadonlyLevelDbAdapter or os.environ.get("MCBE_NATIVE_SCAN") == "0":
+    if type(reader) is not db.ReadonlyLevelDbAdapter or not helper_enabled():
         return None
     workers = min(12, (getattr(os, "process_cpu_count", os.cpu_count)() or 1) - 1)
     primary = max((level for level, files in reader._files.items() if files), default=0)
@@ -289,8 +311,11 @@ def try_scan(reader: db.ReadonlyLevelDbAdapter, token: db._ContentToken) -> Proj
         if exe is None:
             return None
         groups = (blocks for number in tables for blocks in discovery_scan._groups(reader._table(number)))
-        return _run(exe, groups, workers, _overlay(reader, primary))
+        projection = _run(exe, groups, workers, _overlay(reader, primary))
+        record_player_scan("rust")
+        return projection
     except _UnavailableError:
+        record_player_scan("python_fallback")
         _LOGGER.debug("Native discovery unavailable, retrying in Python.")
         return None
     finally:

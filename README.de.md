@@ -32,6 +32,8 @@ Wähle, wie du den Editor starten möchtest:
 
 Alle drei Varianten verwenden denselben Editor. Die Release-ZIPs findest du unter [GitHub Releases](https://github.com/dadeeen/MCBE_Inventory_Editor/releases).
 
+Beide Windows-ZIPs und das Docker-Image enthalten einen nur lesenden Rust-Helfer für die Spielersuche und die Dorfbewohnerkarte in großen Welten. Python übernimmt bei Bedarf automatisch. Unter **Werkzeuge → Status & Diagnose → Technische Details anzeigen** siehst du, wie die letzte Spielersuche lief. Mit `MCBE_NATIVE_SCAN=0` lässt sich der Helfer vor dem Start deaktivieren.
+
 ### Assistent für Item-Daten und Icons
 
 Du kannst sofort eine Welt öffnen. Der Editor bringt Item-Daten mit und zeigt für fehlende Icons Ersatzsymbole. Mit **Assistent öffnen** unter der Weltenliste kannst du die Daten online abgleichen und Änderungen direkt speichern.
@@ -69,8 +71,6 @@ Unbekannte Originalwerte und nicht bearbeitete Zusatzdaten bleiben erhalten. Beh
 ## Portable Windows-App
 
 Entpacke das **gesamte** Release-Archiv mit der Endung `_windows_x64.zip` in einen beschreibbaren Ordner und starte `MCBEInventoryEditor.exe` per Doppelklick. Die EXE und der mitgelieferte Ordner `_internal` gehören zusammen. Eine separate Python-Installation ist nicht erforderlich.
-
-Für die erste Spielersuche und die Dorfbewohnerkarte in großen Welten enthält die App einen Rust-Helfer. Er verarbeitet Daten im Speicher und hat keine Schreibfunktion für Welten. Ist die Datenbank ungeeignet oder der Helfer nicht verfügbar, übernimmt Python automatisch. Mit `MCBE_NATIVE_SCAN=0` lässt sich der Helfer vor dem Start deaktivieren.
 
 Voraussetzung ist **Microsoft Edge WebView2 Runtime**. Falls sie fehlt, installiere die [offizielle Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 

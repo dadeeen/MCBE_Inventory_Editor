@@ -261,24 +261,26 @@ def test_frozen_scanner_requires_the_embedded_hash_even_if_sidecar_matches(tmp_p
     assert native_discovery._executable() is None
 
 
-def test_native_scan_probe_uses_real_helper_when_built():
+def test_native_scan_probe_uses_real_helper_when_built(monkeypatch):
     from mcbe_editor import native_discovery
 
+    monkeypatch.delenv("MCBE_NATIVE_SCAN", raising=False)
     if native_discovery._executable() is None:
         pytest.skip("Build with python scripts/build_scan.py to exercise the real Rust process")
     desktop_app._probe_native_scan()
 
 
-@pytest.mark.parametrize("failure", ["missing", "error", "incomplete"])
+@pytest.mark.parametrize("failure", ["disabled", "missing", "error", "incomplete"])
 def test_native_scan_probe_cannot_pass_via_fallback(monkeypatch, failure):
     from mcbe_editor import native_discovery
 
+    monkeypatch.setenv("MCBE_NATIVE_SCAN", "0" if failure == "disabled" else "1")
     monkeypatch.setattr(native_discovery, "_executable", lambda: None if failure == "missing" else Path("synthetic"))
     run = Mock(side_effect=native_discovery._UnavailableError if failure == "error" else None, return_value=(1, [(b"player_probe", b"ok")]))
     monkeypatch.setattr(native_discovery, "_run", run)
     with pytest.raises(RuntimeError, match="Packaged Rust scanner"):
         desktop_app._probe_native_scan()
-    assert run.call_count == int(failure != "missing")
+    assert run.call_count == int(failure not in {"disabled", "missing"})
 
 
 @pytest.mark.parametrize("backend", ["native", "disabled_scan", "missing", "incorrect"])

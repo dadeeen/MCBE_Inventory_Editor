@@ -551,6 +551,10 @@ def test_async_real_service_remains_readonly_online_and_returns_stale_write_guar
         assert response.status_code == (200 if short_wait else 202)
         result, status = _finished(jobs, identifier)
         assert status == 200 and result["success"]
+        if endpoint == "/api/players":
+            assert result["player_scan"] == "python"
+        else:
+            assert "player_scan" not in result
         if short_wait:
             assert response.headers["Cache-Control"] == "no-store"
             assert response.json == result

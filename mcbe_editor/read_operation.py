@@ -15,6 +15,24 @@ class ReadStoppedError(Exception):
 
 
 _observer: ContextVar[Callable[..., None] | None] = ContextVar("world_read_observer", default=None)
+_player_scan: ContextVar[dict[str, str] | None] = ContextVar("player_scan", default=None)
+
+
+@contextmanager
+def collect_player_scan() -> Iterator[dict[str, str]]:
+    """Report only this request's scan, including when a background job serves it."""
+    report: dict[str, str] = {}
+    token = _player_scan.set(report)
+    try:
+        yield report
+    finally:
+        _player_scan.reset(token)
+
+
+def record_player_scan(mode: str) -> None:
+    report = _player_scan.get()
+    if report is not None:
+        report["player_scan"] = mode
 
 
 @contextmanager

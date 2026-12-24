@@ -1,8 +1,8 @@
-## What's changed in v0.13.0
+## What's changed in v0.13.1
 
-- **Faster loading.** The player list and villager map can share a scan of the same world. The Windows app also speeds up large worlds with a read-only scanner.
-- **Player search.** Find players by saved name, alias or short ID. Names work without an add-on. Aliases stay in the editor. Positions and inventory status update after saving.
-- **Backups.** The restore preview shows the unpacked size and the configured limit.
+- Docker and the Windows browser ZIP now include the read-only Rust scanner for large worlds. Python takes over automatically when needed.
+- Double-click a world to open it. The list marks the loaded world, hides duplicate folder names and follows manual path changes.
+- Under **Tools → Status & diagnostics → Show technical details**, you can see whether the last player search used Rust, Python or the cache.
 
 ## Updating
 
@@ -12,4 +12,4 @@ The unsigned Windows app (`_windows_x64.zip`) requires WebView2. For the browser
 
 Back up your world and stop Minecraft or the Bedrock server before editing.
 
-[README](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.13.0/README.md) · [Deutsch](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.13.0/README.de.md) · [Security](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.13.0/SECURITY.md)
+[README](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.13.1/README.md) · [Deutsch](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.13.1/README.de.md) · [Security](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/v0.13.1/SECURITY.md)

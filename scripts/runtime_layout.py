@@ -68,7 +68,18 @@ RUNTIME_SCRIPT_PATHS = frozenset(
     }
 )
 
-RUNTIME_EXACT_PATHS = frozenset(set(RUNTIME_ROOT_FILES) | set(RUNTIME_REQUIREMENT_PATHS) | set(RUNTIME_SCRIPT_PATHS) | set(RUNTIME_DOC_PATHS))
+# The bundled Dockerfile builds the scanner from source.
+RUNTIME_SCAN_PATHS = frozenset({"native/scan/Cargo.toml", "native/scan/Cargo.lock", "native/scan/src/main.rs", "native/scan/src/actors.rs"})
+
+# Archive-only outputs. Never enumerate a checkout's native/scan/bin directory.
+WINDOWS_SCAN_FILES = (
+    "native/scan/bin/mcbe-scan.exe",
+    "native/scan/bin/mcbe-scan.sha256",
+    "native/scan/bin/adler2-LICENSE.txt",
+    "native/scan/bin/miniz_oxide-LICENSE.txt",
+)
+
+RUNTIME_EXACT_PATHS = RUNTIME_ROOT_FILES | RUNTIME_REQUIREMENT_PATHS | RUNTIME_SCRIPT_PATHS | RUNTIME_DOC_PATHS | RUNTIME_SCAN_PATHS
 
 REQUIRED_RUNTIME_FILES = frozenset(
     set(RUNTIME_EXACT_PATHS)

@@ -448,7 +448,7 @@
                     renderLoadError(data, t("Spieler konnten nicht geladen werden."));
                     return false;
                 }
-                setState({ players: data.players || [] });
+                setState({ players: data.players || [], playerScan: data.player_scan || "" });
                 renderAliasWarning(data);
                 renderPlayersList();
                 renderPlayerToolOptions();
@@ -640,7 +640,7 @@
                     );
                     markLoadedPlayerStale(staleReason);
                 }
-                saveWorkspace({ player_key: playerKey, player_label: playerLabel(data.player) || playerKey, world_path: state.worldPath, world_name: state.selectedWorld?.name || state.worldPath });
+                saveWorkspace({ player_key: playerKey, player_label: playerLabel(data.player) || playerKey, world_path: state.worldPath, world_name: worldNameElement?.textContent || state.worldPath });
                 updateProtectedKnownSlotsFromMeta(nextHiddenUnknownSlots);
                 if (options.refreshIcons !== false) loadLocalIconIndex({ rescan: false });
                 if (inventoryContainer) inventoryContainer.style.display = "flex";
@@ -731,7 +731,7 @@
                 if (requestId !== worldLoadRequestId) return false;
             }
 
-            const nextWorldPath = String(worldPathInput?.value || state.worldPath || "").trim();
+            const nextWorldPath = String(state.selectedWorld?.path ?? worldPathInput?.value ?? state.worldPath ?? "").trim();
             if (!nextWorldPath) {
                 logLoadStatus(t("Bitte erst eine Welt auswählen oder einen direkten Weltordner angeben."), "error");
                 worldSearchInput?.focus?.();
@@ -763,7 +763,7 @@
                 if (!data.success) {
                     const msg = buildErrorMessage(data, t("Welt konnte nicht geladen werden."));
                     logLoadStatus(msg, "error");
-                    renderLoadError(data, t("Welt konnte nicht geladen werden."));
+                    renderLoadError(data, t("Welt konnte nicht geladen werden."), nextWorldPath);
                     showToast(t("Welt konnte nicht geladen werden – Details stehen unter dem Pfadfeld."), "error", 6000);
                     return false;
                 }
@@ -773,7 +773,7 @@
                 // Never attach the previous player's inventory/revision to the
                 // new world, including when the following player read fails.
                 resetLoadedPlayerState({ showEmptyState: false });
-                setState({ worldPath: nextWorldPath, players: nextPlayers });
+                setState({ worldPath: nextWorldPath, players: nextPlayers, playerScan: data.player_scan || "" });
                 // Invalidate the old world's actions immediately. A hidden
                 // backup scan would compete with player reads for the world lock.
                 loadBackupsList({ deferIfHidden: true });
@@ -818,7 +818,7 @@
                 console.error("loadWorldFromInput:", e);
                 const data = readFailure(e, t("Verbindungsfehler beim Laden der Welt."));
                 logLoadStatus(buildErrorMessage(data), "error");
-                renderLoadError(data, t("Verbindungsfehler beim Laden der Welt."));
+                renderLoadError(data, t("Verbindungsfehler beim Laden der Welt."), nextWorldPath);
                 return false;
             } finally {
                 if (worldLoadAbort === controller) worldLoadAbort = null;

@@ -254,6 +254,9 @@ def _probe_native_scan() -> None:
     from . import native_discovery
     from .leveldb_readonly import _crc32c, _mask_crc32c, _validate_block
 
+    if not native_discovery.helper_enabled():
+        raise RuntimeError("Packaged Rust scanner is disabled")
+
     def entry(key: bytes, value: bytes) -> bytes:
         # No shared prefix. All lengths fit one varint byte.
         internal = key + struct.pack("<Q", (1 << 8) | 1)
@@ -287,12 +290,13 @@ def _diagnose(application, server) -> dict:
                 raise RuntimeError(f"Desktop resource check failed: {path}")
             checks[path] = len(body)
     if getattr(sys, "frozen", False):
+        from . import native_discovery
         from .leveldb_readonly import _crc32c, _native_crc32c
 
         if _native_crc32c is None or _crc32c(b"123456789") != 0xE3069283:
             raise RuntimeError("Packaged native CRC32C check failed")
         checks["native_crc32c"] = True
-        if os.environ.get("MCBE_NATIVE_SCAN") == "0":
+        if not native_discovery.helper_enabled():
             checks["native_scan"] = "disabled"
         else:
             _probe_native_scan()

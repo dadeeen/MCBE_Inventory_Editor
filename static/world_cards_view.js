@@ -29,10 +29,15 @@
         return `<strong>${escapeHtml(title)}</strong><span>${escapeHtml(message)}</span>`;
     }
 
+    function distinctFolder(world) {
+        const folder = world.folder || world.path || "";
+        return folder === world.name ? "" : folder;
+    }
+
     function worldCardsHtml(worlds = [], {
         selectedPath = "",
         tabStopPath = selectedPath,
-        dirtyWorldPath = "",
+        loadedWorldPath = "",
         isDirty = false,
         groupBySource = true,
         sourceLabelForWorld = () => t("Suchergebnis"),
@@ -59,15 +64,19 @@
 
         return Array.from(groups.entries()).map(([source, groupWorlds]) => {
             const heading = showSource ? t("Welt") : source;
+            const showFolder = groupWorlds.some(distinctFolder);
             const count = groupWorlds.length === 1 ? t("1 Welt") : t("{count} Welten", { count: groupWorlds.length });
             const cards = groupWorlds.map(world => {
                 const isSelected = selectedPath === world.path;
-                const hasUnsavedChanges = Boolean(isDirty && dirtyWorldPath && world.path === dirtyWorldPath);
+                const isLoaded = Boolean(loadedWorldPath && world.path === loadedWorldPath);
+                const hasUnsavedChanges = isDirty && isLoaded;
                 const name = world.name || t("Unbenannte Welt");
+                const folder = distinctFolder(world);
                 // Keep arrow-key announcements brief. The folder disambiguates
                 // duplicate names; the selected state is provided by ARIA.
                 const accessibleName = [name,
-                    nameCounts.get(name) > 1 ? world.folder || world.path : "",
+                    nameCounts.get(name) > 1 ? folder || world.path : "",
+                    isLoaded ? t("Geladen") : "",
                     hasUnsavedChanges ? t("Ungespeichert") : "",
                 ].filter(Boolean).join(" · ");
                 const modified = formatModified(world);
@@ -78,20 +87,21 @@
                         <span class="world-card-name">
                             <strong title="${escapeHtml(name)}">${escapeHtml(name)}</strong>
                             <span class="world-card-badges">
-                                ${isSelected ? `<span class="world-card-action">${t("Ausgewählt")}</span>` : ""}
+                                ${isLoaded ? `<span class="world-card-loaded">${t("Geladen")}</span>` : ""}
+                                ${isSelected && !isLoaded ? `<span class="world-card-action">${t("Ausgewählt")}</span>` : ""}
                                 ${hasUnsavedChanges ? `<span class="world-card-dirty">${t("Ungespeichert")}</span>` : ""}
                             </span>
                         </span>
-                        <code>${escapeHtml(world.folder || world.path || "")}</code>
+                        ${showFolder ? `<code>${escapeHtml(folder || "–")}</code>` : ""}
                         ${showSource ? `<span class="world-card-source" title="${sourceName}">${sourceName}</span>` : ""}
                         <small>${escapeHtml(modified)}</small>
                     </span>
                 </button>`;
             }).join("");
-            return `<section class="world-source-group${showSource ? " has-sources" : ""}" role="group" aria-label="${escapeHtml(source)}">
+            return `<section class="world-source-group${showFolder ? " has-folders" : ""}${showSource ? " has-sources" : ""}" role="group" aria-label="${escapeHtml(source)}">
                 <div class="world-source-title" aria-hidden="true">
                     <span title="${escapeHtml(heading)}">${escapeHtml(heading)}${groups.size > 1 ? ` · ${count}` : ""}</span>
-                    <span class="world-folder-heading">${t("Ordner")}</span>
+                    ${showFolder ? `<span class="world-folder-heading">${t("Ordner")}</span>` : ""}
                     ${showSource ? `<span class="world-source-heading">${t("Quelle")}</span>` : ""}
                     <span>${t("Zuletzt geändert")}</span>
                 </div>
@@ -128,7 +138,7 @@
         query = "",
         selectedPath = "",
         tabStopPath = selectedPath,
-        dirtyWorldPath = "",
+        loadedWorldPath = "",
         isDirty = false,
         groupBySource = true,
         sourceLabelForWorld = () => t("Suchergebnis"),
@@ -150,13 +160,33 @@
         worldList.innerHTML = worldCardsHtml(worlds, {
             selectedPath,
             tabStopPath,
-            dirtyWorldPath,
+            loadedWorldPath,
             isDirty,
             groupBySource,
             sourceLabelForWorld,
             formatModified,
         });
         return true;
+    }
+
+    // Keep the click target and its focus intact between the two clicks.
+    function applyWorldCardSelection(cards, selectedCard) {
+        cards.forEach(card => {
+            const selected = card === selectedCard;
+            card.tabIndex = selected ? 0 : -1;
+            if (card.getAttribute("aria-selected") === String(selected)) return;
+            card.setAttribute("aria-selected", String(selected));
+            card.classList.toggle("selected", selected);
+            if (card.querySelector(".world-card-loaded")) return;
+            if (selected) {
+                const badge = card.ownerDocument.createElement("span");
+                badge.className = "world-card-action";
+                badge.textContent = t("Ausgewählt");
+                card.querySelector(".world-card-badges").prepend(badge);
+            } else {
+                card.querySelector(".world-card-action")?.remove();
+            }
+        });
     }
 
     function applyWorldDiagnostics(worldDiagnostics, scanData = {}, scanRootKindLabel = () => t("Suchbereich")) {
@@ -176,6 +206,7 @@
     }
 
     window.MCBEWorldCardsView = {
+        applyWorldCardSelection,
         applyWorldCardsRender,
         applyWorldDiagnostics,
         worldCountText,

@@ -131,6 +131,10 @@ def test_read_save_reload_and_stale_second_tab(workflow):
     before = _read(fixture.world)
     listed = _payload(routes.list_players({"world_path": str(fixture.world)}, fixture.deps))
     assert len(listed["players"]) == 2
+    assert listed["player_scan"] == "python"
+    cached = _payload(routes.list_players({"world_path": str(fixture.world)}, fixture.deps))
+    assert cached["player_scan"] == "cache"
+    assert cached["players"] == listed["players"]
     request = _request(fixture)
     loaded = _payload(routes.load_player(request, fixture.deps))
     assert _read(fixture.world) == before

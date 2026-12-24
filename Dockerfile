@@ -2,6 +2,17 @@
 # Refresh deliberately with: docker buildx imagetools inspect python:3.12-slim
 ARG PYTHON_BASE_IMAGE=python:3.12-slim@sha256:dd29372629eeba2dd003fd9e9d35a5b8236c44727875a0364254b5127af88e65
 
+FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS scan-builder
+WORKDIR /scan
+COPY native/scan/Cargo.toml native/scan/Cargo.lock ./
+COPY native/scan/src/main.rs native/scan/src/actors.rs ./src/
+RUN cargo build --release --locked \
+ && mkdir /out \
+ && cp target/release/mcbe-scan /out/ \
+ && sha256sum /out/mcbe-scan | cut -d ' ' -f1 > /out/mcbe-scan.sha256 \
+ && cp "$CARGO_HOME"/registry/src/*/adler2-*/LICENSE-MIT /out/adler2-LICENSE.txt \
+ && cp "$CARGO_HOME"/registry/src/*/miniz_oxide-*/LICENSE-MIT.md /out/miniz_oxide-LICENSE.txt
+
 FROM ${PYTHON_BASE_IMAGE} AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -73,6 +84,7 @@ RUN python -m pip install --no-cache-dir --no-index --only-binary=:all: --find-l
  && python -m pip install --no-cache-dir --no-index --only-binary=:all: --no-deps /wheelhouse/runtime/*.whl \
  && python -m pip check \
  && rm -rf /wheelhouse
+COPY --from=scan-builder /out/ ./native/scan/bin/
 COPY main.py pyproject.toml ./
 COPY mcbe_editor/ ./mcbe_editor/
 COPY static/ ./static/
@@ -82,10 +94,11 @@ RUN python -m mcbe_editor.distribution --write-manifest /app \
  && python -c "from mcbe_editor.distribution import distribution_snapshot; status = distribution_snapshot(); assert status['kind'] == 'release', status" \
  && python -c "from mcbe_editor.leveldb_readonly import _native_crc32c, _crc32c; assert _native_crc32c is not None and _crc32c(b'123456789') == 0xE3069283" \
  && mkdir -p /worlds /data/cache/item_update /data/backups /data/audit \
- && chown -R app:app /app /data /worlds \
+ && chown -R app:app /data /worlds \
  && python -m pip check
 
 USER app
+RUN python -c "from mcbe_editor.desktop_app import _probe_native_scan; _probe_native_scan()"
 
 EXPOSE 8080
 

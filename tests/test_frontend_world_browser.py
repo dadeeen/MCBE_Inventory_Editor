@@ -153,7 +153,7 @@ def test_world_list_navigation_preserves_selection_focus_and_scroll() -> None:
             const assert = require("assert");
             const fs = require("fs");
             const vm = require("vm");
-            const doc = { activeElement:null };
+            const doc = { activeElement:null, createElement:()=>({remove(){}}) };
             const searchInput = {value:"",focus(){doc.activeElement=this;}};
             let cards = [];
             let html = "";
@@ -166,6 +166,14 @@ def test_world_list_navigation_preserves_selection_focus_and_scroll() -> None:
                     html=value;
                     cards=[...value.matchAll(/<button[^>]*tabindex="(-?\d+)"[^>]*data-world-path="([^"]+)"[^>]*>/g)].map(match=>({
                         tabIndex:Number(match[1]),dataset:{worldPath:match[2]},listeners:{},
+                        ownerDocument:doc, classList:{toggle(){}}, selected:"false",
+                        getAttribute(){return this.selected;},
+                        setAttribute(key, value){this.selected=value;},
+                        querySelector(selector){
+                            if(selector==='.world-card-loaded') return null;
+                            if(selector==='.world-card-action') return this.badge;
+                            return {prepend:badge=>{this.badge=badge;}};
+                        },
                         addEventListener(type,handler){this.listeners[type]=handler;},
                         focus(options){doc.activeElement=this;this.focusOptions=options;this.listeners.focus?.();},
                     }));
@@ -173,13 +181,17 @@ def test_world_list_navigation_preserves_selection_focus_and_scroll() -> None:
             };
             let rendered=[];
             let selected=null;
+            let loading=false;
+            const loads=[];
+            const loadButton={click(){loads.push(selected.path);}};
             const worlds=Array.from({length:100},(_,index)=>({name:index===87?'Zielwelt':`Welt ${index}`,path:`/worlds/${index}`}));
             const context={window:{}};
             for(const name of ['world_cards_view.js','world_browser.js']){
                 vm.runInNewContext(fs.readFileSync(`static/${name}`,'utf8'),context,{filename:name});
             }
             const controller=context.window.MCBEWorldBrowser.createWorldBrowserController({
-                elements:{worldList:list,searchInput},
+                elements:{worldList:list,searchInput,loadButton},
+                getIsLoading:()=>loading, getWorldPathInputValue:()=>selected?.path,
                 getLastWorldScan:()=>({worlds}),getLastRenderedWorlds:()=>rendered,
                 setLastRenderedWorlds:value=>{rendered=value;},getSelectedWorld:()=>selected,
                 updateSelectedWorld:value=>{selected=value;},
@@ -199,11 +211,10 @@ def test_world_list_navigation_preserves_selection_focus_and_scroll() -> None:
             assert.strictEqual(key('Tab'),false,'Tab must leave the list normally');
             list.scrollTop=912;
             const oldCard=doc.activeElement;
-            oldCard.listeners.click();
+            oldCard.listeners.click({detail:0});
             assert.strictEqual(selected.path,'/worlds/99');
-            assert.notStrictEqual(doc.activeElement,oldCard,'A render replaced the old option');
-            assert.strictEqual(doc.activeElement.dataset.worldPath,'/worlds/99');
-            assert.strictEqual(doc.activeElement.focusOptions.preventScroll,true);
+            assert.strictEqual(doc.activeElement,oldCard,'Selection keeps the focused click target');
+            assert.strictEqual(oldCard.selected,'true');
             assert.strictEqual(list.scrollTop,912,'Selection must preserve the scroll position');
             assert.strictEqual(cards.filter(card=>card.tabIndex===0).length,1);
             key('Home');
@@ -211,6 +222,20 @@ def test_world_list_navigation_preserves_selection_focus_and_scroll() -> None:
             key('z');
             assert.strictEqual(doc.activeElement.dataset.worldPath,'/worlds/87');
             assert.strictEqual(selected.path,'/worlds/99','Typeahead only moves focus');
+            oldCard.listeners.click({detail:1});
+            cards[87].listeners.click({detail:2});
+            assert.strictEqual(selected.path,'/worlds/99','A second click on a different row must not replace the first selection');
+            assert.strictEqual(oldCard.selected,'true');
+            assert.deepStrictEqual(loads,[],'Two different rows must not trigger a load');
+            cards[87].listeners.click({detail:1});
+            cards[87].listeners.click({detail:2});
+            assert.deepStrictEqual(loads,['/worlds/87']);
+            loading=true;
+            oldCard.listeners.click({detail:1});
+            oldCard.listeners.click({detail:2});
+            assert.strictEqual(selected.path,'/worlds/87');
+            assert.deepStrictEqual(loads,['/worlds/87'],'A pending load must not restart');
+            loading=false;
             searchInput.focus();
             controller.renderWorldCards(worlds.slice(80,90));
             assert.strictEqual(doc.activeElement,searchInput,'Filtering must not steal search focus');

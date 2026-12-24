@@ -8,7 +8,7 @@ from collections import OrderedDict
 from .db_state import CommittedDbChange
 from .discovery import DiscoveryCache, DiscoveryReader
 from .players import PlayerScanner, classify_player_record, encode_player_key, localize_player_labels
-from .read_operation import checkpoint
+from .read_operation import checkpoint, record_player_scan
 
 LOGGER = logging.getLogger(__name__)
 
@@ -59,9 +59,11 @@ class PlayerDirectory:
                 # Entries are replaced, never edited in place. Do not hold the
                 # directory lock during a checkpoint or a potentially large copy.
                 checkpoint("cached")
+                record_player_scan("cache")
                 rows = copy.deepcopy(cached[1]) if details else self._summaries(cached[1])
                 return localize_player_labels(rows)
         reader = self.discovery.reader(db, token, for_players=True) if reuse else db
+        record_player_scan("cache" if isinstance(reader, DiscoveryReader) and reader.source is not None else "python")
         try:
             players = PlayerScanner(reader).list_players()
         finally:

@@ -62,7 +62,7 @@ python scripts/test_full.py --require-references -q
 Normal environments contain no Amulet, NumPy or Cython. Windows setup installs
 only prebuilt hash-checked wheels; no compiler, SDK or LevelDB bundle is needed.
 Docker verifies downloads in a separate stage and installs runtime wheels offline.
-The runtime ZIP includes only bootstrap/runtime/crc32c/docker/dev lockfiles needed for
+The runtime ZIP includes the bootstrap/runtime/crc32c/docker/dev Python lockfiles needed for
 installation and auditing. Reference locks, requirement sources and maintainer
 documentation stay in the full Git source tree. Setup does not remove optional
 packages from existing environments; validate minimal runtime installs in fresh

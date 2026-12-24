@@ -108,10 +108,10 @@ echo [7/10] Pre-checking runtime content
 "%PYTHON%" scripts\release_check.py --path . || goto :failed
 
 echo [8/10] Building runtime ZIP %VERSION%
-"%PYTHON%" scripts\make_release_zip.py --output "%TEMP_RELEASE%" || goto :failed
+"%PYTHON%" scripts\make_release_zip.py --output "%TEMP_RELEASE%" --windows-scan || goto :failed
 
 echo [9/10] Validating runtime ZIP
-"%PYTHON%" scripts\release_check.py --archive "%TEMP_RELEASE%" || goto :failed
+"%PYTHON%" scripts\release_check.py --archive "%TEMP_RELEASE%" --windows-scan || goto :failed
 
 echo [10/10] Finalizing runtime ZIP
 "%PYTHON%" -c "import os; os.replace(r'%TEMP_RELEASE%', r'%RELEASE%')" || goto :failed

@@ -12,10 +12,26 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[1] / "native" / "scan"
 
 
+def _windows_build_env() -> dict[str, str]:
+    # Cargo runs in SOURCE. Use the same absolute prefix for Cargo and rustc,
+    # including when CARGO_HOME is relative or the profile contains spaces.
+    env = os.environ.copy()
+    home = (SOURCE / (env.get("CARGO_HOME") or Path.home() / ".cargo")).resolve()
+    env["CARGO_HOME"] = str(home)
+    inherited = env.get("CARGO_ENCODED_RUSTFLAGS")
+    if inherited is None:
+        inherited = "\x1f".join(env.get("RUSTFLAGS", "").split())
+    # The scanner runs in its own directory without Python's DLL search path.
+    flags = ["-Ctarget-feature=+crt-static", f"--remap-path-prefix={home}=/cargo", f"--remap-path-prefix={SOURCE}=/scan"]
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(filter(None, [inherited, *flags]))
+    return env
+
+
 def build_scan(destination: Path = SOURCE / "bin") -> Path:
     result = subprocess.run(
         ["cargo", "build", "--release", "--locked", "--message-format=json-render-diagnostics"],
         cwd=SOURCE,
+        env=_windows_build_env() if os.name == "nt" else None,
         check=True,
         stdout=subprocess.PIPE,
     )

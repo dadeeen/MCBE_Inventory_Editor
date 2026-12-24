@@ -63,6 +63,7 @@ let isDirty = false;
 let slotDetailController = null;
 let effectsAbilitiesController = null;
 let players = [];
+let playerScan = "";
 let currentPlayerKey = "";
 let currentPlayer = null;
 let currentPlayerRevision = "";
@@ -117,6 +118,7 @@ function getWorkspaceController() {
             getEnderCollapsed: () => getInventoryViewPreferences().getEnderChestCollapsed(),
             onFavoriteSelected: world => {
                 updateSelectedWorld(world);
+                renderWorldCards(lastRenderedWorlds);
                 showToast(t("Favorit ausgewählt. Klicke auf „Welt laden“."), "info");
             },
             showToast,
@@ -995,6 +997,7 @@ const assignAppStatePatch = appStateBridge.createPatchAssigner({
     maxDamage: value => { maxDamage = value; },
     isDirty: value => { isDirty = value; },
     players: value => { players = value; },
+    playerScan: value => { playerScan = value; },
     currentPlayerKey: value => { currentPlayerKey = value; },
     currentPlayer: value => { currentPlayer = value; },
     currentPlayerRevision: value => { currentPlayerRevision = value; },
@@ -1365,21 +1368,30 @@ window.MCBEWorkflowState.createConfiguredAppKeyboardController({
     },
 }).wire();
 
+function scanSummary(availability) {
+    return window.MCBEPlayerDiagnostics.scanSummary(worldPath ? playerScan : "", availability);
+}
+
 const worldBrowserController = window.MCBEWorldBrowser.createInventoryWorldBrowserController({
+    getScanSummary: scanSummary,
     doc: document,
     parseJsonResponse,
     withCsrf,
     appConfig,
     loadWorldFromInput,
+    getIsLoading: () => playerLoadApp?.isLoading() || false,
     getLastWorldScan: () => lastWorldScan,
     getLastRenderedWorlds: () => lastRenderedWorlds,
-    setLastRenderedWorlds: value => { lastRenderedWorlds = Array.isArray(value) ? value : []; },
+    setLastRenderedWorlds: value => {
+        lastRenderedWorlds = Array.isArray(value) ? value : [];
+        worldStatusController.updateWorldSummary();
+    },
     getSelectedWorld: () => selectedWorld,
     getWorldPath: () => worldPath,
     getWorldPathInputValue: () => worldPathEl?.value || "",
     getIsDirty: () => isDirty,
     getPlayers: () => players,
-    getWorldName: () => worldNameEl?.innerText || "",
+    getWorldName: () => worldNameEl?.textContent || "",
     setLastWorldScan: data => { lastWorldScan = data; },
     updateSelectedWorld,
     clearLoadError,
@@ -1740,6 +1752,7 @@ function syncEffectsFromUI() {
 // --- End Effects & Abilities ---
 
 const diagnosticsController = window.MCBEDiagnosticsView.createInventoryDiagnosticsController({
+    getScanSummary: scanSummary,
     doc: document,
     appConfig,
     api: apiClient,
@@ -1900,7 +1913,7 @@ const backupRestoreController = window.MCBEBackupRestoreLogic.createConfiguredBa
         getWorldName: () => worldNameEl?.textContent || t("Geladene Welt"),
         getCurrentPlayerKey: () => currentPlayerKey,
         getPlayers: () => players,
-        setPlayers: value => { players = value; },
+        setPlayers: value => { players = value; playerScan = ""; },
         getWorldPresenceSessionId,
     },
     flow: {

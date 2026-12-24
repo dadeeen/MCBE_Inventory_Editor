@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from . import native_discovery
 from .i18n import localize_message_record, t
 from .service_errors import public_error_text
 from .world import world_fingerprint
@@ -162,6 +163,7 @@ def diagnostics_status(deps: RuntimeRouteDeps):
                 "mode": deps.app_config.mode,
                 "is_docker": deps.app_config.is_docker,
                 "worlds_root": mount_status,
+                "native_scan": native_discovery.helper_status(),
                 "write_gate_setup": gate_setup,
                 "write_gate": gate,
                 "data_root": deps.data_root_snapshot(deps.app_config.data_root),

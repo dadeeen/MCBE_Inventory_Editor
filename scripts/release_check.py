@@ -20,7 +20,7 @@ try:
         is_generated_world_work_dir,
         is_rotated_log_name,
     )
-    from scripts.runtime_layout import REQUIRED_RUNTIME_FILES, is_runtime_relative_path, iter_runtime_files
+    from scripts.runtime_layout import REQUIRED_RUNTIME_FILES, WINDOWS_SCAN_FILES, is_runtime_relative_path, iter_runtime_files
 except ModuleNotFoundError:  # Direct execution from the scripts directory.
     from release_rules import (  # type: ignore[no-redef]
         BLOCKED_RELEASE_FILE_NAMES,
@@ -30,7 +30,7 @@ except ModuleNotFoundError:  # Direct execution from the scripts directory.
         is_generated_world_work_dir,
         is_rotated_log_name,
     )
-    from runtime_layout import REQUIRED_RUNTIME_FILES, is_runtime_relative_path, iter_runtime_files  # type: ignore[no-redef]
+    from runtime_layout import REQUIRED_RUNTIME_FILES, WINDOWS_SCAN_FILES, is_runtime_relative_path, iter_runtime_files  # type: ignore[no-redef]
 
 BAD_SUFFIXES = set(BLOCKED_RELEASE_SUFFIXES)
 BAD_FILE_NAMES = {name.casefold() for name in BLOCKED_RELEASE_FILE_NAMES}
@@ -126,7 +126,7 @@ def _check_member_hygiene(name: str, rel: str) -> list[str]:
         return failures
     if rel == RELEASE_MANIFEST_NAME:
         return failures
-    if not is_runtime_relative_path(rel_posix):
+    if rel not in WINDOWS_SCAN_FILES and not is_runtime_relative_path(rel_posix):
         failures.append(f"unexpected non-runtime path: {name}")
     if any(part == "data" and (index == 0 or rel_posix.parts[index - 1] != "tests") for index, part in enumerate(rel_posix.parts)):
         failures.append(f"forbidden runtime data path: {name}")
@@ -234,7 +234,7 @@ def _print_result(label: str, failures: list[str]) -> int:
     return 0
 
 
-def check_archive(path: str) -> int:
+def check_archive(path: str, *, windows_scan: bool = False) -> int:
     failures: list[str] = []
     with zipfile.ZipFile(path) as archive:
         infos = archive.infolist()
@@ -253,7 +253,19 @@ def check_archive(path: str) -> int:
             rel = _relative_archive_name(name, root_prefix)
             failures.extend(_check_member_hygiene(name, rel))
         failures.extend(_check_required(file_names, root_prefix))
-        failures.extend(_validate_manifest(file_names, archive.read, root_prefix, manifest_name))
+        scanner = [f"{root_prefix}/{name}" for name in WINDOWS_SCAN_FILES]
+        if windows_scan or any(name in file_names for name in scanner):
+            from mcbe_editor.native_discovery import valid_helper_sizes
+
+            binary, checksum = scanner[:2]
+            if not all(name in file_names and archive.getinfo(name).file_size for name in scanner):
+                failures.append("Windows scanner, checksum or license missing or empty")
+            elif not valid_helper_sizes(archive.getinfo(binary).file_size, archive.getinfo(checksum).file_size):
+                failures.append("Windows scanner or checksum exceeds runtime size limit")
+            elif archive.read(checksum).strip() != _sha256(archive.read(binary)).encode("ascii"):
+                failures.append("Windows scanner checksum mismatch")
+        if not failures:
+            failures.extend(_validate_manifest(file_names, archive.read, root_prefix, manifest_name))
     return _print_result(path, failures)
 
 
@@ -294,9 +306,12 @@ def main(argv: list[str] | None = None) -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--archive", help="ZIP file to inspect.")
     group.add_argument("--path", help="Project directory to inspect with the release include rules.")
+    parser.add_argument("--windows-scan", action="store_true", help="Require a complete Windows scanner in the archive.")
     args = parser.parse_args(argv)
     if args.archive:
-        return check_archive(args.archive)
+        return check_archive(args.archive, windows_scan=args.windows_scan)
+    if args.windows_scan:
+        parser.error("--windows-scan requires --archive")
     return check_path(args.path)
 
 

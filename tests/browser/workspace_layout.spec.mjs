@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  captureBrowserEvidence,
   collectBrowserErrors,
   openAppAndWaitForScan,
   openAppWithEmptyWorldScan,
@@ -300,6 +301,110 @@ test("date and name sort across search locations, source sort groups them", asyn
   await expect(page.locator("#worldDiagnostics")).toBeHidden();
 });
 
+test("a single world needs no duplicate summary and filtering never hides the loaded world", async ({ page }) => {
+  const worlds = ["Insel", "Berge"].map(name => ({
+    name, folder: name, path: `/worlds/${name}`, source_kind: "docker-root",
+  }));
+  let visible = worlds.slice(0, 1);
+  await page.route("**/api/scan_worlds", route => route.fulfill({ json: { success: true, worlds: visible } }));
+  await page.route("**/api/world/presence", route => route.fulfill({ json: { success: true, other_sessions: [] } }));
+  await page.route("**/api/players", route => route.fulfill({ json: { success: true, players: [], world_name: "Insel" } }));
+  await openAppAndWaitForScan(page);
+  const row = page.locator(".world-card").first();
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#selectedWorldName")).toBeHidden();
+  await expect(page.locator(".world-folder-heading, .world-card code")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.locator("#btnToggleManualWorld").click();
+  await page.locator("#worldPath").fill("/worlds/Other");
+  await page.locator("#btnToggleManualWorld").click();
+  await expect(row).toHaveAttribute("aria-selected", "false");
+  await row.dblclick({ delay: 30 });
+  await expect(page.locator("body")).toHaveClass(/app-world-loaded/);
+  await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
+  await expect(row).toHaveAccessibleName("Insel · Geladen");
+  await expect(page.locator("#worldBanner")).toBeHidden();
+  await expect(page.locator("#btnCopySelectedWorldPath")).toBeVisible();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator("#btnLoad")).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await captureBrowserEvidence(page, `single-world-${width}`, "#worldSection");
+  }
+  await page.locator("#worldSearchInput").fill("Berge");
+  await expect(page.locator("#worldBanner")).toBeVisible();
+  await expect(page.locator("#selectedWorldName")).toBeVisible();
+  await page.locator("#worldSearchInput").clear();
+  visible = worlds;
+  await page.locator("#btnRefreshWorlds").click();
+  await page.getByRole("option", {name: "Berge"}).click();
+  await expect(page.locator("#selectedWorldName")).toHaveText("Berge");
+  await expect(page.locator("#selectedWorldPath")).not.toContainText("Berge");
+  await expect(page.locator("#worldBanner")).toBeVisible();
+  await expect(page.locator("#worldName")).toHaveText("Insel");
+  await expect(page.getByRole("option", {name: "Insel · Geladen"})).toHaveAttribute("aria-selected", "false");
+  await captureBrowserEvidence(page, "world-switch", "#worldSection");
+});
+
+for (const width of [320, 390, 1440]) {
+  test(`double-clicks keep the same target before and after a load error at ${width}px`, async ({ page }) => {
+    const worlds = Array.from({ length: 8 }, (_, i) => ({
+      name: `Welt ${i}`, folder: `Welt ${i}`, path: `/worlds/${i}`, source_kind: "docker-root",
+    }));
+    const requests = [];
+    await page.setViewportSize({ width, height: 900 });
+    await page.route("**/api/scan_worlds", route => route.fulfill({ json: { success: true, worlds } }));
+    await page.route("**/api/world/presence", route => route.fulfill({ json: { success: true, other_sessions: [] } }));
+    await page.route("**/api/players", route => {
+      requests.push(route.request().postDataJSON().world_path);
+      return route.fulfill({ json: requests.length === 1
+        ? { success: false, error: "Fehler beim Öffnen" }
+        : { success: true, players: [], world_name: "Welt 0" } });
+    });
+    await openAppAndWaitForScan(page);
+    if (width === 390) await page.evaluate(() => { appConfig.is_docker = true; });
+    const rows = page.locator(".world-card");
+    await expect(rows).toHaveCount(worlds.length);
+    const doubleClick = async index => {
+      await rows.nth(index).scrollIntoViewIfNeeded();
+      const { x, y, height } = await rows.nth(index).boundingBox();
+      await page.mouse.dblclick(x + 40, y + height / 2, { delay: 30 });
+    };
+    await doubleClick(1);
+    await expect(page.locator("#loadErrorPanel .load-error-title")).toContainText("Welt 1");
+    await rows.nth(2).click();
+    await expect(page.locator("#loadErrorPanel .load-error-title")).toContainText("Welt 1");
+    if (width === 390) await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await doubleClick(0);
+    await expect(page.locator("#worldName")).toHaveText("Welt 0");
+    await expect(page.locator("#loadErrorPanel")).toBeHidden();
+    expect(requests).toEqual(["/worlds/1", "/worlds/0"]);
+    if (width === 390) {
+      await page.locator('.layout-context-chip[data-workflow-view="world"]').click();
+      await rows.nth(1).click();
+      await expect(page.locator("#worldBanner")).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await doubleClick(0);
+      await expect.poll(() => requests).toEqual(["/worlds/1", "/worlds/0", "/worlds/0"]);
+    }
+  });
+}
+
+test("the loaded world name fits beside unsaved changes in a four-column list", async ({ page }) => {
+  await openAppWithEmptyWorldScan(page);
+  await expect(page.locator("#worldScanLoading")).toBeHidden();
+  const list = page.locator("#worldList");
+  await list.evaluate(worldList => MCBEWorldCardsView.applyWorldCardsRender({ worldList }, [
+    { path: "/a", name: "Welt A", folder: "Welt A", source: "Docker-Weltenordner" },
+    { path: "/b", name: "Welt B", folder: "Kopie", source: "Eigene" },
+  ], { loadedWorldPath: "/a", isDirty: true, groupBySource: false, sourceLabelForWorld: world => world.source }));
+  await expect(list.locator(".world-card-dirty")).toBeVisible();
+  for (const width of [701, 720, 780]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await list.locator("strong").first().evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});
+
 test("Studio world selection keeps the card and world list stationary", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const worlds = Array.from({ length: 10 }, (_, i) => ({
@@ -349,7 +454,7 @@ test("Studio routine status messages keep the workspace stable across font metri
   await expect(page.locator("#serverStatusBadge")).not.toHaveText("Status wird geprüft");
   const worldSection = page.locator("#worldSection");
   const top = () => worldSection.evaluate(node => node.getBoundingClientRect().top + window.scrollY);
-  const messages = ["Keine Hinweise", "Welt ausgewählt. Klicke auf Laden, wenn du sie öffnen möchtest.", "Erfolgreich"];
+  const messages = ["Keine Hinweise", "Welt ausgewählt. Mit Doppelklick oder „Welt laden“ öffnen.", "Erfolgreich"];
   // Arial reproduces the header wrap seen with Linux's narrower font metrics.
   for (const font of ["Segoe UI", "Arial"]) {
     const style = await page.addStyleTag({ content: `body, button { font-family: "${font}", sans-serif !important; }` });
