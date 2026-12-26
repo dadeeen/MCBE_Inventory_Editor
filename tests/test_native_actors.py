@@ -2,16 +2,22 @@
 
 import io
 import struct
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
 from mcbe_editor import discovery_scan, entities, native_actors, native_discovery, nbt, read_operation, villager_service, villagers
+from mcbe_editor.leveldb_readonly import ReadonlyLevelDbAdapter
+from mcbe_editor.player_directory import PlayerDirectory
+from mcbe_editor.players import PlayerScanner
 from mcbe_editor.services import BedrockEditorService
+from mcbe_editor.villager_directory import VillagerDirectory
 from tests.test_entities import EntityDb, add_actor, entity_tag
+from tests.test_leveldb_readonly import _write_batch
 from tests.test_nbt_projection import sample
-from tests.test_readonly_format_regressions import _snapshot
-from tests.test_villager_map_players import _bytes, _write
+from tests.test_readonly_format_regressions import _key, _new_file, _snapshot, _table, _world_db
+from tests.test_villager_map_players import _bytes, _player, _write
 from tests.test_villager_workflow import villager_world as villager_world
 
 TARGETS = villagers.VILLAGER_IDENTIFIERS
@@ -27,6 +33,98 @@ def allow_small_records(monkeypatch):
 def executable():
     if native_discovery._executable() is None:
         pytest.skip("Build with python scripts/build_scan.py to exercise the real Rust process")
+
+
+@pytest.fixture
+def map_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(native_discovery, "_MIN_LEVEL_BYTES", 1)
+    monkeypatch.setattr(native_discovery.os, "process_cpu_count", lambda: 5, raising=False)
+    records = EntityDb()
+    add_actor(records, entity_tag(17))
+    cow = add_actor(records, entity_tag(23, identifier="minecraft:cow"), suffix=b"abcdefgh")
+    unknown = _player()
+    unknown["EnderChestInventory"] = nbt.ListTag([], 10)
+    records.records.update(
+        {
+            b"terrain": b"not an entity",
+            b"actorprefixbad": b"broken",
+            b"\0" * 8 + b"\x32": _bytes(entity_tag(5)),
+            b"VILLAGE_test_INFO": b"bad village",
+            b"player_one": _bytes(_player()),
+            b"unusual": _bytes(unknown),
+        }
+    )
+    entries = [(_key(k, 1), v) for k, v in sorted(records.iter_items())]
+    data = _table([entries], 4)
+    # Only the newer value in the WAL collides with the villager's ID.
+    wal = _write_batch(2, [(cow, _bytes(entity_tag(17, identifier="minecraft:cow")))])
+    root = _world_db(tmp_path, manifest=_new_file(1, 3, data, entries[0][0], entries[-1][0]), wal=wal)
+    (root / "000003.ldb").write_bytes(data)
+    before = _snapshot(root)
+    with closing(ReadonlyLevelDbAdapter(str(root))) as reader:
+        yield reader
+    assert _snapshot(root) == before
+
+
+def test_native_map_first_preserves_full_scan_and_player_subset(map_db, executable, monkeypatch):
+    expected = villagers.scan_villagers(map_db)
+    expected_players = PlayerScanner(map_db).list_players()
+    assert len(expected_players) == 2
+    assert {"duplicate_unique_id", "unreadable_actor"} <= {issue["code"] for issue in expected["diagnostics"]}
+    players = PlayerDirectory()
+    directory = VillagerDirectory(discovery=players.discovery)
+    ids = []
+    real = native_actors.other_actor_ids
+
+    def checked(*args, **kwargs):
+        result = real(*args, **kwargs)
+        ids.append(result)
+        return result
+
+    monkeypatch.setattr(native_actors, "other_actor_ids", checked)
+    monkeypatch.setattr(map_db, "iter_items", lambda: pytest.fail("unexpected full Python scan"))
+    with read_operation.collect_player_scan() as report:
+        assert directory.scan(map_db) == expected
+    assert report == {}
+    assert ids == [{b"actorprefixabcdefgh": 17}]
+    with read_operation.collect_player_scan() as report:
+        assert players.list_players(map_db) == expected_players
+    assert report == {"player_scan": "cache"}
+
+
+def test_unavailable_native_map_uses_complete_python_scan(map_db, monkeypatch):
+    expected = villagers.scan_villagers(map_db)
+    expected_players = PlayerScanner(map_db).list_players()
+    players = PlayerDirectory()
+    calls = []
+
+    def unavailable():
+        calls.append(1)
+        raise OSError("helper unavailable")
+
+    monkeypatch.setattr(native_discovery, "_executable", unavailable)
+    with read_operation.collect_player_scan() as report:
+        assert VillagerDirectory(discovery=players.discovery).scan(map_db) == expected
+    assert report == {}
+    assert calls == [1]
+    with read_operation.collect_player_scan() as report:
+        assert players.list_players(map_db) == expected_players
+    assert report == {"player_scan": "cache"}
+
+
+@pytest.mark.parametrize("error", [read_operation.ReadStoppedError, OSError])
+def test_interrupted_native_map_never_publishes_partial_results(map_db, monkeypatch, error):
+    players = PlayerDirectory()
+    directory = VillagerDirectory(discovery=players.discovery)
+
+    def interrupted(*args, **kwargs):
+        raise error("scan stopped")
+
+    monkeypatch.setattr(native_discovery, "try_scan", interrupted)
+    with pytest.raises(error, match="scan stopped"):
+        directory.scan(map_db)
+    assert not directory._entries
+    assert players.discovery._subset is None
 
 
 @pytest.mark.parametrize("uid", [-(2**63), 0, 2**63 - 1])

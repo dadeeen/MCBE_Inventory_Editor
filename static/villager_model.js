@@ -110,16 +110,55 @@
         return matchingRegions(row, regions).map(region => region.name).join(", ") || t("Ohne Region");
     }
 
+    function tierFilterValue(row) {
+        if (Number.isInteger(row.trade_tier)) return String(row.trade_tier);
+        return row.profession?.id === "unemployed" || row.profession?.id === "nitwit" ? "none" : "unknown";
+    }
+
+    const levels = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+    const tradeLevel = level => levels[level] || String(level ?? "—");
+    const normalizeTrade = value => String(value || "").trim().toLowerCase().replace(/[_\s]+/g, " ");
+    const offerTerms = new WeakMap();
+    function tradeMatcher(query) {
+        const term = normalizeTrade(query);
+        if (!term) return null;
+        // Include both boundaries for a specific level: Protection IV and
+        // Fire Protection IV are distinct enchantments.
+        const needle = / (\d+|[ivx]+)$/.test(term) ? "\n" + term + "\n" : term;
+        return offer => {
+            if (!offer || offer.unsupported) return false;
+            if (!offerTerms.has(offer)) {
+                const words = [];
+                for (const stack of [offer.sell, offer.buy_a, offer.buy_b]) {
+                    if (!stack) continue;
+                    words.push(stack.name, ...(stack.names || []), ...(stack.searchNames || []));
+                    for (const ench of stack.enchantments || []) {
+                        for (const name of ench.names || []) {
+                            if (!name) continue;
+                            words.push(name);
+                            if (Number.isInteger(ench.level)) words.push(`${name} ${tradeLevel(ench.level)}`, `${name} ${ench.level}`);
+                        }
+                    }
+                }
+                offerTerms.set(offer, "\n" + words.map(normalizeTrade).join("\n") + "\n");
+            }
+            return offerTerms.get(offer).includes(needle);
+        };
+    }
+
     function filterRows(rows = [], filters = {}, preferences = {}) {
         const query = String(filters.query || "").trim().toLocaleLowerCase();
+        const matchTrade = tradeMatcher(filters.trade);
         return rows.filter(row => {
             if (filters.profession && String(row.profession?.id ?? "unknown") !== filters.profession) return false;
-            if (filters.tier && String(row.trade_tier ?? "unknown") !== filters.tier) return false;
+            if (filters.tier && tierFilterValue(row) !== filters.tier) return false;
             if (filters.dimension && String(row.dimension ?? "unknown") !== filters.dimension) return false;
             const regions = matchingRegions(row, preferences.regions);
             if (filters.region === "none" && regions.length) return false;
             if (filters.region && filters.region !== "none" && !regions.some(region => region.id === filters.region)) return false;
             if (filters.injured && !isInjured(row)) return false;
+            if (filters.missingJob && !row.missing_workstation) return false;
+            if (matchTrade && !row.trades?.offers?.some(matchTrade)) return false;
             if (filters.editable && !row.editable && !row.inventory_editable && !row.name_editable && !row.career_editable) return false;
             if (!query) return true;
             return [displayName(row, preferences.aliases), preferences.aliases?.[aliasKey(row)], row.name, row.unique_id, row.id,
@@ -158,28 +197,10 @@
         return { rows: rows.slice((current - 1) * pageSize, current * pageSize), page: current, pages, total: rows.length };
     }
 
-    function mapPoints(rows, dimension, limit = 1000) {
-        const candidates = rows.filter(row => row.dimension === dimension && hasPosition(row)
-            && Math.abs(row.position.x) <= 2 ** 35 && Math.abs(row.position.z) <= 2 ** 35);
-        if (!candidates.length) return { points: [], total: 0, omitted: 0, bounds: null };
-        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-        for (const row of candidates) {
-            minX = Math.min(minX, row.position.x); maxX = Math.max(maxX, row.position.x);
-            minZ = Math.min(minZ, row.position.z); maxZ = Math.max(maxZ, row.position.z);
-        }
-        const span = Math.max(maxX - minX, maxZ - minZ, 16);
-        const centerX = (maxX + minX) / 2, centerZ = (maxZ + minZ) / 2;
-        return {
-            points: candidates.slice(0, limit).map(row => ({ row,
-                x: 50 + 84 * (row.position.x - centerX) / span,
-                z: 50 + 84 * (row.position.z - centerZ) / span,
-            })),
-            total: candidates.length,
-            omitted: Math.max(0, candidates.length - limit),
-            bounds: { min_x: minX, max_x: maxX, min_z: minZ, max_z: maxZ },
-        };
+    function hasMapPosition(row) {
+        return Number.isInteger(row.dimension) && hasPosition(row)
+            && Math.abs(row.position.x) <= 2 ** 35 && Math.abs(row.position.z) <= 2 ** 35;
     }
-
     function healthChanges({ max = "", current = "", heal = false } = {}) {
         const changes = {};
         for (const [key, input] of [["max_health", max], ["current_health", heal ? "" : current]]) {
@@ -226,5 +247,5 @@
     }
 
     window.MCBEVillagerModel = { nameChanges, careerTierEditable, careerChanges, careerText, shortId, aliasKey, displayName, dimensionLabel, healthNumber, healthText, isInjured, hasPosition,
-        positionText, matchingRegions, regionText, filterRows, sortedRows, pageRows, mapPoints, healthChanges, normalizeRegion, snapshotIsStale, compareText };
+        positionText, matchingRegions, regionText, tierFilterValue, tradeLevel, tradeMatcher, filterRows, sortedRows, pageRows, hasMapPosition, healthChanges, normalizeRegion, snapshotIsStale, compareText };
 }());

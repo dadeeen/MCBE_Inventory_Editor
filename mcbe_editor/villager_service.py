@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import nbt, read_operation
+from . import item_data, nbt, read_operation
 from .backup import create_backup, prune_backups, remove_backup_after_aborted_write
 from .backup_consistency import source_snapshot
 from .bedrock_nbt import LOAD_KWARGS, SAVE_KWARGS
@@ -18,7 +18,7 @@ from .db import close_db_preserving_active_exception
 from .i18n import t
 from .service_errors import WriteOutcomeUnknownError, log_error_detail
 from .villager_career import CAREER_FIELDS
-from .villagers import HealthChangePlan, _scan, prepare_villager_changes
+from .villagers import HealthChangePlan, _scan_selection, _selection, prepare_villager_changes
 from .world import ensure_valid_world_path, read_world_experiment, read_world_metadata_file, world_fingerprint
 from .write_transaction import WritePlan, WriteState
 
@@ -82,7 +82,8 @@ def _read(service: Any, world_path: str, work: Callable[[Any], Any], *, expected
         try:
             read_operation.checkpoint("opening")
             db = service._open_db_readonly(world_path)
-            result = work(db)
+            with item_data.use_item_catalog(getattr(service, "item_catalog", None)):
+                result = work(db)
         finally:
             close_db_preserving_active_exception(db, context="Dorfbewohner lesen")
         _assert_revision(world_path, revision)
@@ -102,16 +103,9 @@ def scan(service: Any, world_path: str) -> dict[str, Any]:
 
 
 def map_players(service: Any, world_path: str, world_revision: str) -> dict[str, Any]:
-    def read_map(db: Any) -> list[dict[str, Any]]:
-        return [
-            {field: player[field] for field in ("player_key", "label", "position", "dimension")}
-            for player in service._scan_players(db)
-            if player.get("position") is not None and player.get("dimension") is not None
-        ]
-
     # Player markers describe the saved positions at map-open time. They do not
     # authorize edits or need to share the older villager scan's revision.
-    result, revision = _read(service, world_path, read_map)
+    result, revision = _read(service, world_path, service._map_players)
     return {"map_players": result, "world_revision": revision, "snapshot_stale": revision != world_revision}
 
 
@@ -176,7 +170,8 @@ def prepare_workspace_changes(db: Any, previews: list[dict]) -> HealthChangePlan
     # indexes and villagers once per validation phase, not once per preview.
     # The save path calls us again after acquiring the writer lock, with a new
     # scan; no discovery state is reused across that boundary.
-    snapshot = _scan(db) if previews else None
+    selected = (item for preview in previews for item in _selection(preview["selection"]))
+    snapshot = _scan_selection(db, selected) if previews else None
     for preview in previews:
         plan = prepare_villager_changes(db, preview["selection"], preview["changes"], _snapshot=snapshot)
         _assert_plan(plan, preview["plan_digest"])

@@ -77,12 +77,14 @@ class VillagerDirectory:
                 return cached
 
         reader = self._discovery.reader(db, token, for_players=False) if self._discovery is not None and self._max_entries > 0 else db
-        if isinstance(reader, DiscoveryReader) and reader.source is not None:
-            identities = native_actors.other_actor_ids(reader.source.items, villagers.VILLAGER_IDENTIFIERS)
-            scan, rows = villagers._scan(reader, other_actor_ids=identities)
-            scan.scanned_records = reader.source.total
-        else:
+        candidates = reader.entity_candidates() if isinstance(reader, DiscoveryReader) else None
+        if candidates is None:
             scan, rows = villagers._scan(reader)
+        else:
+            identities = native_actors.other_actor_ids(candidates, villagers.VILLAGER_IDENTIFIERS)
+            roots = native_actors.villager_map_roots(candidates, villagers.VILLAGER_IDENTIFIERS)
+            scan, rows = villagers._scan(reader, other_actor_ids=identities, map_roots=roots)
+            scan.scanned_records = reader.scanned_records
         result = villagers.scan_result(scan, rows)
         del result["villagers"]
         metadata = _encode(result)

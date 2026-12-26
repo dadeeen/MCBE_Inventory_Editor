@@ -260,6 +260,41 @@ test("main item editor rejects oversized text without changing the item or losin
   }
 });
 
+test("workspace save keeps the exact position and player revision of a staged horse", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const selected = { x: 12.5, y: 64, z: 8.5 };
+  const offset = { x: 4, y: -1, z: 0 };
+  const revision = "f".repeat(64);
+  await page.route("**/api/server_status", route => route.fulfill({ json: {
+    success: true, server_status: { status: "offline" }, write_gate: { allowed: true },
+  } }));
+  await page.route("**/api/mount/preview", route => route.fulfill({ json: {
+    success: true, can_create: true, create_available: true, player_revision: revision,
+    mount_type: "minecraft:horse", mount_label: "Pferd", placement_search: { radius: 6 },
+    selected_candidate_id: "east_4", selected_position: selected,
+    candidate_positions: [{ id: "east_4", ...selected, offset, safe_to_place: true }],
+  } }));
+  let submitted;
+  await page.route("**/api/workspace/save", route => {
+    submitted = route.request().postDataJSON().mounts;
+    return route.fulfill({ status: 400, json: { success: false, error: "Standplatz erneut prüfen." } });
+  });
+  await openDragFixture(page);
+  await page.evaluate(async () => {
+    const mounts = getMountController();
+    await mounts.loadPreview();
+    await mounts.queueMount();
+    await saveCurrentPlayer({ skipReview: true });
+  });
+  expect(submitted).toEqual([expect.objectContaining({
+    mount_type: "minecraft:horse", preferred_offset: offset, preview_position: selected,
+    preview_player_revision: revision, allow_unchecked_placement: false,
+  })]);
+  expect(await page.evaluate(() => getMountController().getPendingMounts())).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
 for (const withMounts of [false, true]) {
   test(`uncertain ${withMounts ? "mount" : "player"} save blocks all retries until reload`, async ({ page }) => {
     const errors = [];

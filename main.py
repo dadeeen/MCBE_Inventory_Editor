@@ -2045,6 +2045,7 @@ def villager_route_deps() -> villager_api_routes.VillagerRouteDeps:
 def player_route_deps() -> player_api_routes.PlayerRouteDeps:
     return player_api_routes.PlayerRouteDeps(
         app_config=APP_CONFIG,
+        storage_regions=lambda world_path: VILLAGER_PREFERENCES.read(world_path)["regions"],
         player_aliases=PLAYER_ALIASES,
         service=editor_service,
         jsonify=jsonify,
@@ -2190,6 +2191,20 @@ def player_state_transfer_preview():
 @service_mutation_guard
 def player_state_transfer():
     return player_api_routes.transfer_player_state(request_json_object(), player_route_deps())
+
+
+@app.route("/api/map/terrain", methods=["POST"])
+@rate_limit("read")
+@require_csrf
+def map_terrain():
+    return _run_world_read(player_api_routes.map_terrain)
+
+
+@app.route("/api/storage/scan", methods=["POST"])
+@rate_limit("read")
+@require_csrf
+def storage_scan():
+    return _run_world_read(player_api_routes.scan_storage)
 
 
 @app.route("/api/villagers/scan", methods=["POST"])

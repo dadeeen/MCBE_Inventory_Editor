@@ -40,6 +40,7 @@ if str(ROOT) not in sys.path:
 from mcbe_editor import nbt  # noqa: E402
 from mcbe_editor.bedrock_nbt import LOAD_KWARGS  # noqa: E402
 from mcbe_editor.db import ReadonlyLevelDbAdapter  # noqa: E402
+from mcbe_editor.discovery import actor_items  # noqa: E402
 from mcbe_editor.mount_write import ACTOR_PREFIX, SYNTHETIC_CREATABLE_MOUNT_TYPES  # noqa: E402
 
 # Known custom-name tags.  Never recorded, not even as a tag name.
@@ -64,10 +65,11 @@ def _scalar(value: Any) -> Any:
     return getattr(value, "py_data", None)
 
 
-def _is_baby(tag: nbt.CompoundTag, definitions: list[str]) -> bool:
-    if "IsBaby" in tag and int(_scalar(tag["IsBaby"]) or 0) == 1:
-        return True
-    return any("baby" in entry for entry in definitions)
+def _is_adult(tag: nbt.CompoundTag, definitions: list[str]) -> bool:
+    # An unreadable age flag is not evidence for an adult reference specimen.
+    if "IsBaby" in tag and _scalar(tag["IsBaby"]) != 0:
+        return False
+    return not any("baby" in entry for entry in definitions)
 
 
 def _definitions(tag: nbt.CompoundTag) -> list[str]:
@@ -113,18 +115,20 @@ def collect(world_path: Path) -> dict[str, list[dict[str, Any]]]:
     by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
     db = ReadonlyLevelDbAdapter(str(world_path / "db"))
     try:
-        for key, raw in db.iter_items():
-            if not (key.startswith(ACTOR_PREFIX) and len(key) == len(ACTOR_PREFIX) + 8):
+        for key, raw in actor_items(db):
+            if len(key) != len(ACTOR_PREFIX) + 8:
                 continue
             try:
                 tag = nbt.load(raw, **LOAD_KWARGS).tag
-            except Exception:
+            except nbt.NBTError:
+                continue
+            if not isinstance(tag, nbt.CompoundTag):
                 continue
             identifier = str(_scalar(tag.get("identifier")) or "")
             if identifier not in SYNTHETIC_CREATABLE_MOUNT_TYPES:
                 continue
             definitions = _definitions(tag)
-            if _is_baby(tag, definitions):
+            if not _is_adult(tag, definitions):
                 continue
             by_type[identifier].append(
                 {

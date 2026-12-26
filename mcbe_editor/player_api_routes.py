@@ -70,6 +70,7 @@ class PlayerRouteDeps:
     server_online_epoch: Callable[[], int]
     final_write_gate_blocked_error: type[Exception]
     player_aliases: PlayerAliases | None = None
+    storage_regions: Callable[[str], list[dict[str, Any]]] | None = None
 
 
 DOCKER_IMPORT_PATH_ERROR = "Spieler-Import ist im Docker-/LAN-Modus nur für .mcbe-player.zip-Dateien im Exportordner der geladenen Welt erlaubt."
@@ -142,6 +143,56 @@ def list_players(data: dict, deps: PlayerRouteDeps):
             details=public_error_text(exc),
             hints=deps.world_load_hints(exc),
         )
+
+
+def map_terrain(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
+    blocked = deps.require_world_db_access_allowed()
+    if blocked:
+        return blocked
+    try:
+        world_path = deps.json_string(data, "world_path")
+        revision = deps.json_string(data, "world_revision")
+        result = deps.service.map_terrain(world_path, revision, data)
+        return deps.jsonify({"success": True, **result})
+    except ReadStoppedError:
+        raise
+    except WorldChangedWhileReadingError as exc:
+        return _world_changed_response(exc, deps)
+    except ValueError as exc:
+        return deps.api_error(exc)
+    except Exception as exc:
+        deps.log_api_exception("map.terrain", exc)
+        return deps.api_error(t("Gelände nicht verfügbar."), 500)
+
+
+def scan_storage(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
+    blocked = deps.require_world_db_access_allowed()
+    if blocked:
+        return blocked
+    try:
+        world_path = deps.json_string(data, "world_path")
+        map_only = data.get("map_only") is True
+        result = deps.service.scan_storage(world_path, map_only=map_only)
+        if map_only:
+            fields = ("dimension", "position", "kind", "name", "pair")
+            points = [{key: row[key] for key in fields} for row in result["containers"]]
+            return deps.jsonify({"success": True, "world_revision": result["world_revision"], "points": points})
+        if deps.storage_regions is not None:
+            try:
+                result["regions"] = deps.storage_regions(world_path)
+            except (OSError, ValueError) as exc:
+                # Optional editor metadata must not hide a readable world.
+                deps.log_api_exception("storage.regions", exc)
+        return deps.jsonify({"success": True, **result})
+    except ReadStoppedError:
+        raise
+    except WorldChangedWhileReadingError as exc:
+        return _world_changed_response(exc, deps)
+    except ValueError as exc:
+        return deps.api_error(exc)
+    except Exception as exc:
+        deps.log_api_exception("storage.scan", exc)
+        return deps.api_error(t("Lager konnten nicht geladen werden."), 500, details=public_error_text(exc), hints=deps.world_load_hints(exc))
 
 
 def load_player(data: dict, deps: PlayerRouteDeps):

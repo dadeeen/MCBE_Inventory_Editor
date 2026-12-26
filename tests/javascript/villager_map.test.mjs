@@ -7,9 +7,10 @@ const load = (context, name) => vm.runInNewContext(readFileSync(`static/${name}.
 const plain = value => JSON.parse(JSON.stringify(value));
 const context = { window: {}, AbortController, Date, setTimeout, clearTimeout };
 load(context, "villager_model");
+load(context, "map_geometry");
 load(context, "villager_map");
 load(context, "villager_controller");
-const { fitCamera, zoomCamera } = context.window.MCBEVillagerMap;
+const { fitCamera, zoomCamera, groupsInView, groupCamera } = context.window.MCBEMapGeometry;
 const position = (x, z) => ({ position: { x, y: 64, z }, dimension: 0 });
 const worldAt = (camera, anchor) => ({ x: camera.x + (anchor.x - .5) * camera.span, z: camera.z + (anchor.z - .5) * camera.span });
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) <= 1e-12 * Math.max(1, Math.abs(expected)), `${actual} differs from ${expected}`);
@@ -53,6 +54,51 @@ test("portrait and wide maps fit all residents and zoom around the same world po
         close(pointX(view), pointX(zoomed));
         close(worldAt(view, anchor).z, worldAt(zoomed, anchor).z);
     }
+});
+
+test("50,000 residents are represented exactly once per viewport and stay reachable after zoom", () => {
+    const points = Array.from({ length: 50000 }, (_, i) => position(i % 250 - 155, Math.floor(i / 250) - 70));
+    for (const [width, height] of [[288, 400], [1100, 360]]) {
+        const aspect = width / height;
+        const overview = fitCamera(points, aspect);
+        for (const camera of [overview, { x: -72, z: 25, span: 40 }]) {
+            const groups = groupsInView(points, camera, width, height);
+            const expected = new Set(points.filter(({ position: p }) =>
+                Math.abs(p.x - camera.x) <= camera.span * aspect / 2 && Math.abs(p.z - camera.z) <= camera.span / 2));
+            const shown = groups.flatMap(group => group.rows);
+            assert.equal(shown.length, expected.size);
+            assert.deepEqual(new Set(shown), expected);
+            assert.ok(groups.length < 500);
+            for (const group of groups) {
+                if (group.rows.length < 2) continue;
+                const next = groupCamera(group, camera, aspect);
+                assert.ok(next.span < camera.span && next.span >= 4);
+                const inner = groupsInView(group.rows, next, width, height);
+                assert.equal(inner.reduce((total, g) => total + g.rows.length, 0), group.rows.length);
+            }
+        }
+    }
+});
+
+test("edge counts stay legible without shifting a lone pin or admitting points outside the viewport", () => {
+    const stack = [position(-50, 49), position(-49, 50)];
+    const [badge, single] = groupsInView([...stack, position(50, -49), position(50.001, -49)], { x: 0, z: 0, span: 100 }, 400, 400);
+    assert.deepEqual([...badge.rows], stack);
+    assert.ok(badge.x >= 18 && badge.y <= 382);
+    assert.equal(single.rows.length, 1);
+    assert.equal(single.x, 400);
+    assert.equal(single.y, 4);
+});
+
+test("stacked residents and unresolved groups at maximum zoom use the list", () => {
+    const camera = { x: 0, z: 0, span: 32 };
+    const stack = [position(1, -1), position(1, -1)];
+    stack[1].position.y += 8;
+    assert.equal(groupCamera({ rows: stack }, camera, 1), null);
+    const nearby = { rows: [...stack, position(1.01, -1)] };
+    const zoomed = groupCamera(nearby, camera, 1);
+    assert.equal(zoomed.span, 4);
+    assert.equal(groupCamera(nearby, zoomed, 1), null);
 });
 
 test("opposite supported coordinate extremes remain finite and fit in view", () => {

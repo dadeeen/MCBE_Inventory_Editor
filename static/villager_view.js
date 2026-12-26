@@ -32,6 +32,43 @@
         return `${typeof item.count === "number" ? `${item.count} × ` : ""}${String(item.name || t("Unbekannt"))}`;
     }
 
+    function tradeStack(stack) {
+        if (!stack) return "—";
+        const name = entry => window.MCBEI18n?.localizedPair?.(...(entry.names || [])).primary
+            || entry.names?.[0] || entry.name || (entry.id != null ? `#${entry.id}` : t("Unbekannt"));
+        const enchants = (stack.enchantments || []).map(ench => `${name(ench)} ${model.tradeLevel(ench.level)}`);
+        return `<span title="${esc(stack.name || "")}">${esc(stack.count ?? "—")} × ${esc(name(stack))}</span>`
+            + (enchants.length ? ` <span class="villager-enchantments">${esc(enchants.join(" · "))}</span>` : "");
+    }
+
+    function offerHtml(offer, row) {
+        if (offer.unsupported) return esc(t("Nicht eindeutig lesbar"));
+        const price = tradeStack(offer.buy_a) + (offer.buy_b ? " + " + tradeStack(offer.buy_b) : "");
+        const limited = Number.isInteger(row.trade_tier) && offer.tier > row.trade_tier;
+        const tier = limited ? t("Ab Stufe {tier}", { tier: offer.tier + 1 })
+            : Number.isInteger(offer.tier) ? t("Stufe {tier}", { tier: offer.tier + 1 }) : "";
+        const left = t("{count} übrig", { count: offer.remaining ?? "—" });
+        return `<strong>${tradeStack(offer.sell)}</strong>
+            <small class="villager-price">${esc(t("Gespeicherter Preis"))} · ${price}</small>
+            <small class="villager-stock${limited || offer.remaining === 0 ? " limited" : ""}" title="${esc(t("Nutzungen: {used} / {max}", { used: offer.uses ?? "—", max: offer.max_uses ?? "—" }))}">${esc([left, tier].filter(Boolean).join(" · "))}</small>`;
+    }
+
+    function tradeSummary(row, matches) {
+        if (!matches) return "";
+        const offers = (row.trades?.offers || []).filter(matches);
+        const extra = offers.length > 1 ? `<small>+ ${offers.length - 1}</small>` : "";
+        return offers.length ? `<div class="villager-trade-match">${offerHtml(offers[0], row)}${extra}</div>` : "";
+    }
+
+    function tradeDetailsHtml(row, open) {
+        const trades = row.trades || {}, offers = trades.offers || [];
+        return `<details id="villagerTradesDetails" class="villager-disclosure"${open ? " open" : ""}>
+            <summary>${esc(t("Handelsangebote ({count})", { count: trades.total ?? row.trade_count ?? 0 }))}</summary>
+            ${offers.length ? `<p class="villager-field-note">${esc(t("Gespeicherte Preise können im Spiel abweichen."))}</p>` : ""}
+            <ol class="villager-trades">${offers.map(offer => `<li>${offerHtml(offer, row)}</li>`).join("") || `<li>${esc(t("Keine lesbaren Handelsangebote gespeichert."))}</li>`}</ol>
+            ${trades.truncated ? `<p class="hint-text">${esc(t("Anzeige begrenzt; alle Originaldaten bleiben erhalten."))}</p>` : ""}</details>`;
+    }
+
     const chunkAssignmentMissing = row => row.issues?.some(issue => issue.code === "orphan_actor");
 
     function equipmentHtml(equipment = {}) {
@@ -74,7 +111,7 @@
             </details>`;
     }
 
-    function createVillagerView({ doc = document } = {}) {
+    function createVillagerView({ doc = document, loadTerrain, loadLayer } = {}) {
         const el = id => doc.getElementById(id);
         const text = (id, value) => {
             const node = el(id), next = String(value ?? "");
@@ -125,7 +162,7 @@
                     byId: new Map(state.rows.map(row => [row.id, row])),
                     injured: state.rows.filter(model.isInjured).length,
                     professions: labels(new Map(state.rows.map(row => [String(row.profession?.id ?? "unknown"), t(row.profession?.label || "Unbekannt")]))),
-                    tiers: [...new Map(state.rows.map(row => [String(row.trade_tier ?? "unknown"), t(row.trade_tier_label || "Unbekannt")]))].sort((a, b) => Number(a[0]) - Number(b[0])),
+                    tiers: [...new Map(state.rows.map(row => [model.tierFilterValue(row), t(row.trade_tier_label || "Unbekannt")]))].sort((a, b) => model.compareText(a[0], b[0])),
                     dimensions: labels(new Map(state.rows.map(row => [String(row.dimension ?? "unknown"), model.dimensionLabel(row.dimension)]))),
                     mapPlayers: null, knownDimensions: null,
                     filterKey: "", filtered: [], filteredIds: new Set(), regionCounts: null,
@@ -175,24 +212,27 @@
             const chips = [];
             const selectedLabel = (values, value) => values.find(entry => entry[0] === value)?.[1] || value;
             if (state.filters.query.trim()) chips.push(["query", t("Suche: {query}", { query: state.filters.query.trim() })]);
+            if (state.filters.trade?.trim()) chips.push(["trade", t("Handelsangebot") + " · " + state.filters.trade.trim()]);
             if (state.filters.profession) chips.push(["profession", selectedLabel(professions, state.filters.profession)]);
             if (state.filters.region) chips.push(["region", selectedLabel(regions, state.filters.region)]);
             if (state.filters.tier) chips.push(["tier", selectedLabel(tiers, state.filters.tier)]);
             if (state.filters.dimension) chips.push(["dimension", selectedLabel(dimensions, state.filters.dimension)]);
             if (state.filters.injured) chips.push(["injured", t("Nur Verletzte")]);
             if (state.filters.editable) chips.push(["editable", t("Nur bearbeitbare")]);
+            if (state.filters.missingJob) chips.push(["missingJob", t("Ohne Arbeitsplatz")]);
             html("villagerActiveFilters", chips.map(([key, label]) => `<button type="button" class="villager-filter-chip" data-action="remove-filter" data-filter="${key}" aria-label="${esc(t("Filter entfernen: {filter}", { filter: label }))}">${esc(label)}<span aria-hidden="true">×</span></button>`).join(""));
             show("villagerActiveFilters", chips.length > 0);
             show("villagerResetFilters", chips.length > 0);
-            const extra = Number(!!state.filters.tier) + Number(!!state.filters.dimension) + Number(state.filters.editable);
+            const extra = ["tier", "dimension", "editable", "missingJob"].filter(key => state.filters[key]).length;
             text("villagerMoreFilterCount", extra);
             show("villagerMoreFilterCount", extra > 0);
         }
         function renderRows(state, page, info) {
             const body = el("villagerRows");
             if (!body) return;
-            const key = `${info.generation}/${page.rows.map(row => row.id).join("\0")}`;
+            const key = JSON.stringify([info.generation, state.filters.trade, page.rows.map(row => row.id)]);
             if (key !== renderedPageKey) {
+                const matches = model.tradeMatcher(state.filters.trade);
                 const active = doc.activeElement;
                 const focusedId = body.contains(active) ? active?.dataset?.id : null;
                 const focusedAction = focusedId ? active.dataset.action : null;
@@ -201,13 +241,15 @@
                     const alias = state.preferences.aliases[model.aliasKey(row)];
                     const regions = model.matchingRegions(row, state.preferences.regions).map(region => region.name).join(", ");
                     const profession = `${t(row.profession?.label || "Unbekannt")} · ${t(row.trade_tier_label || "—")}`;
-                    const notes = [!row.editable && !row.inventory_editable && !row.name_editable && !row.career_editable ? t("Nur lesen") : "", row.is_baby === true ? t("Kind") : ""].filter(Boolean).join(" · ");
+                    const notes = [!row.editable && !row.inventory_editable && !row.name_editable && !row.career_editable ? t("Nur lesen") : "",
+                        row.is_baby === true ? t("Kind") : "", row.missing_workstation ? t("Ohne Arbeitsplatz") : ""].filter(Boolean).join(" · ");
                     return `<tr data-villager-id="${esc(row.id)}">
                         <td><label class="villager-row-check"><input type="checkbox" data-action="select" data-id="${esc(row.id)}" aria-label="${esc(t("{name} markieren", { name }))}"></label></td>
                         <td><button type="button" class="villager-name" data-action="detail" data-id="${esc(row.id)}" aria-controls="villagerDetail" aria-expanded="false">${esc(name)}</button>
                             ${alias && alias !== name ? `<small>${esc(t("Editor-Alias"))}: ${esc(alias)}</small>` : ""}
                             <small class="villager-mobile-profession">${esc(profession)}</small>
                             <small class="villager-mobile-location">${esc(regions ? `${regions} · ` : "")}<code>${esc(model.positionText(row))}</code> · ${esc(model.dimensionLabel(row.dimension))}</small>
+                            ${tradeSummary(row, matches)}
                             ${notes ? `<span class="villager-row-note">${esc(notes)}</span>` : ""}
                             ${chunkAssignmentMissing(row) ? `<span class="villager-orphan-badge">${esc(t("Chunk-Zuordnung fehlt"))}</span>` : ""}</td>
                         <td>${esc(t(row.profession?.label || "Unbekannt"))}<small>${esc(t(row.trade_tier_label || "—"))}</small></td>
@@ -242,9 +284,10 @@
             el("villagerSortDirection")?.setAttribute("aria-label", state.direction === "desc" ? t("Aufsteigend sortieren") : t("Absteigend sortieren"));
         }
         function renderMap(state, info) {
-            if (!state.mapOpen) { mapView?.deactivate(); return; }
+            const workflow = doc.body?.dataset?.workflowView;
+            if (!state.mapOpen || (workflow && workflow !== "villagers")) { mapView?.deactivate(); return; }
             if (!el("villagerMap")) return;
-            mapView ||= window.MCBEVillagerMap.createVillagerMap({ doc });
+            mapView ||= window.MCBEVillagerMap.createVillagerMap({ doc, loadTerrain, loadLayer });
             mapView.render(state, info);
             const filter = state.filters.dimension;
             const conflict = !!filter && String(filter) !== String(state.mapDimension);
@@ -424,6 +467,10 @@
             show("villagerDetail", !!state.activeId);
             if (state.detail) {
                 text("villagerDetailTitle", model.displayName(state.detail, state.preferences.aliases));
+                const matches = model.tradeMatcher(state.filters.trade);
+                el("villagerTradesDetails")?.querySelectorAll("li").forEach((item, index) => {
+                    item.classList.toggle("is-match", !!matches?.(state.detail.trades?.offers?.[index]));
+                });
                 const names = model.matchingRegions(state.detail, state.preferences.regions).map(region => region.name).join(", ");
                 text("villagerDetailRegion", names);
                 show("villagerDetailRegion", !!names);
@@ -469,8 +516,16 @@
                 return;
             }
             const region = model.matchingRegions(row, state.preferences.regions).map(item => item.name).join(", ");
+            const sites = [
+                row.workstation && t("Arbeitsplatz") + " · " + model.positionText({ position: row.workstation }),
+                row.missing_workstation && t("Ohne Arbeitsplatz"),
+                row.bed && t("Bett") + " · " + model.positionText({ position: row.bed }),
+            ].filter(Boolean);
+            if (sites.length) content += `<div class="villager-detail-location">${sites.map(s => `<span>${esc(s)}</span>`).join("")}</div>`;
             content += `<div class="villager-detail-location"><span id="villagerDetailRegion"${region ? "" : " hidden"}>${esc(region)}</span><span id="villagerDetailPosition">${esc(model.dimensionLabel(row.dimension))} · ${esc(model.positionText(row))}</span><button type="button" class="btn-text" data-action="copy-position"${!model.hasPosition(row) ? " disabled" : ""}>${esc(t("Koordinaten kopieren"))}</button></div>`;
             if (chunkAssignmentMissing(row)) content += `<p id="villagerIntegrityNotice" class="villager-notice warning"><strong>${esc(t("Chunk-Zuordnung fehlt"))}</strong><br>${esc(t("Die Bewohnerdaten sind lesbar, aber keinem gespeicherten Chunk zugeordnet. Name, Gesundheit und Vorräte bleiben schreibgeschützt."))}</p>`;
+            const tradeSearch = state.filters?.trade?.trim();
+            if (tradeSearch) content += tradeDetailsHtml(row, true);
             content += `<form id="villagerNameForm" class="villager-name-form">
                 <div class="villager-detail-section-heading"><label for="villagerName">${esc(t("Name in Minecraft"))}</label><span id="villagerNameDirty" class="villager-draft-status" hidden>${esc(t("Ungespeichert"))}</span></div>
                 <input id="villagerName" value="${esc(row.name || "")}" placeholder="${esc(t("Ohne Namen"))}" autocomplete="off"${!row.name_editable ? " disabled" : ""}>
@@ -509,9 +564,8 @@
                 <p class="hint-text">${esc(t("Nur im Editor sichtbar. Der Minecraft-Name bleibt erhalten."))}</p>
                 ${aliasKey ? "" : `<p class="villager-field-note">${esc(t("Für diesen Dorfbewohner ist keine eindeutige, dauerhafte Kennung verfügbar. Ein Editor-Alias kann deshalb nicht sicher gespeichert werden."))}</p>`}
                 <form id="villagerAliasForm" class="villager-alias-form"><label for="villagerAlias">${esc(t("Editor-Alias"))}</label><input id="villagerAlias" maxlength="80" value="${esc(aliasKey ? state.preferences.aliases[aliasKey] || "" : "")}" placeholder="${esc(t("Optionaler Editor-Alias"))}"${state.readOnly || !aliasKey ? " disabled" : ""}><button type="submit" id="villagerAliasSave" class="btn btn-secondary btn-sm">${esc(t("Speichern"))}</button><span id="villagerAliasDirty" class="villager-draft-status" hidden>${esc(t("Ungespeichert"))}</span></form></details>`;
-            const trades = row.trades || {};
             content += window.MCBEVillagerInventory.editorHtml(row.inventory);
-            content += `<details id="villagerTradesDetails" class="villager-disclosure"><summary>${esc(t("Handelsangebote ({count})", { count: trades.total ?? row.trade_count ?? 0 }))}</summary><ol class="villager-trades">${(trades.offers || []).map(offer => `<li><strong>${esc(itemText(offer.buy_a))}${offer.buy_b ? ` + ${esc(itemText(offer.buy_b))}` : ""} → ${esc(itemText(offer.sell))}</strong><small>${esc(t("Nutzungen: {used} / {max}", { used: offer.uses ?? "—", max: offer.max_uses ?? "—" }))}${offer.tier !== null && offer.tier !== undefined ? ` · ${esc(t("Stufe {tier}", { tier: offer.tier + 1 }))}` : ""}</small></li>`).join("") || `<li>${esc(t("Keine lesbaren Handelsangebote gespeichert."))}</li>`}</ol>${trades.truncated ? `<p class="hint-text">${esc(t("Anzeige begrenzt; alle Originaldaten bleiben erhalten."))}</p>` : ""}</details>`;
+            if (!tradeSearch) content += tradeDetailsHtml(row, false);
             const equipment = row.equipment || {};
             content += equipmentHtml(equipment);
             const facts = [

@@ -15,7 +15,7 @@ def test_direction_scan_prefers_unchecked_over_blocked_fallback(monkeypatch) -> 
         "blickrichtung_4": False,
     }
 
-    monkeypatch.setattr(mount_placement, "_distance_candidates", lambda _candidate, _max_radius: candidates)
+    monkeypatch.setattr(mount_placement, "_distance_candidates", lambda _candidate, _max_radius, _player_position: candidates)
 
     def fake_vertical_probe(_db, candidate, _dimension_id, **_kwargs):
         return {
@@ -43,7 +43,7 @@ def test_direction_scan_reports_blocked_only_when_all_attempts_are_blocked(monke
         {"id": "rechts_3", "distance": 3.0},
     ]
 
-    monkeypatch.setattr(mount_placement, "_distance_candidates", lambda _candidate, _max_radius: candidates)
+    monkeypatch.setattr(mount_placement, "_distance_candidates", lambda _candidate, _max_radius, _player_position: candidates)
 
     def fake_vertical_probe(_db, candidate, _dimension_id, **_kwargs):
         return {**candidate, "safe_to_place": False, "warning": "blocked"}

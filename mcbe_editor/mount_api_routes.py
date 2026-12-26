@@ -7,6 +7,7 @@ and delegates preview/write work to the mount domain helpers.
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -23,18 +24,20 @@ from .api_errors import (
 )
 from .bedrock_nbt import load_player_nbt
 from .db import close_db_preserving_active_exception
+from .entities import entity_position, scalar_integer
 from .i18n import t
 from .mount_placement import mark_preview_probe_failed, placement_safety_from_preview, refine_preview_placement, validate_selected_placement
 from .mount_write import (
     CREATE_MODE_SYNTHETIC_FULL,
     MOUNT_WRITE_LABELS,
+    StagedMountDbView,
     build_horse_mount_record,
     create_horse_mount_with_service,
     mount_owner_unique_id_from_player,
     normalize_create_mode,
     validate_horse_mount_write,
 )
-from .mounts import OVERWORLD_DIMENSION_ID, build_mount_preview
+from .mounts import build_mount_preview, dimension_allows_create, mount_collision_height, mount_collision_width
 from .players import decode_player_key
 from .service_errors import WriteOutcomeUnknownError, public_error_text
 
@@ -75,62 +78,6 @@ class MountRouteDeps:
     server_guard_snapshot: Callable[[], dict[str, object]] = _default_server_guard_snapshot
 
 
-def _tag_value(value: Any, fallback: Any = None) -> Any:
-    if value is None:
-        return fallback
-    data = getattr(value, "py_data", None)
-    if data is not None:
-        return data
-    data = getattr(value, "value", None)
-    if data is not None and not callable(data):
-        return data
-    return fallback
-
-
-def _finite_float(value: Any) -> float | None:
-    try:
-        result = float(value)
-    except (TypeError, ValueError):
-        return None
-    if result != result or result in (float("inf"), float("-inf")):
-        return None
-    return result
-
-
-def _read_float_list(player_tag: Any, tag_name: str, limit: int) -> list[float] | None:
-    try:
-        value = player_tag.get(tag_name)
-    except AttributeError:
-        return None
-    if not isinstance(value, nbt.ListTag):
-        return None
-    result: list[float] = []
-    for item in list(value)[:limit]:
-        number = _finite_float(_tag_value(item))
-        if number is None:
-            return None
-        result.append(number)
-    return result if result else None
-
-
-def _read_int_tag(player_tag: Any, *tag_names: str) -> int | None:
-    for tag_name in tag_names:
-        try:
-            value = player_tag.get(tag_name)
-        except AttributeError:
-            continue
-        if not isinstance(value, (nbt.ByteTag, nbt.ShortTag, nbt.IntTag, nbt.LongTag)):
-            continue
-        data = _tag_value(value)
-        if isinstance(data, bool):
-            continue
-        try:
-            return int(data)
-        except (TypeError, ValueError):
-            continue
-    return None
-
-
 def _mount_player_snapshot(deps: MountRouteDeps, world_path: str, encoded_player_key: str, *, tamed: bool = False) -> dict[str, Any]:
     """Derive editability, placement and revision from one fresh player record."""
 
@@ -149,16 +96,21 @@ def _mount_player_snapshot(deps: MountRouteDeps, world_path: str, encoded_player
         player_tag = named_tag.tag if named_tag is not None else load_player_nbt(player_bytes).tag
         if tamed:
             mount_owner_unique_id_from_player(player_tag)
-        position = _read_float_list(player_tag, "Pos", 3)
-        if position is None or len(position) != 3:
+        position = entity_position(player_tag)
+        if position is None:
             raise ValueError("Spielerposition fehlt oder ist ungültig. Mount-Vorschau wurde sicherheitshalber abgebrochen.")
-        rotation = _read_float_list(player_tag, "Rotation", 2)
-        dimension_id = _read_int_tag(player_tag, "DimensionId", "dimension_id", "dimension")
-        stats: dict[str, Any] = {"pos": position}
-        if rotation is not None:
-            stats["rotation"] = rotation
-        if dimension_id is not None:
-            stats["dimension_id"] = dimension_id
+        stats: dict[str, Any] = {"pos": [position[axis] for axis in ("x", "y", "z")]}
+        rotation = player_tag.get("Rotation")
+        if (
+            isinstance(rotation, nbt.ListTag)
+            and len(rotation) in (1, 2)
+            and all(isinstance(value, (nbt.FloatTag, nbt.DoubleTag)) and math.isfinite(value.py_data) for value in rotation)
+        ):
+            stats["rotation"] = [value.py_data for value in rotation]
+        # A conflicting or unreadable alias makes the dimension unknown.
+        dimensions = {scalar_integer(player_tag[key]) for key in ("DimensionId", "dimension_id", "dimension") if key in player_tag}
+        if len(dimensions) == 1 and None not in dimensions:
+            stats["dimension_id"] = dimensions.pop()
         return {"player": player, "stats": stats, "player_revision": hashlib.sha256(player_bytes).hexdigest()}
     except ValueError:
         raise
@@ -207,12 +159,30 @@ def _preview_from_request(data: dict, deps: MountRouteDeps):
     return world_path, player_key, result
 
 
-def _require_overworld_context(preview: dict[str, Any]) -> None:
-    dimension_id = preview.get("dimension_id")
-    if isinstance(dimension_id, bool):
-        return
-    if isinstance(dimension_id, int) and dimension_id != OVERWORLD_DIMENSION_ID:
+def _validate_mount_selection(data: dict[str, Any], preview: dict[str, Any], *, workspace_revision: str | None = None) -> None:
+    if not dimension_allows_create(preview.get("dimension_id")):
         raise ValueError("Mount-Create ist aktuell nur im Overworld-Kontext erlaubt. Wechsle vor dem Erzeugen in die Overworld.")
+    # Client values are assertions only. The fresh player snapshot and bounded
+    # offset determine the actual position used by the locked terrain check.
+    if ("preview_player_revision" in data and data["preview_player_revision"] != preview["player_revision"]) or (
+        isinstance(workspace_revision, str) and workspace_revision.strip().lower() != preview["player_revision"]
+    ):
+        raise ValueError(t("Der Spielerstand passt nicht zur Mount-Vorschau. Bitte lade den Spieler neu und prüfe den Standplatz erneut."))
+    if "preview_position" in data:
+        position = data["preview_position"]
+        if not isinstance(position, dict) or position != preview["selected_position"] or any(type(value) not in (int, float) for value in position.values()):
+            raise ValueError(t("Der Standplatz stimmt nicht mit der Mount-Vorschau überein. Bitte prüfe ihn erneut."))
+
+
+def _mounts_overlap(first: dict[str, Any], second: dict[str, Any]) -> bool:
+    """Compare the exact planned boxes. Touching a face is allowed."""
+    a, b = first["selected_position"], second["selected_position"]
+    min_separation = (mount_collision_width(first["mount_type"]) + mount_collision_width(second["mount_type"])) / 2
+    return (
+        abs(a["x"] - b["x"]) < min_separation
+        and abs(a["z"] - b["z"]) < min_separation
+        and -mount_collision_height(first["mount_type"]) < a["y"] - b["y"] < mount_collision_height(second["mount_type"])
+    )
 
 
 def _allow_unchecked_placement(data: dict[str, Any]) -> bool:
@@ -283,7 +253,7 @@ def create_mount(data: dict, deps: MountRouteDeps):
         tamed = _strict_boolean(data, "tamed")
         if not preview.get("create_available"):
             raise ValueError("Create ist für diesen Mount-Typ oder diese Dimension aktuell deaktiviert.")
-        _require_overworld_context(preview)
+        _validate_mount_selection(data, preview)
         placement_safety = placement_safety_from_preview(preview)
         if placement_safety.get("safe_to_place") is False:
             raise ValueError(str(placement_safety.get("message") or "Das Mount kann an der gewählten Position nicht sicher platziert werden."))
@@ -397,24 +367,6 @@ def create_mount(data: dict, deps: MountRouteDeps):
         return deps.api_error(t("Fehler beim experimentellen Erzeugen des Mounts: {error}", error=public_error_text(exc)), 500)
 
 
-class _StagedMountDbView:
-    def __init__(self, db):
-        self.db = db
-        self.writes: dict[bytes, bytes] = {}
-
-    def get(self, key: bytes) -> bytes:
-        if key in self.writes:
-            return self.writes[key]
-        return self.db.get(key)
-
-    def iter_items(self):
-        staged_keys = set(self.writes)
-        for key, value in self.db.iter_items():
-            if key not in staged_keys:
-                yield key, value
-        yield from self.writes.items()
-
-
 def save_workspace(data: dict, deps: MountRouteDeps, player_deps, villager_deps=None):
     blocked = deps.require_world_write_allowed()
     if blocked:
@@ -525,7 +477,6 @@ def save_workspace(data: dict, deps: MountRouteDeps, player_deps, villager_deps=
             return deps.jsonify(result), 200 if result["success"] else 500
 
         specs = []
-        positions = set()
         for mount in mounts:
             if not isinstance(mount, dict):
                 raise ValueError("Jeder Mount-Entwurf muss ein Objekt sein.")
@@ -533,17 +484,18 @@ def save_workspace(data: dict, deps: MountRouteDeps, player_deps, villager_deps=
             _world_path, _player_key, preview = _preview_from_request(request_data, deps)
             if not preview.get("create_available"):
                 raise ValueError("Create ist für diesen Mount-Typ oder diese Dimension aktuell deaktiviert.")
-            _require_overworld_context(preview)
+            _validate_mount_selection(request_data, preview, workspace_revision=data.get("base_revision"))
             placement_safety = placement_safety_from_preview(preview)
             if placement_safety.get("safe_to_place") is False:
                 raise ValueError(str(placement_safety.get("message") or "Ein vorgemerkter Mount ist nicht sicher platzierbar."))
             if placement_safety.get("safe_to_place") is None and not _allow_unchecked_placement(request_data):
                 raise ValueError(t("Speichern abgelehnt: Eine Mount-Position ist ungeprüft und nicht explizit bestätigt."))
-            position = preview.get("selected_position") or {}
-            position_key = tuple(round(float(position.get(axis)), 3) for axis in ("x", "y", "z"))
-            if position_key in positions:
-                raise ValueError(t("Speichern abgelehnt: Zwei Mounts verwenden dieselbe Position."))
-            positions.add(position_key)
+            for spec in specs:
+                previous = spec["preview"]
+                if previous["selected_position"] == preview["selected_position"]:
+                    raise ValueError(t("Speichern abgelehnt: Zwei Mounts verwenden dieselbe Position."))
+                if _mounts_overlap(previous, preview):
+                    raise ValueError(t("Zwei vorgemerkte Mounts würden sich überlappen. Wähle weiter auseinanderliegende Standplätze."))
             specs.append(
                 {
                     "preview": preview,
@@ -556,12 +508,15 @@ def save_workspace(data: dict, deps: MountRouteDeps, player_deps, villager_deps=
             )
 
         def build_extra_batch(db, decoded_player_key):
-            staged = _StagedMountDbView(db)
             villager_service.assert_career_world_allowed(world_path, previews=previews)
             fresh_villagers = villager_service.prepare_workspace_changes(db, previews) if previews else None
             if fresh_villagers:
                 villager_service._assert_plan(fresh_villagers, villager_service.plan_digest(villager_plan))
-                staged.writes.update(fresh_villagers.writes)
+            staged = StagedMountDbView(
+                db,
+                templates=any(spec["create_mode"] != CREATE_MODE_SYNTHETIC_FULL and spec["preview"].get("mount_type") == "minecraft:horse" for spec in specs),
+                initial_writes=fresh_villagers.writes if fresh_villagers else None,
+            )
             player_tag = load_player_nbt(deps.service._read_player(db, decoded_player_key)).tag
             owner_unique_id = mount_owner_unique_id_from_player(player_tag) if any(spec["tamed"] for spec in specs) else None
             records = []
@@ -580,8 +535,7 @@ def save_workspace(data: dict, deps: MountRouteDeps, player_deps, villager_deps=
                     tamed=tamed,
                     owner_unique_id=owner_unique_id if tamed else None,
                 )
-                staged.writes[record.actor_key] = record.actor_value
-                staged.writes[record.digp_key] = record.digp_value
+                staged.add_mount(record)
                 records.append(record)
                 results.append(
                     {

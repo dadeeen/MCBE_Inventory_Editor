@@ -55,7 +55,7 @@ A lost response can be retried under the same ID. The original request order
 and server guard still apply. Saving a player or alias invalidates retries
 for that player and the world’s player list.
 
-### Optional native player discovery
+### Optional native world scans
 
 Both Windows release ZIPs and the Docker image include `mcbe-scan`. For a source checkout, install stable
 Rust and run `python scripts/build_scan.py`. This builds the locked dependencies
@@ -63,26 +63,73 @@ and places the executable, checksum and licenses in `native/scan/bin`.
 Only use a trusted build. The Windows app also checks the executable against
 an embedded digest. Set `MCBE_NATIVE_SCAN=0` to use Python.
 
-Python owns all database handles. It sends checksum-verified blocks to the
-helper over pipes, merges the results with other levels and the write-ahead
-log, and classifies players. On the map, the helper can also validate
-non-villager records. Python checks possible villagers and duplicate IDs.
+Python owns all database handles. It sends checksum-verified blocks from the
+largest eligible level to the helper over pipes. Rust filters player and
+entity candidates, keeping the newest version of each key across block
+groups. Python merges the results with other levels and the write-ahead
+log, preserving deletions and stream order for ties.
+
+Storage uses a separate read-only request to filter block entity keys
+(9 or 13 bytes ending in `0x31`). After the merge, Python validates the
+concatenated NBT roots, extracts storage fields and pairs adjacent chests
+across chunk boundaries. A single lead reference to an otherwise unpaired
+half requires a unique claim, matching chest blocks, and matching facing
+perpendicular to the pair axis. A free half may still carry `forceunpair`.
+
+Both maps request a world-aligned Overworld rectangle. Up to 16 × 16 chunks,
+the editor looks up surface blocks using Data3D heights and the first block
+layer. Wider views combine Data3D (`0x2b`) with the first disk palette of
+Overworld subchunks (`0x2f`). Rust and the Python fallback sample both the
+height boundary and the block below it, preferring the upper visible block.
+Each chunk and its sixteen 4 × 4 cells store a mean height, a water count
+and a building material count. Each value saturates at 255. A zero height
+means no data. Keep the material lists in `terrain.rs` and `block_layer.py`
+in sync. If a height or section from another level or the WAL wins the
+merge, Python recomputes that chunk from the winning records.
+
+Both maps share a single in-memory snapshot
+keyed by the read-only database content token. It holds up to 500,000 chunks
+in at most 32,768 sparse tiles of 32 × 32 chunks. If either limit is exceeded,
+the cache remembers that result for the snapshot. Detail views still work.
+Overview requests return at most 512 × 512 pixels. Extra layers use the other tab's scan with
+`map_only: true`, returning positions and labels for the same world revision.
+Test with `python -m pytest tests/test_storage.py tests/test_storage_workflow.py tests/test_map_terrain.py tests/test_native_discovery.py -q`.
+
+Either the player list or the villager map can start an actor scan. Standalone
+equine template searches and the mount reference export use the same actor
+filter. For larger batches, Rust validates complete actor NBT and returns
+the location of each UniqueID. For the map it also extracts the fields
+needed for identity, health, trades, equipment and inventory checks. Keep
+the field selection in `actors.rs` in sync with `villagers._project`,
+including trade costs, uses, and enchantments. The map joins village
+`_POI` records to verified `_DWELLERS` membership by owner ID and dimension.
+Conflicting claims never establish a job site or bed.
+Python checks duplicate IDs and determines editability. Details and revisions
+use the original bytes. Change previews scan a fresh database view, decoding
+the full selected actors and checking identities across the entire world.
+Writes use Python and repeat the checks under the writer lock.
 Unsupported data, invalid responses or a 20-second timeout trigger Python
 fallback. Cancellation and database errors stop the read.
 
 Keep the Rust candidate filter a superset of the Python filters. Check changes
 with `cargo test --locked --manifest-path native/scan/Cargo.toml` and, after
-building the helper, `python -m pytest tests/test_native_discovery.py tests/test_native_actors.py -q`.
+building the helper, `python -m pytest tests/test_native_discovery.py tests/test_native_actors.py tests/test_native_villager_maps.py -q`.
 
 ### Python discovery and shared scan results
 
 Both the Rust scanner and Python 3.14 parallel discovery require at least three
-available CPUs and a non-overlapping LevelDB level of at least 96 MiB.
+available CPUs and a non-overlapping LevelDB level. The minimum level size
+is 2 MiB for Rust terrain scans and 96 MiB for other scans. For levels of
+96 MiB or more, terrain requests wait up to one second for a busy scanner
+before falling back to Python. The wait supports cancellation.
 A completed scan can keep up to 100,000 candidate records within 48 MiB for
 the other view to use once. The database state must still match.
 
 Before writes, Python checks known player keys directly and scans unfamiliar
 targets afresh. Villager previews and writes always use fresh entity data.
+Mount creation finds the highest actor key and any required template in
+one pass under the write lock. Later mounts in the same batch see previously
+staged actors and chunk indexes without rescanning the world.
 
 ### Read job lifecycle
 

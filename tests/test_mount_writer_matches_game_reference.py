@@ -15,13 +15,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 from mcbe_editor import nbt
 import pytest
 
-from mcbe_editor.bedrock_nbt import LOAD_KWARGS
+from mcbe_editor.bedrock_nbt import LOAD_KWARGS, SAVE_KWARGS
 from mcbe_editor.mount_profile import PROFILE_MODE_CUSTOM
 from mcbe_editor.mount_write import SYNTHETIC_CREATABLE_MOUNT_TYPES, build_horse_actor_nbt
+from scripts import export_mount_reference
 
 REFERENCE_PATH = Path(__file__).parent / "fixtures" / "mount_reference.json"
 # Tags whose value is world- or specimen-specific; presence is checked, value is not.
@@ -47,6 +49,19 @@ MOUNT_TYPES = sorted(REFERENCE["mounts"])
 
 def test_reference_covers_every_type_the_writer_can_create() -> None:
     assert set(MOUNT_TYPES) == set(SYNTHETIC_CREATABLE_MOUNT_TYPES)
+
+
+def test_reference_export_skips_invalid_roots_and_age_flags(tmp_path) -> None:
+    invalid = _written_tag("minecraft:horse")
+    invalid["IsBaby"] = nbt.StringTag("unknown")
+    roots = [nbt.IntTag(1), invalid, _written_tag("minecraft:horse")]
+    with patch.object(export_mount_reference, "ReadonlyLevelDbAdapter") as reader:
+        reader.return_value.iter_items.return_value = [
+            (b"actorprefix" + i.to_bytes(8, "big"), nbt.NamedTag(root).save_to(**SAVE_KWARGS)) for i, root in enumerate(roots, 1)
+        ]
+        collected = export_mount_reference.collect(tmp_path)
+    assert len(collected["minecraft:horse"]) == 1
+    reader.return_value.close.assert_called_once()
 
 
 @pytest.mark.parametrize("mount_type", MOUNT_TYPES)

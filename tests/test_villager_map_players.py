@@ -5,12 +5,14 @@ from pathlib import Path
 import pytest
 
 from mcbe_editor import nbt, villager_service
-from mcbe_editor.bedrock_nbt import SAVE_KWARGS
+from mcbe_editor.bedrock_nbt import LOAD_KWARGS, SAVE_KWARGS
 from mcbe_editor.leveldb_writer import LevelDbWriter
 from mcbe_editor.players import classify_player_record, encode_player_key
 from mcbe_editor.services import BedrockEditorService
+from tests.test_villager_sites import BASE, owner
 from tests.test_villager_workflow import villager_world as villager_world
 from tests.test_villager_workflow import villager_client as villager_client
+from tests.test_villagers import dwellers
 
 
 def _player(*, position=(24.0, 70.0, -40.0), dimension=0):
@@ -116,6 +118,43 @@ def test_map_reads_current_player_markers_without_writes_or_requiring_a_villager
     assert moved["position"] == {"x": 100.0, "y": 80.0, "z": -200.0}
     assert moved["dimension"] == 2
     assert second["world_revision"] != first["world_revision"]
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_villager_map_layer_exposes_only_locatable_residents_and_verified_sites(villager_client, villager_world, missing):
+    world, records = villager_world
+    _, second = [key for key in records if key.startswith(b"actorprefix")]
+    actor = nbt.load(records[second], **LOAD_KWARGS).tag
+    if missing:
+        del actor["Pos"]
+    else:
+        actor["Pos"][2] = nbt.FloatTag(-(2**36))
+    uid = 9007199254740993
+    _write(
+        world,
+        {
+            second: _bytes(actor),
+            BASE + b"DWELLERS": dwellers(uid),
+            BASE + b"POI": _bytes(nbt.CompoundTag({"POI": nbt.ListTag([owner(uid)])})),
+        },
+    )
+    scan = villager_client.post("/api/villagers/scan", json={"world_path": world}).get_json()
+    assert len(scan["villagers"]) == 2
+    response = villager_client.post("/api/villagers/scan", json={"world_path": world, "map_only": True})
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "success": True,
+        "world_revision": scan["world_revision"],
+        "points": [
+            {
+                "dimension": 0,
+                "name": "Bibliothekar",
+                "position": {"x": 1, "y": 64, "z": 1},
+                "bed": {"x": 6, "y": 65, "z": -22},
+                "workstation": {"x": 8, "y": 65, "z": -22},
+            }
+        ],
+    }
 
 
 def test_scan_never_discovers_players_and_map_route_keeps_scan_context_and_csrf(villager_client, villager_world, monkeypatch):

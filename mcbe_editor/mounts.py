@@ -63,7 +63,6 @@ ENTITY_FOOT_Y_FROM_PLAYER_Y = -1.62
 MIN_PLACEMENT_RADIUS = 2
 DEFAULT_PLACEMENT_RADIUS = 6
 MAX_PLACEMENT_RADIUS = 16
-MAX_PLACEMENT_CANDIDATES = 4
 
 
 @dataclass(frozen=True)
@@ -134,7 +133,7 @@ def mount_collision_height(mount_type: str) -> float:
 
 
 def dimension_allows_create(dimension_id: int | None) -> bool:
-    return dimension_id == OVERWORLD_DIMENSION_ID
+    return type(dimension_id) is int and dimension_id == OVERWORLD_DIMENSION_ID
 
 
 def _float_value(value: Any, field_name: str) -> float:
@@ -234,16 +233,42 @@ def player_reference_from_snapshot(snapshot: dict[str, Any], player_key: str) ->
 
 
 def _candidate_position(base: dict[str, float], dx: float, dy: float, dz: float) -> dict[str, float]:
+    # Apply the vertical step to the same rounded origin as the terrain scan.
+    # Rounding only after adding dy can move a DoubleTag's half-step by a block.
+    foot_y = round(base["y"] + ENTITY_FOOT_Y_FROM_PLAYER_Y, 3)
     return normalize_mount_position(
         {
             "x": round(base["x"] + dx, 3),
-            "y": round(base["y"] + ENTITY_FOOT_Y_FROM_PLAYER_Y + dy, 3),
+            "y": round(foot_y + dy, 3),
             "z": round(base["z"] + dz, 3),
         }
     )
 
 
-def _normalized_preferred_offset(value: Any) -> tuple[float, float, float] | None:
+def mount_horizontal_distance(base: dict[str, float], position: dict[str, float]) -> float:
+    distance = math.hypot(position["x"] - base["x"], position["z"] - base["z"])
+    # Rounding to 0.001 and then storing Float32 can shorten a valid two-block
+    # step to 1.9990234375. Allow one unit of the editor's coordinate precision
+    # on the stored distance only. The requested offset is checked strictly.
+    if MIN_PLACEMENT_RADIUS - 0.001 < distance < MIN_PLACEMENT_RADIUS:
+        return float(MIN_PLACEMENT_RADIUS)
+    return round(distance, 3)
+
+
+def mount_distance_limit(radius: int) -> float:
+    # Whole-block rounding can add half a block per axis. The first diagonal
+    # step at radius 2 is (2, 2). Retain the stored-coordinate tolerance above.
+    return max(radius + math.sqrt(0.5), MIN_PLACEMENT_RADIUS * math.sqrt(2)) + 0.001
+
+
+def require_mount_distance(distance: float, radius: int = MAX_PLACEMENT_RADIUS) -> None:
+    if distance < MIN_PLACEMENT_RADIUS:
+        raise ValueError(t("Der Abstand zum Spieler muss mindestens {distance} Blöcke betragen.", distance=MIN_PLACEMENT_RADIUS))
+    if distance > mount_distance_limit(radius):
+        raise ValueError(t("Der Standplatz liegt außerhalb des Suchradius. Bitte prüfe die Platzierung erneut."))
+
+
+def _normalized_preferred_offset(value: Any, radius: int) -> tuple[float, float, float] | None:
     if value in (None, ""):
         return None
     if not isinstance(value, dict):
@@ -253,6 +278,7 @@ def _normalized_preferred_offset(value: Any) -> tuple[float, float, float] | Non
     dz = _float_value(value.get("z", 0), "preferred_offset.z")
     if abs(dx) > MAX_PLACEMENT_RADIUS or abs(dy) > 8 or abs(dz) > MAX_PLACEMENT_RADIUS:
         raise ValueError(t("preferred_offset ist zu groß. Erlaubt sind maximal {limit} Blöcke horizontal und 8 Blöcke vertikal.", limit=MAX_PLACEMENT_RADIUS))
+    require_mount_distance(math.hypot(dx, dz), radius)
     return dx, dy, dz
 
 
@@ -289,47 +315,18 @@ def horizontal_block_offset(dx: float, dz: float, distance: int, minimum: int = 
     return _ceil_away_from_zero(exact_x), _ceil_away_from_zero(exact_z)
 
 
-def _offset_from_yaw(yaw: float, distance: int, *, yaw_delta: float = 0.0) -> tuple[float, float, float]:
-    radians = math.radians(yaw + yaw_delta)
-    dx, dz = horizontal_block_offset(-math.sin(radians), math.cos(radians), distance)
-    if dx == 0 and dz == 0:
-        dz = distance
-    return float(dx), 0.0, float(dz)
-
-
-def _add_candidate_offset(
-    offsets: list[tuple[str, float, float, float]], seen: set[tuple[int, int, int]], candidate_id: str, dx: float, dy: float, dz: float
-) -> None:
-    key = (int(round(dx)), int(round(dy)), int(round(dz)))
-    if key == (0, 0, 0) or key in seen:
-        return
-    seen.add(key)
-    offsets.append((candidate_id, float(key[0]), float(key[1]), float(key[2])))
-
-
-def _candidate_offsets(reference: PlayerReference, placement_radius: int) -> list[tuple[str, float, float, float]]:
-    offsets: list[tuple[str, float, float, float]] = []
-    seen: set[tuple[int, int, int]] = set()
-    if reference.yaw is not None:
-        for candidate_id, yaw_delta in (
-            (f"blickrichtung_{placement_radius}", 0.0),
-            (f"rechts_{placement_radius}", 90.0),
-            (f"links_{placement_radius}", -90.0),
-            (f"hinter_dir_{placement_radius}", 180.0),
-        ):
-            dx, dy, dz = _offset_from_yaw(reference.yaw, placement_radius, yaw_delta=yaw_delta)
-            _add_candidate_offset(offsets, seen, candidate_id, dx, dy, dz)
-        return offsets[:MAX_PLACEMENT_CANDIDATES]
-
-    cardinal = (
-        (f"east_{placement_radius}", placement_radius, 0.0, 0.0),
-        (f"west_{placement_radius}", -placement_radius, 0.0, 0.0),
-        (f"south_{placement_radius}", 0.0, 0.0, placement_radius),
-        (f"north_{placement_radius}", 0.0, 0.0, -placement_radius),
-    )
-    for candidate_id, dx, dy, dz in cardinal:
-        _add_candidate_offset(offsets, seen, candidate_id, dx, dy, dz)
-    return offsets[:MAX_PLACEMENT_CANDIDATES]
+def _candidate_directions(yaw: float | None, radius: int) -> dict[str, tuple[float, float]]:
+    """Keep the original direction so each distance is rounded independently."""
+    if yaw is None:
+        return {f"east_{radius}": (1, 0), f"west_{radius}": (-1, 0), f"south_{radius}": (0, 1), f"north_{radius}": (0, -1)}
+    angle = math.radians(yaw)
+    x, z = -math.sin(angle), math.cos(angle)
+    return {
+        f"blickrichtung_{radius}": (x, z),
+        f"rechts_{radius}": (-z, x),
+        f"links_{radius}": (z, -x),
+        f"hinter_dir_{radius}": (-x, -z),
+    }
 
 
 def _candidate_warning(*, block_checked: bool = False) -> str:
@@ -362,37 +359,56 @@ def build_mount_preview(
     elif reference.yaw is None:
         warnings.append(t("Die Blickrichtung ist nicht verfügbar. Die Suche verwendet die vier Himmelsrichtungen."))
 
-    candidates = [
-        {
-            "id": candidate_id,
-            **_candidate_position(reference.position, dx, dy, dz),
-            "offset": {"x": dx, "y": dy, "z": dz},
-            "distance": round(math.sqrt(dx * dx + dz * dz), 3),
-            "block_check": "not_checked",
-            "safe_to_place": None,
-            "warning": _candidate_warning(),
-        }
-        for candidate_id, dx, dy, dz in _candidate_offsets(reference, radius)
-    ]
-
-    preferred = _normalized_preferred_offset(preferred_offset)
-    selected_candidate_id = candidates[0]["id"]
-    selected_position = {key: candidates[0][key] for key in ("x", "y", "z")}
+    directions = _candidate_directions(reference.yaw, radius)
+    offsets: list[tuple[str, float, float, float]] = []
+    for candidate_id, direction in directions.items():
+        outer_x, outer_z = horizontal_block_offset(*direction, radius)
+        offsets.append((candidate_id, outer_x, 0.0, outer_z))
+    # Older callers may specify only a bounded offset without a search radius.
+    preferred_radius = MAX_PLACEMENT_RADIUS if placement_radius in (None, "") else radius
+    preferred = _normalized_preferred_offset(preferred_offset, preferred_radius)
     if preferred is not None:
-        selected_candidate_id = "preferred_offset"
-        selected_position = _candidate_position(reference.position, *preferred)
-        candidates.insert(
-            0,
+        offsets.insert(0, ("preferred_offset", *preferred))
+
+    candidates = []
+    for candidate_id, dx, dy, dz in offsets:
+        position = _candidate_position(reference.position, dx, dy, dz)
+        distance = mount_horizontal_distance(reference.position, position)
+        if candidate_id == "preferred_offset":
+            require_mount_distance(distance, preferred_radius)
+            warning = t("Vom Client gewählter Kandidaten-Offset; serverseitig begrenzt, aber Blockfreiheit noch nicht geprüft.")
+        else:
+            # At large coordinates Float32 can move an outer point beyond the
+            # search radius. Keep this direction if an inner point still fits.
+            if distance > mount_distance_limit(radius):
+                for step in range(radius - 1, MIN_PLACEMENT_RADIUS - 1, -1):
+                    inner_x, inner_z = horizontal_block_offset(*directions[candidate_id], step)
+                    position = _candidate_position(reference.position, inner_x, dy, inner_z)
+                    distance = mount_horizontal_distance(reference.position, position)
+                    if MIN_PLACEMENT_RADIUS <= distance <= mount_distance_limit(radius):
+                        dx, dz = inner_x, inner_z
+                        break
+                else:
+                    continue
+            if distance < MIN_PLACEMENT_RADIUS:
+                continue  # At large coordinates multiple offsets can round to the player.
+            warning = _candidate_warning()
+        candidates.append(
             {
-                "id": selected_candidate_id,
-                **selected_position,
-                "offset": {"x": preferred[0], "y": preferred[1], "z": preferred[2]},
-                "distance": round(math.sqrt(preferred[0] * preferred[0] + preferred[2] * preferred[2]), 3),
+                "id": candidate_id,
+                **position,
+                "offset": {"x": dx, "y": dy, "z": dz},
+                "scan_direction": directions.get(candidate_id),
+                "distance": distance,
                 "block_check": "not_checked",
                 "safe_to_place": None,
-                "warning": t("Vom Client gewählter Kandidaten-Offset; serverseitig begrenzt, aber Blockfreiheit noch nicht geprüft."),
+                "warning": warning,
             },
         )
+    if not candidates:
+        raise ValueError(t("Die Koordinaten lassen sich im gewählten Suchradius nicht genau genug speichern."))
+    selected_candidate_id = candidates[0]["id"]
+    selected_position = {key: candidates[0][key] for key in ("x", "y", "z")}
 
     return {
         "success": True,

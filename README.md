@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.12–3.14](https://img.shields.io/badge/Python-3.12%E2%80%933.14-blue.svg)](#local-windows-setup)
 
-A local web editor for Minecraft Bedrock: inventory, ender chest, effects, abilities, player values, villagers, and experimental mounts.
+A local web editor for Minecraft Bedrock with inventory, ender chest, effects, abilities, player values, storage search, villagers, and experimental mounts.
 
 Use the gear icon at the top right to choose your language (English or German) and color scheme.
 
@@ -32,7 +32,7 @@ Choose how you want to run the editor:
 
 All three options use the same editor. Release ZIPs are available on [GitHub Releases](https://github.com/dadeeen/MCBE_Inventory_Editor/releases).
 
-Both Windows ZIPs and the Docker image include a read-only Rust helper for player discovery and the villager map in large worlds. Python takes over automatically when needed. Open **Tools → Status & diagnostics → Show technical details** to see how the last player scan ran. Set `MCBE_NATIVE_SCAN=0` before launch to disable the helper.
+Both Windows ZIPs and the Docker image include a read-only Rust helper for player discovery, storage search, and both maps in large worlds. Python takes over automatically when needed. Open **Tools → Status & diagnostics → Show technical details** to see how the last player scan ran. Set `MCBE_NATIVE_SCAN=0` before launch to disable the helper.
 
 ### Item data and icons wizard
 
@@ -58,6 +58,7 @@ The goal was to make those adjustments possible from any device on the same netw
 | Icons | Shared Vanilla icons, active world packs, `.mcpack`, `.zip`, and custom icon folders |
 | Mounts | Experimental creation of horses, donkeys, mules, skeleton horses, and camels |
 | Villagers | World-wide scanning, Minecraft names, profession and trade tier, individual/bulk health editing, supplies, regions, a map, and trade/NBT details |
+| Storage | World-wide item search, quantities, map, and read-only previews of container contents |
 | Diagnostics | World status, runtime checks, reports, and private raw-player export |
 
 ## Editing items and containers
@@ -281,9 +282,29 @@ A `.mcbe-player.zip` import replaces the complete player record with the exporte
 
 Player exports contain non-anonymized data. Keep them private and do not attach them to public issues or commit them to a repository.
 
+## Storage
+
+Open **Storage** after choosing a world, even without selecting a player. The list searches placed chests, double chests, barrels, and shulker boxes across all dimensions. Search by name, exact item ID such as `minecraft:diamond`, or coordinates such as `-20 64 54`. Click an item above the list to filter by its ID. The **Map** shows one dimension at a time. Select a marker to see contents and coordinates.
+
+Search counts items inside nested shulker boxes and bundles one level deep. Clear **Non-empty only** to include empty containers and pending loot. Uncertain chest pairs stay separate. For incomplete records, only readable stacks count. **Rescan** refreshes containers, saved player positions and distances together. The world stays unchanged.
+
+## Maps
+
+On either map, toggle containers, villagers, job sites, beds and players. Search filters apply to the current view. Layers from the other tab load saved positions on first use and show the selected dimension. Open the corresponding tab to inspect contents or edit villagers.
+
+White numbers count containers, green numbers count villagers and yellow numbers combine visible beds and job sites. Players count separately. Select a group to zoom in. For points on different floors, use the list with height coordinates.
+
+**Terrain** shows an elevation map of the Overworld. Blue highlights water. Orange-brown highlights common building materials on the surface, suggesting where structures may be present. Individual houses and narrow rivers can disappear as you zoom out. Unknown areas stay transparent. Zoom in to see surface block colors.
+
+Both maps share an in-memory cache. Building the first overview can take longer on large worlds without Rust. If the world is too large for the overview, you can still zoom in to see block colors.
+
 ## Villagers
 
-The **Villagers** workspace scans a loaded world across all dimensions without requiring a selected player. **Show map** opens a map of the filtered list. Choose a dimension and click a point, or use Page Up / Page Down and Enter to open it. If points overlap, choose a name. Use **Select area** to replace the current selection by dragging a rectangle, tapping two corners, or setting each corner with the arrow keys and Enter. Player markers show saved positions. Named regions and aliases stay in the editor.
+Use **Trade offer** to search both sides of trades for items and enchantments such as `Red Bed` or `Mending`. Include a level to match the full enchantment name. Both `Protection IV` and `Protection 4` exclude Fire Protection. Results show saved prices, tiers, and remaining uses. Player-specific discounts can change in-game prices. Open a villager to see all matching offers.
+
+**Job sites** and **Beds** show saved locations with unambiguous owner assignments. Select a marker to open its villager. **More filters → No job site** shows working-age villagers with a profession and an explicitly empty job assignment. Missing village records count as unknown.
+
+The **Villagers** workspace scans all dimensions without requiring a selected player. **Show map** includes every filtered villager with a known position in the chosen dimension. Click a marker or use Page Up / Page Down and Enter. **Select area** uses each villager’s exact X/Z coordinates, even inside a group. Drag a rectangle, tap two corners, or set each corner with the arrow keys and Enter to replace the selection. Player markers show saved positions. Named regions and aliases stay in the editor.
 
 Edit Minecraft names, health and supplies, with health changes for up to **1,000 villagers** at once. Experimental profession and trade-tier editing supports adult vanilla villagers. Changing profession resets offers and trading experience; replace the workstation in Minecraft as shown in the preview. Individual offers, equipment and raw NBT are read-only.
 

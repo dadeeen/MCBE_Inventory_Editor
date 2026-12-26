@@ -709,6 +709,8 @@
                     create_mode: mount.createMode,
                     placement_radius: mount.placementRadius,
                     preferred_offset: mount.preferredOffset,
+                    preview_player_revision: mount.previewPlayerRevision,
+                    preview_position: mount.selectedPosition,
                     horse_profile: mount.horseProfile,
                     mount_stats: mount.mountStats,
                     tamed: mount.tamed === true,

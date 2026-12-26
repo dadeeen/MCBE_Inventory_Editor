@@ -6,7 +6,7 @@
 [![Lizenz: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.12–3.14](https://img.shields.io/badge/Python-3.12%E2%80%933.14-blue.svg)](#lokaler-windows-start)
 
-Ein lokaler Webeditor für Minecraft Bedrock: Inventar, Endertruhe, Effekte, Fähigkeiten, Spielerwerte, Dorfbewohner und experimentelle Mounts.
+Ein lokaler Webeditor für Minecraft Bedrock mit Inventar, Endertruhe, Effekten, Fähigkeiten, Spielerwerten, Lagersuche, Dorfbewohnern und experimentellen Mounts.
 
 Über das Zahnrad oben rechts wählst du die Sprache (Deutsch oder Englisch) und das Farbschema.
 
@@ -32,7 +32,7 @@ Wähle, wie du den Editor starten möchtest:
 
 Alle drei Varianten verwenden denselben Editor. Die Release-ZIPs findest du unter [GitHub Releases](https://github.com/dadeeen/MCBE_Inventory_Editor/releases).
 
-Beide Windows-ZIPs und das Docker-Image enthalten einen nur lesenden Rust-Helfer für die Spielersuche und die Dorfbewohnerkarte in großen Welten. Python übernimmt bei Bedarf automatisch. Unter **Werkzeuge → Status & Diagnose → Technische Details anzeigen** siehst du, wie die letzte Spielersuche lief. Mit `MCBE_NATIVE_SCAN=0` lässt sich der Helfer vor dem Start deaktivieren.
+Beide Windows-ZIPs und das Docker-Image enthalten einen nur lesenden Rust-Helfer für die Spieler- und Lagersuche sowie beide Karten in großen Welten. Python übernimmt bei Bedarf automatisch. Unter **Werkzeuge → Status & Diagnose → Technische Details anzeigen** siehst du, wie die letzte Spielersuche lief. Mit `MCBE_NATIVE_SCAN=0` lässt sich der Helfer vor dem Start deaktivieren.
 
 ### Assistent für Item-Daten und Icons
 
@@ -58,6 +58,7 @@ Ziel war, solche Anpassungen von jedem Gerät im selben Netz aus vornehmen zu k�
 | Icons | Gemeinsame Vanilla-Icons, aktive Welt-Packs, `.mcpack`, `.zip` und eigene Icon-Ordner |
 | Reittiere | Experimentelle Erzeugung von Pferden, Eseln, Maultieren, Skelettpferden und Kamelen |
 | Dorfbewohner | Weltweiter Scan, Minecraft-Namen, Beruf und Handelsstufe, Einzel-/Sammelbearbeitung der Gesundheit, Vorräte, Regionen, Karte und Handels-/NBT-Details |
+| Lager | Weltweite Item-Suche, Mengen, Karte und schreibgeschützte Inhaltsvorschau |
 | Diagnose | Weltstatus, Runtime-Prüfungen, Berichte und privater Spieler-Rohdatenexport |
 
 ## Items und Behälter bearbeiten
@@ -281,9 +282,29 @@ Ein `.mcbe-player.zip`-Import ersetzt den vollständigen Spielerdatensatz durch 
 
 Spielerexporte enthalten nicht anonymisierte Daten. Behandle sie als privat und hänge sie weder an öffentliche Issues noch an Commits.
 
+## Lager
+
+Öffne **Lager** nach der Weltwahl, auch ohne ausgewählten Spieler. Die Liste durchsucht platzierte Kisten, Doppelkisten, Fässer und Shulkerkisten über alle Dimensionen. Suche nach Namen, einer genauen Item-ID wie `minecraft:diamond` oder Koordinaten wie `-20 64 54`. Ein Klick auf ein Item über der Liste filtert nach seiner ID. Die **Karte** zeigt jeweils eine Dimension. Wähle eine Markierung, um Inhalt und Koordinaten zu sehen.
+
+Die Suche zählt auch den direkten Inhalt von Shulkerkisten und Bündeln im Lager. Deaktiviere **Nur mit Inhalt**, um leere Lager und noch nicht erzeugte Beute zu sehen. Ungewisse Kistenpaare bleiben getrennt. Bei unvollständigen Daten zählen nur lesbare Stapel. **Neu scannen** aktualisiert Lager, gespeicherte Spielerpositionen und Entfernungen. Die Welt bleibt unverändert.
+
+## Karten
+
+Auf beiden Karten kannst du Lager, Dorfbewohner, Arbeitsplätze, Betten und Spieler ein- und ausblenden. Die Suche filtert die eigene Ansicht. Ebenen aus dem anderen Reiter laden beim ersten Einschalten die gespeicherten Positionen und zeigen die gewählte Dimension. Öffne den jeweiligen Reiter, um Inhalte zu prüfen oder Bewohner zu bearbeiten.
+
+Weiße Zahlen stehen für Lager, grüne für Bewohner. Gelbe Zahlen fassen die eingeblendeten Betten und Arbeitsplätze zusammen. Spieler zählen separat. Wähle eine Gruppe zum Vergrößern. Bei übereinanderliegenden Punkten hilft die Auswahlliste mit Höhenangaben.
+
+**Gelände** zeigt das Höhenrelief der Oberwelt. Blau hebt Wasser hervor, Orangebraun typische Baumaterialien an der Oberfläche. Das gibt Hinweise auf Bebauung. Einzelne Häuser und schmale Flüsse können beim Herauszoomen verschwinden. Unbekannte Flächen bleiben durchsichtig. Beim Heranzoomen siehst du die Blockfarben der Oberfläche.
+
+Beide Karten teilen sich eine Übersicht im Arbeitsspeicher. Der erste Aufbau kann bei großen Welten ohne Rust länger dauern. Ist die Welt zu groß für die Übersicht, kannst du weiterhin bis zu den Blockfarben heranzoomen.
+
 ## Dorfbewohner
 
-Der Reiter **Dorfbewohner** durchsucht eine geladene Welt über alle Dimensionen, ohne einen ausgewählten Spieler zu benötigen. **Karte anzeigen** öffnet die Karte für die gefilterte Liste. Wähle eine Dimension und öffne einen Punkt per Klick oder mit Bild ↑ / ↓ und Enter. Bei überlappenden Punkten wählst du den Namen aus. Mit **Bereich auswählen** ziehst du ein Rechteck, tippst zwei Ecken an oder setzt beide Ecken mit Pfeiltasten und Enter. Das ersetzt die bisherige Auswahl. Spielermarkierungen zeigen gespeicherte Positionen. Benannte Regionen und Aliase bleiben im Editor.
+Im Feld **Handelsangebot** findest du Items und Verzauberungen auf beiden Seiten eines Tauschs, etwa `Rotes Bett` oder `Reparatur`. Mit Stufenangabe sucht der Editor nach dem vollständigen Namen. `Schutz IV` und `Schutz 4` liefern dieselben Treffer und schließen Feuerschutz aus. Die Treffer zeigen gespeicherte Kosten, Handelsstufe und verbleibende Nutzungen. Persönliche Rabatte im Spiel können den Preis verändern. Öffne den Bewohner für alle passenden Angebote.
+
+**Arbeitsplätze** und **Betten** zeigen eindeutig zugeordnete, gespeicherte Positionen auf der Karte. Klicke auf eine Markierung, um den zugehörigen Bewohner zu öffnen. **Weitere Filter → Ohne Arbeitsplatz** zeigt erwachsene Berufstätige mit ausdrücklich leerer Zuordnung. Fehlende Dorfdaten gelten als unbekannt.
+
+Der Reiter **Dorfbewohner** durchsucht alle Dimensionen, auch ohne ausgewählten Spieler. **Karte anzeigen** berücksichtigt alle gefilterten Bewohner mit bekannter Position in der gewählten Dimension. Öffne eine Markierung per Klick oder mit Bild ↑ / ↓ und Enter. **Bereich auswählen** nutzt auch bei Gruppen die genauen X/Z-Koordinaten jedes Bewohners. Ziehe ein Rechteck, tippe zwei Ecken an oder setze beide Ecken mit Pfeiltasten und Enter. Das ersetzt die bisherige Auswahl. Spielermarkierungen zeigen gespeicherte Positionen. Benannte Regionen und Aliase bleiben im Editor.
 
 Bearbeite Minecraft-Namen, Lebenspunkte und Vorräte. Lebenspunkte lassen sich für bis zu **1.000 Bewohner** gemeinsam ändern. Die experimentelle Berufs-/Stufenbearbeitung unterstützt erwachsene Vanilla-Dorfbewohner. Ein Berufswechsel setzt Angebote und Handelserfahrung zurück; ersetze den Arbeitsplatz in Minecraft wie in der Vorschau angegeben. Einzelne Handelsangebote, Ausrüstung und NBT-Rohdaten sind schreibgeschützt.
 

@@ -115,18 +115,49 @@ def test_subchunk_key_and_version9_height_must_agree(subchunk_y, mode):
 
 @pytest.mark.parametrize("version", [8, 9])
 @pytest.mark.parametrize("mode", ["column", "footprint"])
+@pytest.mark.parametrize("bits", [0, 1])
+def test_palette_count_must_fit_the_storage_width(version, mode, bits):
+    water = _block_palette_entry("minecraft:water")
+    if bits == 0:
+        db = _db(_uniform_payload("minecraft:air", version, prefix=struct.pack("<I", 2)) + water)
+        db.items[BASE + bytes([SUBCHUNK_PREFIX_TAG, 3])] = _uniform_payload("minecraft:stone", version, y=3)
+        position = {**POSITION, "y": 64.0}
+    else:
+        payload = _floor_payload(version)
+        offset = (3 if version == 8 else 4) + 512
+        db = _db(payload[:offset] + struct.pack("<I", 3) + payload[offset + 4 :] + water)
+        position = POSITION
+    assert _probe(db, mode, position)["safe_to_place"] is None
+
+
+@pytest.mark.parametrize("version", [8, 9])
+@pytest.mark.parametrize("mode", ["column", "footprint"])
 def test_truncated_unused_palette_entry_cannot_certify_a_safe_surface(version, mode):
-    payload = _floor_payload(version)
-    offset = (3 if version == 8 else 4) + 512
+    payload = _single_layer_payload_with_palette_indices({(7, 8, 14)}, version=version, count_encoding="le_i32", bits_per_block=2)
+    offset = (3 if version == 8 else 4) + 1024
     payload = payload[:offset] + struct.pack("<I", 3) + payload[offset + 4 :] + b"\x0a"
     assert _probe(_db(payload), mode)["safe_to_place"] is None
 
 
 @pytest.mark.parametrize("version", [8, 9])
-@pytest.mark.parametrize("duplicate", ["name", "unused"])
+@pytest.mark.parametrize("mode", ["column", "footprint"])
+def test_truncated_int32_palette_cannot_shift_water_to_stone_and_air(version, mode):
+    header = bytes([8, 1, 8]) if version == 8 else bytes([9, 1, 4, 8])
+    # Four bits per block, index 3 at local Y=8 and index 4 everywhere else.
+    packed = bytes.fromhex("44 44 44 44 43 44 44 44") * 256
+    names = ("stone", "air", "dirt", "water", "flowing_water")
+    entries = b"".join(_block_palette_entry("minecraft:" + name) for name in names)
+    complete = header + packed + struct.pack("<I", 5) + entries
+    truncated = header + packed + struct.pack("<I", 6) + entries
+    assert _probe(_db(complete), mode)["safe_to_place"] is False
+    assert _probe(_db(truncated), mode)["safe_to_place"] is None
+
+
+@pytest.mark.parametrize("version", [8, 9])
+@pytest.mark.parametrize("duplicate", ["name", "Name", "unused"])
 def test_ambiguous_palette_compounds_do_not_silently_use_the_last_value(version, duplicate):
-    if duplicate == "name":
-        fields = _named_string_tag("name", "minecraft:water") + _named_string_tag("name", "minecraft:stone")
+    if duplicate != "unused":
+        fields = _named_string_tag(duplicate, "minecraft:water") + _named_string_tag("name", "minecraft:stone")
     else:
         fields = _named_string_tag("name", "minecraft:stone") + _named_string_tag("unused", "first") + _named_string_tag("unused", "last")
     payload = _floor_payload(version).replace(_block_palette_entry("minecraft:stone"), _named_compound_tag("", fields))

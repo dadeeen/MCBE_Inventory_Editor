@@ -46,13 +46,20 @@
             return data;
         }
 
-        function createMount({ worldPath, playerKey, mountType = "minecraft:horse", createMode = "synthetic_full", serverGuardEpoch = null, serverGuardToken = "", preferredOffset = null, placementRadius = 6, horseProfile = null, mountStats = null, tamed = false, allowUncheckedPlacement = false, confirmUnknownServerStatus = false } = {}) {
+        function createMount({
+            worldPath, playerKey, mountType = "minecraft:horse", createMode = "synthetic_full",
+            serverGuardEpoch = null, serverGuardToken = "", preferredOffset = null, placementRadius = 6,
+            previewPlayerRevision, selectedPosition, horseProfile = null, mountStats = null,
+            tamed = false, allowUncheckedPlacement = false, confirmUnknownServerStatus = false,
+        } = {}) {
             const payload = {
                 world_path: worldPath,
                 player_key: playerKey,
                 mount_type: mountType,
                 create_mode: createMode,
                 placement_radius: placementRadius,
+                preview_player_revision: previewPlayerRevision,
+                preview_position: selectedPosition,
                 allow_unchecked_placement: allowUncheckedPlacement === true,
             };
             if (Number.isInteger(serverGuardEpoch)) payload.server_guard_epoch = serverGuardEpoch;

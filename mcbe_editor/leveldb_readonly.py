@@ -620,7 +620,11 @@ class _TableHandles:
             self._open.move_to_end(id(table))
             return handle
         while len(self._open) >= self._limit:
-            _, oldest = self._open.popitem(last=False)
+            # The final content_token() check can only inspect held handles.
+            # Keep ownership until validation succeeds, including on errors.
+            oldest = next(iter(self._open.values()))
+            oldest._check_identity()
+            self._open.popitem(last=False)
             oldest._close_handle()
         handle = table._open_handle()
         self._open[id(table)] = table
@@ -694,6 +698,12 @@ class _Table:
             raise
         self._handle = handle
         return handle
+
+    def _check_identity(self) -> None:
+        if self._handle is not None:
+            stat = os.fstat(self._handle.fileno())
+            if (stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino) != self._identity:
+                raise WorldChangedWhileReadingError(self._path)
 
     def _close_handle(self) -> None:
         handle, self._handle = self._handle, None
@@ -981,10 +991,7 @@ class ReadonlyLevelDbAdapter:
         # not acquire the immutable table's old token. Removed/replaced paths
         # are harmless while their original handles remain readable.
         for table in self._tables.values():
-            if table._handle is not None:
-                stat = os.fstat(table._handle.fileno())
-                if (stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino) != table._identity:
-                    raise WorldChangedWhileReadingError(table._path)
+            table._check_identity()
         if self._content_token is None:
             tables = []
             unopened: dict[int, tuple[str, _TableIdentity]] = {}

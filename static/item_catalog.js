@@ -396,6 +396,16 @@
             return [`${prefixes[0]}: ${deVariant}`, variantModifierText(enName, variant.modifierEn)];
         }
 
+        // Read-only projections can lack a data value. The catalog entries
+        // for beds and banners name color zero, which would be a false match.
+        function savedVariantNames(id, damage) {
+            const names = Number.isInteger(damage) ? variantItemNamesForId(id, damage) : null;
+            if (names) return names;
+            if (id === "minecraft:bed") return ["Bett", "Bed"];
+            if (id === "minecraft:banner") return ["Banner", "Banner"];
+            return null;
+        }
+
         function variantItemNamesForId(itemOrId, damageArg = null) {
             if (itemOrId?.name === "minecraft:banner" && bannerType(itemOrId) === 1) return ["Ominöses Banner", "Ominous Banner"];
             const potionNames = potionVariantNamesForItem(itemOrId, damageArg);
@@ -754,6 +764,7 @@
             addableItemVariantsForId,
             dataValueVariantsForId,
             specialItemNbtRequirement,
+            savedVariantNames,
             variantItemNamesForId,
             variantIconKey,
             variantTargetItemId,

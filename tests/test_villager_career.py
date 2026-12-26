@@ -205,6 +205,40 @@ def test_nitwit_projects_no_trade_tier_and_remains_protected():
     assert not row["career_editable"]
 
 
+@pytest.mark.parametrize("omitted", [("TradeTier",), ("TradeExperience",), ("TradeTier", "TradeExperience")])
+def test_sparse_trader_list_uses_the_same_novice_defaults_as_the_preview(omitted):
+    tag = career_tag("farmer", 0, 0)
+    for field in omitted:
+        del tag[field]
+    db, _ = career_db(tag)
+    row = scan_villagers(db)["villagers"][0]
+    before = prepare(db, {"trade_tier": 1}).rows[0]["before"]
+    assert row["trade_tier"] == before["trade_tier"] == 0
+    assert row["trade_tier_label"] == before["trade_tier_label"] == "Neuling"
+    assert row["trade_experience"] == before["trade_experience"] == 0
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"TradeTier": nbt.StringTag("0"), "TradeExperience": nbt.FloatTag(0)},
+        {"TradeTier": nbt.ShortTag(0), "TradeExperience": nbt.LongTag(0)},
+        {"Variant": nbt.IntTag(99)},
+        {"Variant": nbt.ShortTag(1)},
+        {"identifier": nbt.StringTag("minecraft:villager")},
+    ],
+)
+def test_novice_defaults_do_not_mask_invalid_fields_or_guess_other_professions(fields):
+    tag = career_tag("farmer", 0, 0)
+    del tag["TradeTier"], tag["TradeExperience"]
+    tag.update(fields)
+    db, _ = career_db(tag)
+    row = scan_villagers(db)["villagers"][0]
+    assert row["trade_tier"] is None and row["trade_tier_label"] == "Unbekannt"
+    assert row["trade_experience"] is None
+    assert not row["career_editable"]
+
+
 @pytest.mark.parametrize("profession", ["unemployed", "farmer"])
 def test_same_profession_selection_is_a_noop_even_before_offers_generate(profession):
     tag = career_tag(profession, 0, 0)

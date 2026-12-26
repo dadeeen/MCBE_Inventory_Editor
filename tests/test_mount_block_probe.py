@@ -408,6 +408,16 @@ def test_placement_rejects_damaging_plants_in_the_actual_footprint(plant, safe, 
         assert plant in footprint["warning"]
 
 
+@pytest.mark.parametrize("edge", ["fence", "fence_gate", "grass_path", "stone_block_slab2", "stone_slab4"])
+def test_bedrock_partial_support_at_an_edge_is_not_a_safe_overhang(edge) -> None:
+    center = {"floor": "minecraft:stone", "feet": "minecraft:air", "head": "minecraft:air"}
+    columns = [
+        {"block_x": 15, "block_z": 8, "center": True, "block_names": center},
+        {"block_x": 16, "block_z": 8, "center": False, "block_names": {**center, "floor": "minecraft:" + edge}},
+    ]
+    assert _footprint_assessment(columns)["safe_to_place"] is False
+
+
 def test_candidate_footprint_reads_both_chunks_at_boundary() -> None:
     left_base = _chunk_base(0, 0)
     right_base = _chunk_base(1, 0)

@@ -37,7 +37,7 @@
 .villager-empty p { max-width: 65ch; color: var(--text-secondary); line-height: 1.65; font-size: .85rem; margin-top: 10px; }
 .villager-main-filters { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .villager-main-filters > label { flex: 1 1 140px; }
-.villager-main-filters > .villager-search { flex: 2.5 1 260px; }
+.villager-main-filters > .villager-search { flex: 2.5 1 216px; }
 .villager-main-filters > .villager-injured-filter { flex: 0 0 auto; padding-inline: 3px; }
 .villager-count { color: var(--text-secondary); font-size: .74rem; font-variant-numeric: tabular-nums; margin-left: 3px; }
 .villager-filter-footer { display: flex; align-items: flex-start; gap: 6px 14px; flex-wrap: wrap; padding: 8px 0 12px; border-bottom: 1px solid var(--card-border); }
@@ -164,7 +164,8 @@
 #villagerMapChoices .villager-heading { align-items: center; margin-bottom: 12px; }
 #villagerMapChoicesTitle { font-size: 1.05rem; }
 #villagerMapChoicesList { max-height: 55svh; overflow-y: auto; overscroll-behavior: contain; }
-#villagerMapChoicesList button { width: 100%; color: var(--text-primary); background: transparent; padding: 12px 8px; border: 0; text-align: start; font: inherit; font-size: .9rem; overflow-wrap: anywhere; border-top: 1px solid var(--card-border); cursor: pointer; }
+#villagerMapChoicesList > * { width: 100%; color: var(--text-primary); background: transparent; padding: 12px 8px; border: 0; text-align: start; font: inherit; font-size: .9rem; overflow-wrap: anywhere; border-top: 1px solid var(--card-border); }
+#villagerMapChoicesList button { cursor: pointer; }
 #villagerMapChoicesList button:is(:hover, :focus-visible) { background: var(--workspace-row-bg); outline-offset: -3px; }
 #villagerMapChoicesList small { display: block; margin-top: 4px; color: var(--text-secondary); }
 .villager-map-player-tooltip { position: absolute; z-index: 7; max-width: min(280px, calc(100% - 16px)); padding: 8px 10px; border: 1px solid var(--card-border); border-radius: 6px; background: var(--floating-card-bg, #0f1b24); color: var(--text-primary); font-size: .75rem; line-height: 1.5; overflow-wrap: anywhere; pointer-events: none; }
@@ -172,6 +173,7 @@
 .villager-map-help p { margin-top: 6px; }
 .villager-map-player { position: absolute; transform: translate(-50%, -50%) rotate(45deg); width: 17px; height: 17px; border: 2px solid var(--bg-main); border-radius: 3px; background: #4b9fff; box-shadow: 0 0 0 1px var(--text-primary); z-index: 4; cursor: help; }
 .villager-map-player.active { width: 21px; height: 21px; box-shadow: 0 0 0 3px var(--text-primary); }
+.villager-map-player.shared { width: 12px; height: 12px; box-shadow: 0 0 0 1px var(--text-primary); }
 .villager-map-player:focus-visible { z-index: 5; }
 .villager-map-empty { position: absolute; inset: 0; display: grid; place-content: center; padding: 20px; text-align: center; color: var(--text-secondary); font-size: .8rem; }
 .villager-map-axis { position: absolute; pointer-events: none; color: var(--text-secondary); font-size: .72rem; pointer-events: none; }
@@ -181,6 +183,47 @@
 .villager-map-point.selected { box-shadow: 0 0 0 3px var(--secondary); z-index: 1; }
 .villager-map-point.active { width: 21px; height: 21px; box-shadow: 0 0 0 3px var(--text-primary); z-index: 2; }
 .villager-map-point:hover, .villager-map-point:focus-visible { z-index: 3; }
+.villager-map-cluster, .villager-site-cluster {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    cursor: pointer;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 5px;
+    border: 2px solid var(--bg-main);
+    border-radius: 16px;
+    background: #45d6a0;
+    color: #0c2020;
+    font-family: inherit;
+    font-size: .75rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    z-index: 1;
+}
+.villager-map-cluster[data-sites] {
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    align-items: center;
+    height: 40px;
+    min-width: 32px;
+    border-radius: 10px;
+    background: linear-gradient(#45d6a0 49%, var(--bg-main) 49% 51%, #ffc16b 51%);
+}
+.villager-map-cluster[data-sites]::after { content: attr(data-sites); }
+.villager-site-cluster {
+    min-width: 24px;
+    height: 24px;
+    padding: 0 4px;
+    background: #ffc16b;
+    border-radius: 6px;
+    z-index: 0;
+}
+.villager-map-cluster.selected { box-shadow: 0 0 0 3px var(--secondary); }
+.villager-map-cluster.active, .villager-site-cluster.active { outline: 2px solid var(--text-primary); z-index: 2; }
+.villager-map-cluster:is(:hover, :focus-visible), .villager-site-cluster:is(:hover, :focus-visible) {
+    z-index: 5; outline: 3px solid var(--text-primary); outline-offset: 2px;
+}
 .villager-region-list { list-style: none; display: grid; margin: 10px 0 18px; }
 .villager-region-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--card-border); font-size: .82rem; min-width: 0; }
 .villager-region-list li > div { min-width: 0; overflow-wrap: anywhere; }
@@ -263,6 +306,7 @@
 .villager-trades { display: grid; gap: 10px; list-style: none; font-size: .76rem; }
 .villager-trades li { padding: 4px 0 10px; border-bottom: 1px solid var(--card-border); line-height: 1.6; overflow-wrap: anywhere; }
 .villager-trades li:last-child { border-bottom: 0; }
+.villager-trades li.is-match { padding-left: 8px; border-left: 2px solid var(--primary); }
 .villager-orphan-badge { display: block; width: fit-content; margin-top: 5px; border-left: 2px solid var(--warning); padding-left: 7px; color: var(--text-primary); font-size: .73rem; font-weight: 500; overflow-wrap: anywhere; }
 .villager-equipment-group { margin: 3px 0 16px; }
 .villager-equipment-group h4 { font-size: .79rem; margin: 0 0 8px; }
@@ -273,6 +317,10 @@
 .villager-equipment-unknown { display: block; color: var(--text-primary); }
 .villager-equipment-truncated { color: var(--text-secondary); padding-top: 6px; }
 .villager-trades small { display: block; color: var(--text-secondary); }
+.villager-trade-match { margin-top: 6px; border-left: 2px solid var(--primary); padding-left: 8px; max-width: 24em; font-size: .78rem; line-height: 1.45; overflow-wrap: anywhere; }
+.villager-enchantments { color: color-mix(in srgb, var(--secondary) 55%, var(--text-primary)); font-weight: 600; }
+.villager-trades .villager-price, .villager-trades .villager-stock { font-size: .74rem; }
+.villager-stock.limited { color: var(--warning-text, var(--warning)); }
 .villager-stock-fields { display: grid; gap: 8px; min-width: 0; padding: 0; border: 0; }
 .villager-stock-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) 64px; gap: 6px; align-items: center; }
 .villager-stock-row > span { font-size: .73rem; color: var(--text-secondary); }
@@ -361,6 +409,7 @@ html:has(.villager-preview-dialog:modal), body:has(.villager-preview-dialog:moda
     }
     .villager-map { height: clamp(270px, 40svh, 400px); }
     .villager-map-legend { order: 1; flex-basis: 100%; gap: 6px 12px; }
+    #villagerMapTerrainLegend { order: 2; }
     .villager-map-notes { flex-wrap: wrap; }
     .villager-map-feedback { flex-basis: 100%; text-align: start; padding: 0; }
     .villager-map-layout:has(#villagerMapFocusPlayer:not([hidden])) .villager-map-feedback { min-height: 2.4rem; }
@@ -382,6 +431,7 @@ html:has(.villager-preview-dialog:modal), body:has(.villager-preview-dialog:moda
     .villager-table .villager-mobile-profession, .villager-table .villager-mobile-location { display: block; overflow-wrap: anywhere; }
     .villager-table .villager-mobile-location { font-size: .68rem; }
     .villager-table .villager-mobile-location code { white-space: normal; font-size: inherit; }
+    .villager-trade-match .villager-enchantments { display: block; }
     .villager-table .villager-name { max-width: 100%; }
     .villager-table .villager-health { white-space: normal; font-size: .78rem; }
     .villager-pagination { font-size: .7rem; gap: 6px; }

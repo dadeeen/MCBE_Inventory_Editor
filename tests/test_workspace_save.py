@@ -60,6 +60,7 @@ def _synthetic_mount_workspace(tmp_path, monkeypatch, owner_tag=None, position=(
     values = {b"~local_player": nbt.NamedTag(player).save_to(**SAVE_KWARGS)}
     batches = []
     backups = []
+    scans = []
 
     class Db:
         def __init__(self, _path):
@@ -69,6 +70,7 @@ def _synthetic_mount_workspace(tmp_path, monkeypatch, owner_tag=None, position=(
             return values[key]
 
         def iter_items(self):
+            scans.append(self)
             return list(values.items())
 
         def close(self):
@@ -89,6 +91,7 @@ def _synthetic_mount_workspace(tmp_path, monkeypatch, owner_tag=None, position=(
     key = encode_player_key(b"~local_player")
     loaded = service.load_player(str(world), key)
     assert loaded["player"]["editable"] is True
+    scans.clear()  # Exclude initial player discovery from the workspace save.
     deps = MountRouteDeps(
         service=service,
         jsonify=lambda value: value,
@@ -101,7 +104,7 @@ def _synthetic_mount_workspace(tmp_path, monkeypatch, owner_tag=None, position=(
     )
     player_deps = SimpleNamespace(service=service, json_string=deps.json_string, json_bool=lambda data, name, default=False: data.get(name, default))
     request = {"world_path": str(world), "player_key": key, "base_revision": loaded["player_revision"], "stats": {}}
-    return SimpleNamespace(values=values, batches=batches, backups=backups, deps=deps, player_deps=player_deps, request=request)
+    return SimpleNamespace(values=values, batches=batches, backups=backups, scans=scans, deps=deps, player_deps=player_deps, request=request)
 
 
 def _refusal(result):
@@ -110,6 +113,207 @@ def _refusal(result):
     if isinstance(result, tuple):
         return result
     return result, result.get("status", 200)
+
+
+def _submit_mount(fixture, mount, workspace_save):
+    if workspace_save:
+        return _refusal(mount_api_routes.save_workspace({**fixture.request, "mounts": [mount]}, fixture.deps, fixture.player_deps))
+    return _refusal(mount_api_routes.create_mount({**fixture.request, **mount}, fixture.deps))
+
+
+def _flat_chunk(fixture):
+    solid = {(x, y, z) for x in range(16) for y in range(16) for z in range(16)}
+    base = bytes(8)
+    fixture.values.update(
+        {
+            base + b"\x2c": b"\x29",
+            base + b"\x36": (2).to_bytes(4, "little"),
+            base + b"\x2f\x03": _single_layer_payload_with_palette_indices(solid),
+            base + b"\x2f\x04": _single_layer_payload_with_palette_indices(set()),
+        }
+    )
+    return solid
+
+
+@pytest.mark.parametrize("workspace_save", [False, True])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"Pos": nbt.ListTag([nbt.StringTag("1")] * 3)},
+        {"Pos": nbt.ListTag([nbt.FloatTag(1)] * 4)},
+        {"Pos": nbt.ListTag([nbt.FloatTag(float("nan"))] * 3)},
+        {"DimensionId": nbt.StringTag("1"), "dimension": nbt.IntTag(0)},
+        {"dimension": nbt.IntTag(1)},
+        {"dimension_id": nbt.StringTag("0")},
+    ],
+)
+def test_unknown_or_conflicting_player_location_blocks_mount_creation(tmp_path, monkeypatch, workspace_save, fields):
+    fixture = _synthetic_mount_workspace(tmp_path, monkeypatch)
+    player = nbt.load(fixture.values[b"~local_player"], **LOAD_KWARGS)
+    player.tag.update(fields)
+    raw = player.save_to(**SAVE_KWARGS)
+    fixture.values[b"~local_player"] = raw
+    fixture.request["base_revision"] = fixture.deps.service._player_revision(raw)
+    payload, status = _submit_mount(fixture, {"mount_type": "minecraft:horse", "allow_unchecked_placement": True}, workspace_save)
+    assert status == 400
+    assert ("Spielerposition" if "Pos" in fields else "Dimension") in payload["error"]
+    assert not fixture.backups and not fixture.batches
+
+
+@pytest.mark.parametrize("workspace_save", [False, True])
+@pytest.mark.parametrize(
+    "assertion",
+    [
+        {"preview_player_revision": "0" * 64},
+        {"preview_player_revision": None},
+        {"preview_position": {"x": 2, "y": 65, "z": 0}},
+        {"preview_position": {"x": 2, "y": 64, "z": False}},
+        {"preview_position": None},
+    ],
+)
+def test_mount_preview_assertions_cannot_override_the_computed_target(tmp_path, monkeypatch, workspace_save, assertion):
+    fixture = _synthetic_mount_workspace(tmp_path, monkeypatch)
+    mount = {"mount_type": "minecraft:horse", "preferred_offset": {"x": 2}, "allow_unchecked_placement": True, **assertion}
+    payload, status = _submit_mount(fixture, mount, workspace_save)
+    assert status == 400
+    assert "Mount-Vorschau" in payload["error"]
+    assert not fixture.backups and not fixture.batches
+
+
+@pytest.mark.parametrize("workspace_save", [False, True])
+@pytest.mark.parametrize(
+    "position,radius,offset",
+    [
+        ((0, 65.62, 0), 2, {"x": 16}),
+        ((0, 65.62, 0), 16, {"x": 16, "z": 16}),
+        ((2**25, 65.62, 0), 6, {"x": 6}),  # Float32 would move it eight blocks east.
+        ((0, 1e20, 0), 2, {"x": 2}),
+        ((0, 2048.62, 0), 2, {"x": 2}),  # Head above the highest addressable subchunk.
+        ((0, -2046.38, 0), 2, {"x": 2}),  # Floor below the lowest addressable subchunk.
+        ((2**31, 65.62, 0), 2, {"z": 2}),
+    ],
+)
+def test_unchecked_does_not_authorize_out_of_range_mounts(tmp_path, monkeypatch, workspace_save, position, radius, offset):
+    fixture = _synthetic_mount_workspace(tmp_path, monkeypatch, position=position)
+    mount = {"mount_type": "minecraft:horse", "placement_radius": radius, "preferred_offset": offset, "allow_unchecked_placement": True}
+    payload, status = _submit_mount(fixture, mount, workspace_save)
+    assert status == 400
+    assert "außerhalb" in payload["error"]
+    assert not fixture.backups and not fixture.batches
+
+
+@pytest.mark.parametrize("workspace_save", [False, True])
+def test_double_player_y_rounds_at_the_same_step_during_preview_and_save(tmp_path, monkeypatch, workspace_save):
+    fixture = _synthetic_mount_workspace(tmp_path, monkeypatch)
+    player = nbt.load(fixture.values[b"~local_player"], **LOAD_KWARGS)
+    player.tag["Pos"] = nbt.ListTag([nbt.DoubleTag(value) for value in (8.5, 33.6195, 8.5)])
+    raw = player.save_to(**SAVE_KWARGS)
+    fixture.values[b"~local_player"] = raw
+    fixture.request["base_revision"] = fixture.deps.service._player_revision(raw)
+    fixture.values[bytes(8) + b"\x36"] = (2).to_bytes(4, "little")
+    fixture.values[bytes(8) + b"\x2f\x02"] = _single_layer_payload_with_palette_indices({(x, 0, z) for x in range(16) for z in range(16)})
+    mount = {"mount_type": "minecraft:horse", "placement_radius": 2}
+    preview = mount_api_routes.preview_mount({**fixture.request, **mount}, fixture.deps)
+    east = preview["candidate_positions"][0]
+    assert east["safe_to_place"] is True and east["offset"]["y"] == 1
+    expected = {"x": 10.5, "y": 33, "z": 8.5}
+    mount.update(preferred_offset=east["offset"], preview_position=expected, preview_player_revision=preview["player_revision"])
+    payload, status = _submit_mount(fixture, mount, workspace_save)
+    assert status == 200
+    created = payload["mounts"][0] if workspace_save else payload
+    assert created["selected_position"] == expected
+
+
+@pytest.mark.parametrize("workspace_save", [False, True])
+def test_unchecked_east_candidate_stays_selected_when_west_is_safe(tmp_path, monkeypatch, workspace_save):
+    fixture = _synthetic_mount_workspace(tmp_path, monkeypatch, position=(13.8, 65.9, 8.5))
+    _flat_chunk(fixture)
+    mount = {"mount_type": "minecraft:horse", "placement_radius": 2}
+    preview = mount_api_routes.preview_mount({**fixture.request, **mount}, fixture.deps)
+    east, west = preview["candidate_positions"][:2]
+    assert east["safe_to_place"] is None and west["safe_to_place"] is True
+    expected = {key: east[key] for key in ("x", "y", "z")}
+    assert expected == pytest.approx({"x": 15.8, "y": 64, "z": 8.5})
+    mount.update(preferred_offset=east["offset"], preview_position=expected, preview_player_revision=preview["player_revision"])
+    _, status = _submit_mount(fixture, mount, workspace_save)
+    assert status == 400
+    assert not fixture.backups and not fixture.batches
+    payload, status = _submit_mount(fixture, {**mount, "allow_unchecked_placement": True}, workspace_save)
+    assert status == 200
+    created = payload["mounts"][0] if workspace_save else payload
+    assert created["selected_position"] == expected
+    assert created["placement_safety"]["safe_to_place"] is None
+    raw = next(value for key, value in fixture.values.items() if key.startswith(b"actorprefix"))
+    assert [v.py_data for v in nbt.load(raw, **LOAD_KWARGS).tag["Pos"]] == list(expected.values())
+
+
+@pytest.mark.parametrize("workspace_save", [False, True])
+@pytest.mark.parametrize("probe_failure", [False, True])
+def test_raised_candidate_keeps_foot_height_through_revalidation(tmp_path, monkeypatch, workspace_save, probe_failure):
+    fixture = _synthetic_mount_workspace(tmp_path, monkeypatch, position=(8.5, 65.9, 8.5))
+    _flat_chunk(fixture)
+    step = {(x, 0, z) for x in range(9, 12) for z in range(7, 10)}
+    fixture.values[bytes(8) + b"\x2f\x04"] = _single_layer_payload_with_palette_indices(step)
+    mount = {"mount_type": "minecraft:horse", "placement_radius": 2}
+    preview = mount_api_routes.preview_mount({**fixture.request, **mount}, fixture.deps)
+    east = preview["candidate_positions"][0]
+    assert east["safe_to_place"] is True and east["offset"]["y"] == 1
+    expected = {"x": 10.5, "y": 65, "z": 8.5}
+    mount.update(preferred_offset=east["offset"], preview_position=expected, preview_player_revision=preview["player_revision"])
+    if probe_failure:
+
+        def unavailable(*_args):
+            raise OSError("preview terrain unavailable")
+
+        monkeypatch.setattr(mount_api_routes, "refine_preview_placement", unavailable)
+        _, status = _submit_mount(fixture, mount, workspace_save)
+        assert status == 400 and not fixture.backups
+        mount["allow_unchecked_placement"] = True
+    payload, status = _submit_mount(fixture, mount, workspace_save)
+    assert status == 200
+    created = payload["mounts"][0] if workspace_save else payload
+    assert created["selected_position"] == expected
+    assert created["placement_safety"]["safe_to_place"] is True
+
+
+@pytest.mark.parametrize("workspace_save", [False, True])
+def test_obstruction_before_save_never_moves_to_a_different_safe_candidate(tmp_path, monkeypatch, workspace_save):
+    fixture = _synthetic_mount_workspace(tmp_path, monkeypatch, position=(8.5, 65.62, 8.5))
+    _flat_chunk(fixture)
+    mount = {"mount_type": "minecraft:horse", "placement_radius": 6}
+    preview = mount_api_routes.preview_mount({**fixture.request, **mount}, fixture.deps)
+    east = preview["candidate_positions"][0]
+    assert east["x"] == 10.5 and east["safe_to_place"] is True
+    wall = {(x, y, z) for x in (10, 11) for y in range(5) for z in range(7, 10)}
+    fixture.values[bytes(8) + b"\x2f\x04"] = _single_layer_payload_with_palette_indices(wall)
+    # Even clients that only send the offset must never be silently relocated.
+    mount.update(preferred_offset=east["offset"], allow_unchecked_placement=True)
+    payload, status = _submit_mount(fixture, mount, workspace_save)
+    assert status == 400
+    assert payload["success"] is False
+    assert not fixture.backups and not fixture.batches
+
+
+@pytest.mark.parametrize(
+    "lower,dx,dy,expected_status",
+    [("horse", 1, 0, 400), ("horse", 1, 1, 400), ("horse", 1, 2, 200), ("camel", 1, 2, 400), ("horse", 2, 0, 200)],
+)
+def test_workspace_requires_non_overlapping_mount_boxes(tmp_path, monkeypatch, lower, dx, dy, expected_status):
+    fixture = _synthetic_mount_workspace(tmp_path, monkeypatch, position=(8.5, 65.62, 8.5))
+    if dy == 0:
+        _flat_chunk(fixture)
+    mounts = [
+        {"mount_type": f"minecraft:{lower}", "preferred_offset": {"z": 2}, "allow_unchecked_placement": True},
+        {"mount_type": "minecraft:horse", "preferred_offset": {"x": -dx, "z": 2, "y": dy}, "allow_unchecked_placement": True},
+    ]
+    payload, status = _refusal(mount_api_routes.save_workspace({**fixture.request, "mounts": mounts}, fixture.deps, fixture.player_deps))
+    assert status == expected_status
+    if status == 400:
+        assert "überlappen" in payload["error"]
+        assert not fixture.backups and not fixture.batches
+    else:
+        assert len(fixture.batches) == 1
+        assert len(payload["mounts"]) == 2
 
 
 @pytest.mark.parametrize("workspace_save", [False, True])
@@ -184,6 +388,7 @@ def test_workspace_mounts_preserve_owner_and_shared_chunk_references(tmp_path, m
     assert result["success"] is True
     assert len(fixture.batches) == 1
     assert len(fixture.backups) == 1
+    assert len(fixture.scans) == 1
     assert len(result["mounts"]) == 2
     assert all(mount["post_create_validation"]["ok"] for mount in result["mounts"])
     actor_keys = [key for key in fixture.values if key.startswith(b"actorprefix")]
@@ -196,6 +401,21 @@ def test_workspace_mounts_preserve_owner_and_shared_chunk_references(tmp_path, m
     assert len(digp_values) == 1
     assert len(digp_values[0]) == 16
     assert all(mount_write.digp_entry_for_actor_key(key) in digp_values[0] for key in actor_keys)
+
+
+def test_workspace_clone_sees_newly_staged_horse_in_one_actor_scan(tmp_path, monkeypatch):
+    fixture = _synthetic_mount_workspace(tmp_path, monkeypatch)
+    mounts = [
+        {"mount_type": "minecraft:horse", "create_mode": mode, "allow_unchecked_placement": True, "preferred_offset": {"x": 2, "z": z}}
+        for mode, z in [("synthetic_full", 2), ("template_clone", 6), ("auto", 10)]
+    ]
+    result = mount_api_routes.save_workspace({**fixture.request, "mounts": mounts}, fixture.deps, fixture.player_deps)
+    assert result["success"] is True
+    assert len(fixture.scans) == len(fixture.batches) == 1
+    assert all(mount["post_create_validation"]["ok"] for mount in result["mounts"])
+    actors = [key for key in fixture.values if key.startswith(b"actorprefix")]
+    assert [mount_write.unique_id_from_actor_key(key) for key in actors] == [-(2 << 32) + i for i in (1, 2, 3)]
+    assert fixture.values[b"digp" + bytes(8)] == b"".join(mount_write.actor_key_suffix(key) for key in actors)
 
 
 @pytest.mark.parametrize("workspace_save", [False, True])
@@ -242,15 +462,7 @@ def test_mount_rechecks_terrain_changed_after_preview_before_writing(
 ) -> None:
     fixture = _synthetic_mount_workspace(tmp_path, monkeypatch, position=(8.5, 65.62, 8.5))
     base = bytes(8)
-    solid = {(x, y, z) for x in range(16) for y in range(16) for z in range(16)}
-    fixture.values.update(
-        {
-            base + b"\x2c": b"\x29",
-            base + b"\x36": (2).to_bytes(4, "little"),
-            base + b"\x2f\x03": _single_layer_payload_with_palette_indices(solid),
-            base + b"\x2f\x04": _single_layer_payload_with_palette_indices(set()),
-        }
-    )
+    solid = _flat_chunk(fixture)
     mount = {
         "mount_type": "minecraft:horse",
         "create_mode": "synthetic_full",
@@ -300,15 +512,7 @@ def test_mount_rechecks_terrain_changed_after_preview_before_writing(
 def test_workspace_terrain_refusal_keeps_player_and_other_mount_unwritten(tmp_path, monkeypatch) -> None:
     fixture = _synthetic_mount_workspace(tmp_path, monkeypatch, position=(8.5, 65.62, 8.5))
     base = bytes(8)
-    solid = {(x, y, z) for x in range(16) for y in range(16) for z in range(16)}
-    fixture.values.update(
-        {
-            base + b"\x2c": b"\x29",
-            base + b"\x36": (2).to_bytes(4, "little"),
-            base + b"\x2f\x03": _single_layer_payload_with_palette_indices(solid),
-            base + b"\x2f\x04": _single_layer_payload_with_palette_indices(set()),
-        }
-    )
+    _flat_chunk(fixture)
     mounts = [
         {"mount_type": "minecraft:horse", "create_mode": "synthetic_full", "placement_radius": 2, "preferred_offset": offset}
         for offset in [{"x": 2, "z": 0}, {"x": 0, "z": 2}]

@@ -313,7 +313,8 @@ test("a single world needs no duplicate summary and filtering never hides the lo
   const row = page.locator(".world-card").first();
   await expect(row).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#selectedWorldName")).toBeHidden();
-  await expect(page.locator(".world-folder-heading, .world-card code")).toHaveCount(0);
+  await expect(page.locator(".world-folder-heading")).toHaveText("Ordner");
+  await expect(row.locator("code")).toHaveText("Insel");
   await page.setViewportSize({ width: 390, height: 900 });
   await page.locator("#btnToggleManualWorld").click();
   await page.locator("#worldPath").fill("/worlds/Other");
@@ -328,6 +329,7 @@ test("a single world needs no duplicate summary and filtering never hides the lo
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.locator("#btnLoad")).toBeInViewport();
+    await expect(row.locator("code")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     await captureBrowserEvidence(page, `single-world-${width}`, "#worldSection");
   }
@@ -339,7 +341,7 @@ test("a single world needs no duplicate summary and filtering never hides the lo
   await page.locator("#btnRefreshWorlds").click();
   await page.getByRole("option", {name: "Berge"}).click();
   await expect(page.locator("#selectedWorldName")).toHaveText("Berge");
-  await expect(page.locator("#selectedWorldPath")).not.toContainText("Berge");
+  await expect(page.locator("#selectedWorldPath")).toContainText("Berge");
   await expect(page.locator("#worldBanner")).toBeVisible();
   await expect(page.locator("#worldName")).toHaveText("Insel");
   await expect(page.getByRole("option", {name: "Insel · Geladen"})).toHaveAttribute("aria-selected", "false");

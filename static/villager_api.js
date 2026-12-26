@@ -13,6 +13,8 @@
             scan: (worldPath, scanOptions) => reads.readWorld("/api/villagers/scan", { world_path: worldPath }, scanOptions),
             detail: (payload, readOptions) => reads.readWorld("/api/villagers/detail", payload, readOptions),
             mapPlayers: (payload, readOptions) => reads.readWorld("/api/villagers/map_players", payload, readOptions),
+            loadTerrain: (payload, readOptions) => reads.readWorld("/api/map/terrain", payload, readOptions),
+            loadLayer: (path, readOptions) => reads.readWorld("/api/storage/scan", { world_path: path, map_only: true }, readOptions),
             preview: (payload, readOptions) => reads.readWorld("/api/villagers/preview", payload, readOptions),
             save: payload => post("/api/villagers/save", payload),
             savePreferences: payload => post("/api/villagers/preferences", payload),

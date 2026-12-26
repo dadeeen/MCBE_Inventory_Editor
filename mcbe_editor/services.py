@@ -6,9 +6,9 @@ import logging
 import os
 from collections.abc import Callable
 from functools import wraps
-from typing import Concatenate
+from typing import Any, Concatenate
 
-from mcbe_editor import item_data, nbt, read_operation, world_item_rules
+from mcbe_editor import item_data, nbt, read_operation, storage, terrain, world_item_rules
 from mcbe_editor.item_availability import item_availability_client_payload
 from mcbe_editor.item_data import selectable_item_catalog
 
@@ -236,6 +236,13 @@ class BedrockEditorService:
 
         return self._player_directory.list_players(db, details=False)
 
+    def _map_players(self, db: Any) -> list[dict[str, Any]]:
+        return [
+            {field: player[field] for field in ("player_key", "label", "position", "dimension")}
+            for player in self._scan_players(db)
+            if player.get("position") is not None and player.get("dimension") is not None
+        ]
+
     def _get_player_info(self, db, player_key, *, raw_bytes=None):
         return self._get_player_info_and_tag(db, player_key, raw_bytes=raw_bytes)[0]
 
@@ -433,6 +440,42 @@ class BedrockEditorService:
                 }
             finally:
                 close_db_preserving_active_exception(db, context="Spielerliste laden")
+
+    def _map_snapshot(self, world_path: str, read: Callable[[Any], dict[str, Any]], expected: str | None = None) -> dict[str, Any]:
+        ensure_valid_world_path(world_path)
+        with self._locked_world(world_path):
+            revision = world_fingerprint(world_path)
+            if expected is not None and revision != expected:
+                raise WorldChangedWhileReadingError(world_path)
+            read_operation.checkpoint("opening")
+            db = self._open_db_readonly(world_path)
+            try:
+                result = read(db)
+            finally:
+                close_db_preserving_active_exception(db, context="Kartendaten lesen")
+            if world_fingerprint(world_path) != revision:
+                raise WorldChangedWhileReadingError(world_path)
+            read_operation.checkpoint("finishing")
+        return {**result, "world_revision": revision}
+
+    def map_terrain(self, world_path: str, revision: str, area: dict[str, Any]) -> dict[str, Any]:
+        return self._map_snapshot(world_path, lambda db: terrain.render(db, area), revision)
+
+    @_catalog_operation
+    def scan_storage(self, world_path: str, *, map_only: bool = False) -> dict[str, Any]:
+        """Keep distance filters and container locations on the same saved world state."""
+        if map_only:
+            return self._map_snapshot(world_path, storage.scan_storage)
+
+        def read(db: Any) -> dict[str, Any]:
+            result = storage.scan_storage(db)
+            result["map_players"] = self._map_players(db) if result["containers"] else []
+            return result
+
+        result = self._map_snapshot(world_path, read)
+        # Storage is available before a player (and its item catalog) is loaded.
+        names = {entry["name"] for row in result["containers"] for stack in row["items"] for entry in (stack, *stack.get("contents", ()))}
+        return {**result, "item_names": {key: self.items_db[key] for key in names if key in self.items_db}}
 
     def load_world(self, world_path):
         return self.load_player(world_path, encode_player_key(LOCAL_PLAYER_KEY))

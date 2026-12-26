@@ -10,7 +10,7 @@
             rows: [], selected: new Set(), activeId: "", detail: null, loaded: false, scanning: false,
             busy: false, saving: false, preferencesBusy: false, readOnly: false, serverOnline: false, blockedReason: "", staleReason: "", regionError: "",
             message: "", messageKind: "", progress: "", diagnostics: [], diagnosticCount: 0, diagnosticsTruncated: false, preferences: { revision: "", aliases: {}, regions: [] },
-            filters: { query: "", profession: "", tier: "", dimension: "", region: "", injured: false, editable: false },
+            filters: { query: "", trade: "", profession: "", tier: "", dimension: "", region: "", injured: false, editable: false, missingJob: false },
             sort: "name", direction: "asc", page: 1, pageSize: 50, mapDimension: "0", mapOpen: false, regionsOpen: false,
             mapPlayers: [], mapPlayerMode: "selected", selectedPlayerKey: "",
             mapPlayersLoaded: false, mapPlayersLoading: false, mapPlayersError: "",
@@ -18,10 +18,10 @@
             detailDirty: false, nameDirty: false, careerDirty: false, inventoryDirty: false, batchDirty: false, aliasDirty: false, regionDirty: false };
     }
 
-    function createVillagerController({ doc = document, api, view = window.MCBEVillagerView.createVillagerView({ doc }),
+    function createVillagerController({ doc = document, api, view = window.MCBEVillagerView.createVillagerView({ doc, loadTerrain: api?.loadTerrain, loadLayer: api?.loadLayer }),
         getWorldPath = () => "", getWorldLabel = () => "", getWriteGate = () => ({}), getServerGuard = () => ({}),
         getReadOnly = () => false, getIsBusy = () => false, getSessionId = () => "", getActiveView = () => "villagers",
-        getSelectedPlayerKey = () => "", getPlayerLabels = () => null,
+        getSelectedPlayerKey = () => "", getPlayerLabels = () => null, savedVariantNames,
         showToast = () => {}, showConfirmDialog = async () => false, buildErrorMessage = data => data?.error || t("Fehler"),
         copyTextToClipboard = async () => {}, confirmPresenceConflict = async () => false,
         onReviewRequested = () => {}, onPendingChanged = () => {}, onBusyChanged = () => {}, onDraftChanged = () => {}, onWorldWritten = () => {}, onWriteGate = () => {},
@@ -47,10 +47,28 @@
         };
         const current = (request, slot) => request === slot && request.generation === generation && request.worldPath === getWorldPath();
         const regionFields = { Id: "id", Name: "name", Dimension: "dimension", MinX: "min_x", MaxX: "max_x", MinZ: "min_z", MaxZ: "max_z", MinY: "min_y", MaxY: "max_y" };
-        const filterControls = { query: "villagerSearch", profession: "villagerProfession", tier: "villagerTier", dimension: "villagerDimension",
-            region: "villagerRegion", injured: "villagerOnlyInjured", editable: "villagerOnlyEditable" };
+        const filterControls = { query: "villagerSearch", trade: "villagerTradeSearch", profession: "villagerProfession", tier: "villagerTier", dimension: "villagerDimension",
+            region: "villagerRegion", injured: "villagerOnlyInjured", editable: "villagerOnlyEditable", missingJob: "villagerMissingJob" };
 
         function message(text, kind = "") { state.message = text; state.messageKind = kind; }
+
+        function labelTradeVariants(row) {
+            if (!savedVariantNames) return row;
+            for (const offer of row.trades?.offers || []) {
+                for (const stack of [offer.sell, offer.buy_a, offer.buy_b]) {
+                    if (!stack?.name) continue;
+                    const id = stack.name.includes(":") ? stack.name : "minecraft:" + stack.name;
+                    const names = savedVariantNames(id, stack.damage);
+                    if (!names) continue;
+                    // Keep generic search terms such as "Potion", but never
+                    // index a red bed under the catalog default "White Bed".
+                    const defaults = savedVariantNames(id, 0) || [];
+                    stack.searchNames = stack.names?.filter(label => !defaults.includes(label));
+                    stack.names = names;
+                }
+            }
+            return row;
+        }
 
         function readContext() {
             const gate = getWriteGate() || {};
@@ -186,8 +204,11 @@
         function focusListOpener(id) {
             if (getActiveView() !== "villagers") return;
             const rowButton = [...(el("villagerRows")?.querySelectorAll?.('[data-action="detail"]') || [])].find(node => node.dataset.id === id);
+            // A choice from the dialog may still belong to a group after the
+            // detail panel closes, or it may have split during a resize.
             const mapButton = detailOpener?.fromMap && state.mapOpen
-                ? [...(el("villagerMap")?.querySelectorAll?.('[data-action="map-detail"]') || [])].find(node => node.dataset.id === id) : null;
+                ? [...(el("villagerMap")?.querySelectorAll?.("button") || [])].find(node =>
+                    node.dataset.id === id || node.mapGroup?.rows.some(point => (point.row || point).id === id)) : null;
             const diagnosticKey = detailOpener?.element?.closest?.("[data-diagnostic-key]")?.dataset.diagnosticKey;
             const diagnosticButton = detailOpener?.fromDiagnostics
                 ? [...(el("villagerDiagnosticList")?.querySelectorAll?.('[data-action="diagnostic-detail"]') || [])].find(node =>
@@ -195,7 +216,8 @@
             const original = diagnosticButton || detailOpener?.element;
             const stillVisible = original?.isConnected !== false && !original?.closest?.("[hidden], [inert]")
                 && (!original?.getClientRects || original.getClientRects().length > 0);
-            ((detailOpener?.fromDiagnostics && stillVisible ? original : null) || mapButton || rowButton || (stillVisible ? original : null) || el("villagerSearch") || el("villagersTitle"))?.focus?.();
+            const opener = stillVisible && (detailOpener?.fromDiagnostics || detailOpener?.fromMap) ? original : null;
+            (opener || mapButton || rowButton || (stillVisible ? original : null) || el("villagerSearch") || el("villagersTitle"))?.focus?.();
             detailOpener = null;
         }
 
@@ -296,8 +318,8 @@
                 throw new Error(t("Beruf oder Handelsstufe sind im neuen Weltstand geschützt. Deine Eingaben bleiben erhalten; bitte erneut scannen."));
             }
             state.activeId = id;
-            state.detail = data.villager;
-            view.renderDetail(data.villager, state);
+            state.detail = labelTradeVariants(data.villager);
+            view.renderDetail(state.detail, state);
             restoreDetailDraft(draft);
             render();
             restoreDetailFocus(focus);
@@ -345,8 +367,8 @@
             state = initialState();
             state.worldPath = worldPath;
             state.worldLabel = getWorldLabel();
-            for (const id of ["villagerSearch", "villagerBatchMax", "villagerBatchCurrent"]) if (el(id)) el(id).value = "";
-            for (const id of ["villagerOnlyInjured", "villagerOnlyEditable", "villagerBatchHeal"]) if (el(id)) el(id).checked = false;
+            for (const id of ["villagerSearch", "villagerTradeSearch", "villagerBatchMax", "villagerBatchCurrent"]) if (el(id)) el(id).value = "";
+            for (const id of ["villagerOnlyInjured", "villagerOnlyEditable", "villagerMissingJob", "villagerBatchHeal"]) if (el(id)) el(id).checked = false;
             resetRegionForm();
             view.renderDetail(null, state);
         }
@@ -442,7 +464,7 @@
                 // Retain the previous markers as long as the previous resident
                 // snapshot is still shown, including a cancelled rescan.
                 state.mapPlayers = []; state.mapPlayersLoaded = false; state.mapPlayersError = "";
-                state.rows = data.villagers;
+                state.rows = data.villagers.map(labelTradeVariants);
                 state.worldRevision = data.world_revision;
                 state.guardEpoch = data.server_guard_epoch ?? 0;
                 state.guardToken = data.server_guard_token || "";
@@ -556,7 +578,16 @@
                 if (!confirmed || worldPath !== getWorldPath() || requestGeneration !== generation || state.activeId !== previousId) return;
             }
             detailOpener = { id, element: trigger || doc.activeElement, fromMap, fromDiagnostics };
-            if (state.activeId === id && state.detail) { el("villagerDetailTitle")?.focus(); return; }
+            if (state.activeId === id && state.detail) {
+                const trades = el("villagerTradesDetails");
+                const match = trades?.querySelector?.("li.is-match");
+                if (match && !fromMap && !fromDiagnostics) {
+                    trades.open = true;
+                    trades.querySelector("summary").focus();
+                    match.scrollIntoView({ block: "nearest" });
+                } else el("villagerDetailTitle")?.focus();
+                return;
+            }
             if (state.activeId === id && detailRequest) return;
             invalidatePreview();
             detailRequest?.controller.abort();
@@ -580,8 +611,8 @@
                 if (data.villager?.id !== id || data.villager?.revision !== row.revision) throw new Error(t("Die Detailantwort gehört nicht zum geladenen Dorfbewohner."));
                 if (data.snapshot_stale) invalidate(t("Die Welt wurde seit dem Scan verändert."));
                 const focus = focusBookmark();
-                state.detail = data.villager;
-                view.renderDetail(data.villager, state); render();
+                state.detail = labelTradeVariants(data.villager);
+                view.renderDetail(state.detail, state); render();
                 // A slow response must not steal focus from a search or filter
                 // the user has already moved on to in the meantime.
                 restoreDetailFocus(focus);
@@ -972,8 +1003,8 @@
             state.page = 1;
             render();
             if (restoreFocus) {
-                const advanced = ["tier", "dimension", "editable"].includes(key) && !el("villagerMoreFilters")?.open;
-                (advanced ? el("villagerMoreFilters")?.querySelector?.("summary") || el("villagerSearch") : control)?.focus();
+                const more = el("villagerMoreFilters");
+                (!more?.open && more?.contains(control) ? more.querySelector("summary") : control)?.focus();
             }
         }
 
@@ -988,7 +1019,10 @@
             const on = (id, type, handler) => el(id)?.addEventListener(type, handler);
             on("villagerScan", "click", () => scan());
             on("villagerCancelScan", "click", cancelScan);
-            on("villagerSearch", "input", () => { state.filters.query = value("villagerSearch"); state.page = 1; render(); });
+            for (const key of ["query", "trade"]) {
+                const id = filterControls[key];
+                on(id, "input", () => { state.filters[key] = value(id); state.page = 1; render(); });
+            }
             for (const [id, key] of [["villagerProfession", "profession"], ["villagerTier", "tier"], ["villagerDimension", "dimension"], ["villagerRegion", "region"]]) {
                 on(id, "change", () => {
                     state.filters[key] = value(id); state.page = 1;
@@ -996,7 +1030,10 @@
                     render();
                 });
             }
-            for (const [id, key] of [["villagerOnlyInjured", "injured"], ["villagerOnlyEditable", "editable"]]) on(id, "change", () => { state.filters[key] = checked(id); state.page = 1; render(); });
+            for (const key of ["injured", "editable", "missingJob"]) {
+                const id = filterControls[key];
+                on(id, "change", () => { state.filters[key] = checked(id); state.page = 1; render(); });
+            }
             on("villagerResetFilters", "click", resetFilters);
             on("villagerSort", "change", () => { state.sort = value("villagerSort"); state.direction = "asc"; state.page = 1; render(); });
             on("villagerSortDirection", "click", () => { state.direction = state.direction === "asc" ? "desc" : "asc"; state.page = 1; render(); });
@@ -1005,6 +1042,7 @@
             on("villagerSelectPage", "change", () => changeSelection(model.pageRows(filteredRows(), state.page, state.pageSize).rows.map(row => row.id), checked("villagerSelectPage")));
             on("villagerSelectFiltered", "click", () => changeSelection(filteredRows().map(row => row.id), true));
             on("villagerClearSelection", "click", () => changeSelection([...state.selected], false));
+            on("villagerMap", "map-world-changed", () => invalidate(t("Die Welt wurde seit dem Scan verändert.")));
             on("villagerMap", "villager-map-select", event => {
                 if (!state.scanning) changeSelection(event.detail.ids, true, { replace: true });
             });

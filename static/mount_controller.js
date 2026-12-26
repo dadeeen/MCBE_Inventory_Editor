@@ -533,6 +533,7 @@
                 placementRadius,
                 preferredOffset,
                 selectedPosition,
+                previewPlayerRevision: lastPreview.player_revision,
                 horseProfile,
                 mountStats,
                 tamed,

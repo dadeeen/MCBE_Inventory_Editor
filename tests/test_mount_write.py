@@ -26,6 +26,7 @@ from mcbe_editor.mount_profile import (
 from mcbe_editor.mount_write import (
     ACTOR_PREFIX,
     DEFAULT_UNDERWATER_MOVEMENT,
+    StagedMountDbView,
     actor_key_suffix,
     build_horse_actor_nbt,
     build_horse_mount_record,
@@ -458,85 +459,8 @@ def _typed(value):
     return {"type": type(value).__name__, "value": value.py_data}
 
 
-def _empty_item() -> nbt.CompoundTag:
-    return nbt.CompoundTag(
-        {
-            "Count": nbt.ByteTag(0),
-            "Damage": nbt.ShortTag(0),
-            "Name": nbt.StringTag(""),
-            "WasPickedUp": nbt.ByteTag(0),
-        }
-    )
-
-
 def _template_donkey_raw(unique_id: int, suffix: bytes) -> bytes:
-    tag = nbt.CompoundTag(
-        {
-            "Air": nbt.ShortTag(300),
-            "Armor": nbt.ListTag([_empty_item(), _empty_item(), _empty_item(), _empty_item(), _empty_item()]),
-            "Attributes": nbt.ListTag(
-                [
-                    nbt.CompoundTag(
-                        {
-                            "Name": nbt.StringTag("minecraft:health"),
-                            "Base": nbt.FloatTag(25.0),
-                            "Current": nbt.FloatTag(25.0),
-                            "DefaultMax": nbt.FloatTag(25.0),
-                            "DefaultMin": nbt.FloatTag(0.0),
-                            "Max": nbt.FloatTag(25.0),
-                            "Min": nbt.FloatTag(0.0),
-                        }
-                    )
-                ]
-            ),
-            "Chested": nbt.ByteTag(0),
-            "Color": nbt.ByteTag(0),
-            "Color2": nbt.ByteTag(0),
-            "Dead": nbt.ByteTag(0),
-            "DeathTime": nbt.ShortTag(0),
-            "FallDistance": nbt.FloatTag(0.0),
-            "HurtTime": nbt.ShortTag(0),
-            "Invulnerable": nbt.ByteTag(0),
-            "IsAutonomous": nbt.ByteTag(0),
-            "IsBaby": nbt.ByteTag(0),
-            "LeasherID": nbt.LongTag(-1),
-            "Mainhand": nbt.ListTag([_empty_item()]),
-            "NaturalSpawn": nbt.ByteTag(1),
-            "Offhand": nbt.ListTag([_empty_item()]),
-            "OnGround": nbt.ByteTag(1),
-            "OwnerNew": nbt.LongTag(-1),
-            "PortalCooldown": nbt.IntTag(0),
-            "Pos": nbt.ListTag([nbt.FloatTag(1.0), nbt.FloatTag(2.0), nbt.FloatTag(3.0)]),
-            "Rotation": nbt.ListTag([nbt.FloatTag(45.0), nbt.FloatTag(0.0)]),
-            "Saddled": nbt.ByteTag(0),
-            "SkinID": nbt.IntTag(0),
-            "Strength": nbt.IntTag(0),
-            "StrengthMax": nbt.IntTag(0),
-            "Surface": nbt.ByteTag(1),
-            "Tags": nbt.ListTag([]),
-            "TargetID": nbt.LongTag(-1),
-            "Temper": nbt.IntTag(62),
-            "TradeExperience": nbt.IntTag(0),
-            "TradeTier": nbt.IntTag(0),
-            "UniqueID": nbt.LongTag(unique_id),
-            "Variant": nbt.IntTag(0),
-            "boundX": nbt.IntTag(0),
-            "boundY": nbt.IntTag(0),
-            "boundZ": nbt.IntTag(0),
-            "definitions": nbt.ListTag([nbt.StringTag("+minecraft:donkey"), nbt.StringTag("+minecraft:donkey_adult"), nbt.StringTag("+minecraft:donkey_wild")]),
-            "identifier": nbt.StringTag("minecraft:donkey"),
-            "internalComponents": nbt.CompoundTag(
-                {
-                    "EntityStorageKeyComponent": nbt.CompoundTag(
-                        {
-                            "StorageKey": nbt.StringTag(nbt.utf8_escape_decoder(suffix)),
-                        }
-                    )
-                }
-            ),
-        }
-    )
-    return nbt.NamedTag(tag).save_to(**SAVE_KWARGS)
+    return build_horse_actor_nbt({"x": 1.0, "y": 2.0, "z": 3.0}, unique_id, suffix, mount_type="minecraft:donkey")
 
 
 def test_random_like_game_horse_profile_is_seeded_and_bounded() -> None:
@@ -621,6 +545,134 @@ def test_next_actor_key_starts_at_group_two_for_fresh_world() -> None:
 
     assert key == _actor_key(2, 1)
     assert unique_id_from_actor_key(key) == -8589934591
+
+
+def test_next_actor_key_ignores_invalid_pairs_and_preserves_group_limits():
+    keys = [_actor_key(1, 0xFFFFFFFF), _actor_key(11, 0), _actor_key(0, 3), ACTOR_PREFIX + b"bad"]
+    assert next_actor_key(keys) == _actor_key(2, 1)
+    assert next_actor_key([*keys, _actor_key(5, 0xFFFFFFFF), _actor_key(4, 8)]) == _actor_key(6, 1)
+    with pytest.raises(ValueError, match="Kein freier actorprefix-Key"):
+        next_actor_key([_actor_key(0xFFFFFFFE, 0xFFFFFFFF)])
+
+
+@pytest.mark.parametrize("dimension", [b"", struct.pack("<i", 1)])
+@pytest.mark.parametrize("tail", [b"", b"bad"])
+def test_mount_reserves_orphan_references_in_other_chunks_and_dimensions(dimension, tail):
+    other_index = b"digp" + struct.pack("<ii", 14, 8) + dimension
+    position = {"x": 1.5, "y": 64.0, "z": 1.5}
+    target_index = digp_key_for_position(position)
+    orphans = [actor_key_suffix(_actor_key(2, n)) for n in (1, 2, 3)]
+    data = {target_index: orphans[0], other_index: orphans[1] + orphans[2] + tail}
+    db = FakeDb(data)
+    stream = iter(data.items())
+    db.iter_items = lambda: stream
+    staged = StagedMountDbView(db, templates=False)
+    for i in (4, 5):
+        record = build_horse_mount_record(staged, {**position, "x": i * 2}, create_mode="synthetic_full")
+        assert record.actor_key == _actor_key(2, i)
+        staged.add_mount(record)
+    assert staged.writes[target_index] == orphans[0] + actor_key_suffix(_actor_key(2, 4)) + actor_key_suffix(_actor_key(2, 5))
+    assert other_index not in staged.writes
+    assert db.store == data
+
+
+def test_actor_allocation_reserves_mismatched_stored_ids_but_not_nested_ids():
+    key = _actor_key(2, 1)
+    conflicting = unique_id_from_actor_key(_actor_key(2, 2))
+    nested = nbt.CompoundTag({"UniqueID": nbt.LongTag(unique_id_from_actor_key(_actor_key(9, 99)))})
+    raw = nbt.CompoundTag({"item": nested, "UniqueID": nbt.LongTag(conflicting)}).save_to(**SAVE_KWARGS)
+    db = FakeDb({key: raw})
+    staged = StagedMountDbView(db, templates=False)
+    for local_id in (3, 4):
+        record = build_horse_mount_record(staged, {"x": local_id * 2, "y": 64, "z": 0}, create_mode="synthetic_full")
+        assert record.actor_key == _actor_key(2, local_id)
+        assert record.unique_id != conflicting
+        staged.add_mount(record)
+    assert db.store == {key: raw}
+
+
+@pytest.mark.parametrize("dimension, tail", [(b"", b""), (struct.pack("<i", 1), b"\x0a")])
+def test_mount_reserves_ids_from_all_readable_legacy_entities(dimension, tail):
+    key = struct.pack("<ii", -3, 5) + dimension + b"\x32"
+    roots = [nbt.CompoundTag({"UniqueID": nbt.LongTag(unique_id_from_actor_key(_actor_key(2, n)))}).save_to(**SAVE_KWARGS) for n in (1, 2)]
+    db = FakeDb({key: b"".join(roots) + tail})
+    record = build_horse_mount_record(db, {"x": 4.5, "y": 64, "z": 0.5})
+    assert record.actor_key == _actor_key(2, 3)
+
+
+@pytest.mark.parametrize("player_key", [b"~local_player", b"player_server_example"])
+def test_untamed_mount_cannot_reuse_a_player_id(player_key):
+    player = nbt.CompoundTag({"UniqueID": nbt.LongTag(unique_id_from_actor_key(_actor_key(2, 1)))})
+    db = FakeDb({player_key: player.save_to(**SAVE_KWARGS)})
+    record = build_horse_mount_record(db, {"x": 4.5, "y": 64, "z": 0.5})
+    assert record.actor_key == _actor_key(2, 2)
+
+
+def test_tamed_mount_cannot_be_its_own_owner_even_without_player_record():
+    owner = unique_id_from_actor_key(_actor_key(2, 1))
+    record = build_horse_mount_record(FakeDb(), {"x": 4.5, "y": 64, "z": 0.5}, mount_type="minecraft:donkey", tamed=True, owner_unique_id=owner)
+    tag = nbt.load(record.actor_value, **LOAD_KWARGS).tag
+    assert tag["UniqueID"].py_data != tag["OwnerNew"].py_data == owner
+
+
+def test_orphan_at_end_of_group_advances_without_overflowing_the_nbt_long():
+    position = {"x": 1.5, "y": 64.0, "z": 1.5}
+    index = digp_key_for_position(position)
+    db = FakeDb({index: actor_key_suffix(_actor_key(0x7FFFFFFF, 0xFFFFFFFF))})
+    record = build_horse_mount_record(db, position)
+    assert record.actor_key == _actor_key(0x80000000, 1)
+    assert record.unique_id == -(2**63) + 1
+    db.put(index, actor_key_suffix(_actor_key(0x80000000, 0xFFFFFFFF)))
+    with pytest.raises(ValueError, match="Kein freier actorprefix-Key"):
+        build_horse_mount_record(db, position)
+
+
+@pytest.mark.parametrize("mode", ["auto", "template_clone"])
+def test_mount_single_pass_keeps_first_best_template_and_counts_unrelated_actors(mode):
+    def horse(marker, baby=0):
+        return _placement_template(mark=nbt.StringTag(marker), IsBaby=nbt.ByteTag(baby))[1]
+
+    def items():
+        yield _actor_key(3, 5), horse("short")
+        yield _actor_key(3, 6), horse("first adult")
+        yield _actor_key(3, 7), horse("other adult")
+        yield _actor_key(3, 8), horse("larger baby record", baby=1)
+        yield _actor_key(9, 2), b"unrelated"
+
+    db = FakeDb()
+    stream = items()
+    db.iter_items = lambda: stream
+    record = build_horse_mount_record(db, {"x": 1, "y": 64, "z": 1}, create_mode=mode)
+    assert record.actor_key == _actor_key(9, 3)
+    assert record.create_mode == "template_clone"
+    assert nbt.load(record.actor_value, **LOAD_KWARGS).tag["mark"].py_data == "first adult"
+
+
+def test_mount_scan_uses_initial_overlay_and_discards_failed_scan():
+    key = _actor_key(3, 5)
+    position = {"x": 1, "y": 64, "z": 1}
+    horse = build_horse_actor_nbt(position, unique_id_from_actor_key(key), actor_key_suffix(key))
+    db = FakeDb({key: horse})
+    digp_key = digp_key_for_position(position)
+    donor = _actor_key(5, 1)
+    donor_suffix = actor_key_suffix(donor)
+    initial = {key: b"replaced", donor: _template_donkey_raw(unique_id_from_actor_key(donor), donor_suffix), digp_key: donor_suffix}
+    staged = StagedMountDbView(db, templates=True, initial_writes=initial)
+
+    def failed():
+        yield _actor_key(8, 1), horse
+        raise OSError("interrupted scan")
+
+    db.iter_items = failed
+    with pytest.raises(OSError, match="interrupted scan"):
+        build_horse_mount_record(staged, position)
+    assert staged.writes == initial
+    del db.iter_items
+    record = build_horse_mount_record(staged, position, create_mode="template_clone")
+    assert record.actor_key == _actor_key(5, 2)
+    assert record.template_identifier == "minecraft:donkey"
+    assert record.digp_value == donor_suffix + actor_key_suffix(record.actor_key)
+    assert db.store == {key: horse}
 
 
 def test_digp_entry_uses_actor_key_suffix() -> None:
@@ -1263,6 +1315,15 @@ def test_validate_horse_mount_write_accepts_final_workspace_digp_plan() -> None:
     assert validation["checks"]["digp_value_matches_write_plan"] is True
 
 
+def test_validate_horse_mount_write_rejects_repeated_reference_in_planned_chunk() -> None:
+    record = build_horse_mount_record(FakeDb(), {"x": 1.5, "y": 64.0, "z": 1.5})
+    record = replace(record, digp_value=record.digp_value * 2)
+    db = FakeDb({record.actor_key: record.actor_value, record.digp_key: record.digp_value})
+    result = validate_horse_mount_write(db, record)
+    assert result["checks"]["digp_value_matches_write_plan"]
+    assert not result["ok"] and not result["checks"]["digp_actor_suffix_unique"]
+
+
 def test_validate_horse_mount_write_rejects_digp_key_for_wrong_position() -> None:
     db = FakeDb()
     record = build_horse_mount_record(db, {"x": -10.0, "y": 68.0, "z": -62.0}, create_mode="synthetic_full")
@@ -1314,6 +1375,7 @@ def test_build_horse_mount_record_clones_existing_equine_template() -> None:
     db = FakeDb({template_actor: template_raw})
 
     record = build_horse_mount_record(db, {"x": -10.0, "y": 68.0, "z": -62.0})
+    assert record.create_mode == "template_clone"
     tag = nbt.load(record.actor_value, **LOAD_KWARGS).tag
 
     assert record.actor_key == _actor_key(2, 6)
@@ -1328,3 +1390,100 @@ def test_build_horse_mount_record_clones_existing_equine_template() -> None:
     assert isinstance(tag["Offhand"], nbt.ListTag)
     assert "Age" not in tag
     assert "GrowthPaused" not in tag
+
+
+def _placement_template(**updates):
+    key = _actor_key(2, 5)
+    raw = build_horse_actor_nbt({"x": 100.0, "y": 72.0, "z": -20.0}, unique_id_from_actor_key(key), actor_key_suffix(key))
+    tag = nbt.load(raw, **LOAD_KWARGS).tag
+    tag.update(updates)
+    return key, nbt.NamedTag(tag).save_to(**SAVE_KWARGS)
+
+
+@pytest.mark.parametrize("padded", [False, True])
+def test_incomplete_clone_cannot_reach_the_write_batch(padded):
+    key = _actor_key(2, 5)
+    template = nbt.CompoundTag({"identifier": nbt.StringTag("minecraft:horse")})
+    if padded:
+        template["CustomName"] = nbt.StringTag("x" * 1000)
+    raw = template.save_to(**SAVE_KWARGS)
+    db = FakeDb({key: raw})
+    position = {"x": 4.5, "y": 64.0, "z": 1.5}
+    with pytest.raises(ValueError, match="unvollständig"):
+        build_horse_mount_record(db, position, create_mode="template_clone")
+    record = build_horse_mount_record(db, position)
+    assert record.create_mode == "synthetic_full" and record.template_identifier is None
+    assert db.store == {key: raw}
+    db.put(record.actor_key, record.actor_value)
+    db.put(record.digp_key, record.digp_value)
+    assert validate_horse_mount_write(db, record)["ok"]
+
+
+@pytest.mark.parametrize("mode", ["auto", "template_clone"])
+@pytest.mark.parametrize("number", [nbt.FloatTag, nbt.DoubleTag])
+def test_cloned_horse_starts_at_rest_without_inheriting_dimension_history(mode, number):
+    key, raw = _placement_template(
+        DimensionId=nbt.IntTag(0),
+        LastDimensionId=nbt.IntTag(1),
+        Motion=nbt.ListTag([number(0.1), number(-0.02), number(0.0)]),
+        FallDistance=number(21.5),
+    )
+    db = FakeDb({key: raw})
+    position = {"x": -16.5, "y": 64.0, "z": 2.5}
+    record = build_horse_mount_record(db, position, create_mode=mode)
+    tag = nbt.load(record.actor_value, **LOAD_KWARGS).tag
+    assert record.create_mode == "template_clone"
+    assert [v.py_data for v in tag["Pos"]] == list(position.values())
+    assert tag["DimensionId"].py_data == 0 and "LastDimensionId" not in tag
+    assert len(tag["Motion"]) == 3 and all(isinstance(v, number) and v.py_data == 0 for v in tag["Motion"])
+    assert isinstance(tag["FallDistance"], number) and tag["FallDistance"].py_data == 0
+    assert db.get(key) == raw
+    db.put(record.actor_key, record.actor_value)
+    db.put(record.digp_key, record.digp_value)
+    assert validate_horse_mount_write(db, record)["ok"]
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("DimensionId", nbt.IntTag(1)),
+        ("dimension_id", nbt.IntTag(-1)),
+        ("dimension", nbt.StringTag("0")),
+        ("OnGround", nbt.ByteTag(0)),
+        ("IsGliding", nbt.ByteTag(1)),
+        ("IsSwimming", nbt.ByteTag(1)),
+        ("Motion", nbt.ListTag([nbt.IntTag(0)] * 3)),
+        ("Motion", nbt.ListTag([nbt.FloatTag(0)] * 2)),
+        ("Motion", nbt.ListTag([nbt.FloatTag(float("nan"))] * 3)),
+        ("FallDistance", nbt.StringTag("0")),
+        ("FallDistance", nbt.FloatTag(-1.0)),
+        ("FallDistance", nbt.FloatTag(float("inf"))),
+    ],
+)
+def test_unusable_template_placement_rejected_for_explicit_clone_and_skipped_in_auto(field, value):
+    key, raw = _placement_template(**{field: value})
+    db = FakeDb({key: raw})
+    position = {"x": 1.5, "y": 64.0, "z": 1.5}
+    assert build_horse_mount_record(db, position, create_mode="auto").create_mode == "synthetic_full"
+    with pytest.raises(ValueError, match="Template"):
+        build_horse_mount_record(db, position, create_mode="template_clone")
+    assert db.store == {key: raw}
+
+
+@pytest.mark.parametrize(
+    "field, value, check",
+    [
+        ("DimensionId", nbt.IntTag(1), "overworld_dimension"),
+        ("Motion", nbt.ListTag([nbt.FloatTag(0.2)] * 3), "stationary"),
+        ("FallDistance", nbt.FloatTag(4.0), "stationary"),
+        ("OnGround", nbt.ByteTag(0), "stationary"),
+    ],
+)
+def test_validator_detects_inherited_placement_state_even_when_the_bytes_match_the_plan(field, value, check):
+    record = build_horse_mount_record(FakeDb(), {"x": 1.5, "y": 64.0, "z": 1.5})
+    root = nbt.load(record.actor_value, **LOAD_KWARGS)
+    root.tag[field] = value
+    record = replace(record, actor_value=root.save_to(**SAVE_KWARGS))
+    result = validate_horse_mount_write(FakeDb({record.actor_key: record.actor_value, record.digp_key: record.digp_value}), record)
+    assert result["checks"]["actor_value_matches_write_plan"]
+    assert not result["ok"] and not result["checks"][check]

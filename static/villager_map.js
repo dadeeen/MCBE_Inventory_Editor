@@ -3,29 +3,8 @@
 
     const t = window.t || ((text, params) => String(text).replace(/\{(\w+)\}/g, (m, k) => params && k in params ? String(params[k]) : m));
     const model = window.MCBEVillagerModel;
-    const LIMIT = 1000;
-    const valid = row => model.hasPosition(row) && Number.isInteger(row.dimension)
-        && Math.abs(row.position.x) <= 2 ** 35 && Math.abs(row.position.z) <= 2 ** 35;
-
-    // span is the visible Z distance. X covers span * aspect so blocks
-    // stay square on a wide monitor and in a narrow portrait viewport.
-    function fitCamera(rows, aspect = 1) {
-        if (!rows.length) return { x: 0, z: 0, span: 32 };
-        let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-        for (const { position: p } of rows) {
-            minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-            minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
-        }
-        return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, span: Math.max(32, (maxX - minX) / (.84 * aspect), (maxZ - minZ) / .84) };
-    }
-
-    function zoomCamera(camera, factor, anchor = { x: .5, z: .5 }, maxSpan = 2 ** 39, aspect = 1) {
-        const span = Math.max(4, Math.min(maxSpan, camera.span / factor));
-        return { x: camera.x + (anchor.x - .5) * (camera.span - span) * aspect,
-            z: camera.z + (anchor.z - .5) * (camera.span - span), span };
-    }
-
-    function createVillagerMap({ doc = document } = {}) {
+    const { fitCamera, zoomCamera, groupsInView, groupCamera } = window.MCBEMapGeometry;
+    function createVillagerMap({ doc = document, loadTerrain, loadLayer } = {}) {
         const el = id => doc.getElementById(id);
         const map = el("villagerMap"), layer = el("villagerMapMarkers");
         let camera = fitCamera([]), fitted = camera, state = null, rows = [], players = [];
@@ -37,6 +16,41 @@
         const cursor = el("villagerMapCursor");
         let keyboardPoint = null;
         let gesture = null, cameraAdjusted = false, selecting = false, selectionStart = null, selectionEnd = null;
+        const terrain = window.MCBEMapTerrain.create(map, loadTerrain);
+        const revision = () => state.staleReason || state.scanning || state.saving ? "" : state.worldRevision;
+        const layers = window.MCBEMapLayers.create(map, loadLayer, ({ loaded } = {}) => {
+            renderVersion++;
+            if (!loaded) resetInteraction();
+            updateSites();
+            layout();
+        });
+        const sites = [
+            { key: "workstation", button: el("villagerMapJobs"), label: t("Arbeitsplatz") },
+            { key: "bed", button: el("villagerMapBeds"), label: t("Bett") },
+        ];
+        let points = [], hasStorage = false;
+        function updateSites() {
+            // Put residents first so they anchor a shared marker. Sites have
+            // their own count and use the exact center of the assigned block.
+            const extra = layers.points(state.worldPath, revision(), Number(state.mapDimension));
+            if (hasStorage && !extra.length && choices.open) choices.close();
+            const residents = layers.enabled("Villagers");
+            el("villagerMapSelectArea").disabled = !residents || state.busy || state.scanning || !rows.length;
+            points = residents ? rows : [];
+            for (const site of sites) {
+                if (!site.button) continue;
+                site.button.hidden = !state.rows.some(row => row[site.key]);
+                site.button.disabled = !rows.some(row => row[site.key]);
+                if (site.button.disabled || site.button.getAttribute("aria-pressed") !== "true") continue;
+                if (points === rows) points = rows.slice();
+                for (const row of rows) {
+                    const block = row[site.key];
+                    if (block) points.push({ row, position: { x: block.x + .5, z: block.z + .5 }, site });
+                }
+            }
+            hasStorage = extra.length > 0;
+            if (hasStorage) points = points.concat(extra);
+        }
 
         function text(id, value) { const node = el(id); if (node && node.textContent !== value) node.textContent = value; }
         function anchor(clientX, clientY) {
@@ -64,9 +78,14 @@
             el("villagerMapCaption").hidden = selecting;
             if (selecting) showCursor({ x: .5, z: .5 });
         }
-        function deactivate() {
+        function resetInteraction() {
             if (choices.open) choices.close();
             setSelecting(false); pointers.clear();
+        }
+        function deactivate() {
+            terrain?.clear();
+            layers.stop();
+            resetInteraction();
         }
         function worldPoint(clientX, clientY) {
             const p = anchor(clientX, clientY);
@@ -85,7 +104,7 @@
         function finishArea() {
             const minX = Math.min(selectionStart.x, selectionEnd.x), maxX = Math.max(selectionStart.x, selectionEnd.x);
             const minZ = Math.min(selectionStart.z, selectionEnd.z), maxZ = Math.max(selectionStart.z, selectionEnd.z);
-            // Select from every filtered record, including markers omitted by the rendering limit.
+            // Test real coordinates, even if an on-screen group spans the selection boundary.
             const ids = rows.filter(({ position: p }) => p.x >= minX && p.x <= maxX && p.z >= minZ && p.z <= maxZ).map(row => row.id);
             setSelecting(false);
             map.dispatchEvent(new CustomEvent("villager-map-select", { detail: { ids } }));
@@ -97,50 +116,113 @@
             camera = { ...camera, x: Math.max(-(2 ** 36), Math.min(2 ** 36, camera.x + dx)),
                 z: Math.max(-(2 ** 36), Math.min(2 ** 36, camera.z + dz)) };
         }
-        function marker(row, kind, x, z) {
-            const key = `${kind}:${kind === "player" ? row.player_key : row.id}`;
+        function labelFor(point, kind) {
+            if (point.extra) return window.MCBEMapLayers.describe(point);
+            const row = point.site ? point.row : point;
+            const player = kind === "player";
+            const name = player ? playerName(row) : model.displayName(row, state.preferences.aliases);
+            const parts = point.site ? [point.site.label, model.positionText({ position: row[kind] })] : [model.positionText(row)];
+            if (player) parts.push(t("Zuletzt gespeicherte Position"));
+            if (!player && model.isInjured(row)) parts.push(t("Verletzt"));
+            if (!player && state.selected.has(row.id)) parts.push(t("Ausgewählt"));
+            return { name, description: parts.join(" · ") };
+        }
+        function buttonAt(key, x, z) {
             let node = nodes.get(key);
             if (!node) {
-                node = doc.createElement("button"); node.type = "button";
+                node = doc.createElement("button");
+                node.type = "button";
                 node.tabIndex = -1;
-                if (kind === "villager") { node.dataset.id = row.id; node.dataset.action = "map-detail"; }
-                else node.dataset.playerKey = row.player_key;
-                nodes.set(key, node); layer.append(node);
+                nodes.set(key, node);
+                layer.append(node);
             }
-            // Pan/zoom changes only coordinates; avoid repeatedly formatting
-            // thousands of accessible labels during each pointer movement.
+            node.style.left = `${x * 100}%`;
+            node.style.top = `${z * 100}%`;
+            return node;
+        }
+        function marker(point, kind, x, z) {
+            const row = point.site ? point.row : point;
+            const player = kind === "player";
+            const key = point.extra ? `storage:${point.index}` : `${kind}:${player ? row.player_key : row.id}`;
+            const node = buttonAt(key, x, z);
             if (node.mapRenderVersion !== renderVersion) {
-                const isPlayer = kind === "player", active = isPlayer ? row.player_key === state.selectedPlayerKey : row.id === state.activeId;
-                node.className = isPlayer ? `villager-map-player${active ? " active" : ""}`
+                if (player) node.dataset.playerKey = row.player_key;
+                else if (!point.extra) { node.dataset.id = row.id; node.dataset.action = "map-detail"; }
+                const active = player ? row.player_key === state.selectedPlayerKey : row.id === state.activeId;
+                node.className = point.extra ? "map-storage-pin " + point.kind
+                    : player ? `villager-map-player${active ? " active" : ""}`
+                    : point.site ? `villager-site ${kind}${active ? " active" : ""}`
                     : `villager-map-point${model.isInjured(row) ? " injured" : ""}${active ? " active" : ""}${state.selected.has(row.id) ? " selected" : ""}`;
-                const name = isPlayer ? playerName(row) : model.displayName(row, state.preferences.aliases);
-                const parts = [name, model.positionText(row)];
-                if (isPlayer) parts.push(t("Zuletzt gespeicherte Position"));
-                if (!isPlayer && model.isInjured(row)) parts.push(t("Verletzt"));
-                if (!isPlayer && state.selected.has(row.id)) parts.push(t("Ausgewählt"));
-                node.mapName = name;
-                node.mapDescription = parts.slice(1).join(" · ");
-                const label = parts.join(" · ");
-                node.title = label; node.setAttribute("aria-label", label); node.mapRenderVersion = renderVersion;
+                const { name, description } = labelFor(point, kind);
+                node.title = name + " · " + description;
+                node.setAttribute("aria-label", node.title);
+                node.mapPoint = point;
+                node.mapRenderVersion = renderVersion;
             }
-            node.style.left = `${x * 100}%`; node.style.top = `${z * 100}%`;
+            return key;
+        }
+        function cluster(group, residents, x, z) {
+            const members = group.rows, first = members[0];
+            const key = first.extra ? `storage-group:${first.index}`
+                : residents ? `group:${first.id}` : `sites:${first.site.key}:${first.row.id}`;
+            const node = buttonAt(key, x, z);
+            node.mapGroup = group;
+            const storageIndex = hasStorage ? members.findIndex(p => p.extra) : -1;
+            const storage = storageIndex === -1 ? 0 : members.length - storageIndex;
+            const locations = members.length - residents - storage;
+            const active = state.activeId && members.some(p => (p.site ? p.row : p).id === state.activeId);
+            const selected = residents && state.selected.size && members.some(p => !p.site && state.selected.has(p.id));
+            const type = residents || storage ? "villager-map-cluster" : "villager-site-cluster";
+            const className = type + (active ? " active" : "") + (selected ? " selected" : "");
+            if (node.className !== className) node.className = className;
+            const count = String(residents || locations);
+            if (storage) delete node.dataset.count;
+            else if (node.textContent !== count || node.childElementCount) node.textContent = node.dataset.count = count;
+            if (residents && locations && !storage) {
+                if (node.dataset.sites !== String(locations)) node.dataset.sites = String(locations);
+            } else if (node.hasAttribute("data-sites")) {
+                delete node.dataset.sites;
+            }
+            const label = storage ? window.MCBEMapLayers.counts(node, storage, residents, locations) + (selected ? " · " + t("Ausgewählt") : "") : [
+                residents && (residents === 1 ? t("1 Bewohner") : t("{count} Bewohner", { count: residents })),
+                locations && (locations === 1 ? t("1 Standort") : t("{count} Standorte", { count: locations })),
+                selected && t("Ausgewählt"),
+            ].filter(Boolean).join(" · ");
+            if (node.title !== label) {
+                node.title = label;
+                node.setAttribute("aria-label", label);
+            }
             return key;
         }
         function draw() {
             if (!state) return;
+            terrain.draw(camera, Number(state.mapDimension), state.worldPath, revision(), state.mapPlayersLoading);
             const kept = new Set();
-            let visible = 0, shown = 0;
-            // Keep the inspected villager reachable even in a dense cluster.
-            const ordered = state.activeId ? [...rows.filter(row => row.id === state.activeId), ...rows.filter(row => row.id !== state.activeId)] : rows;
-            for (const row of ordered) {
-                const x = .5 + (row.position.x - camera.x) / xSpan(), z = .5 + (row.position.z - camera.z) / camera.span;
-                if (x < 0 || x > 1 || z < 0 || z > 1) continue;
-                visible += 1;
-                if (shown++ < LIMIT) kept.add(marker(row, "villager", x, z));
+            const width = map.clientWidth, height = map.clientHeight;
+            let visible = 0;
+            // Keep site counts separate: a resident with a bed and a job counts once.
+            const spacing = hasStorage ? 54 : points === rows ? 36 : 44;
+            const groups = groupsInView(points, camera, width, height, undefined, spacing);
+            for (const group of groups) {
+                const x = group.x / width, z = group.y / height, first = group.rows[0];
+                const siteIndex = points === rows ? -1 : group.rows.findIndex(p => p.site || p.extra);
+                const residents = siteIndex < 0 ? group.rows.length : siteIndex;
+                visible += residents;
+                kept.add(group.rows.length === 1 ? marker(first, first.site?.key || "villager", x, z)
+                    : cluster(group, residents, x, z));
             }
             for (const row of players) {
                 const x = .5 + (row.position.x - camera.x) / xSpan(), z = .5 + (row.position.z - camera.z) / camera.span;
-                if (x >= 0 && x <= 1 && z >= 0 && z <= 1) kept.add(marker(row, "player", x, z));
+                if (x < 0 || x > 1 || z < 0 || z > 1) continue;
+                const key = marker(row, "player", x, z);
+                kept.add(key);
+                // Keep the player's coordinates for hit testing, but leave the
+                // counts readable when the player stands on a group.
+                const badge = groups.find(g => g.rows.length > 1 && Math.abs(g.x - x * width) < 18 && Math.abs(g.y - z * height) < spacing / 2);
+                const node = nodes.get(key);
+                node.sharedGroup = badge;
+                node.classList.toggle("shared", !!badge);
+                node.style.translate = badge ? `${badge.x + 17 - x * width}px ${badge.y - 10 - z * height}px` : "";
             }
             for (const [key, node] of nodes) if (!kept.has(key)) {
                 if (doc.activeElement === node) map.focus({ preventScroll: true });
@@ -158,12 +240,13 @@
             const canvas = map.parentElement;
             canvas.style.backgroundSize = `${size}px ${size}px`;
             canvas.style.backgroundPosition = `${gridX}px ${gridZ}px`;
-            el("villagerMapEmpty").hidden = rows.length > 0 || players.length > 0;
+            el("villagerMapEmpty").hidden = points.length > 0 || players.length > 0 || !layers.enabled("Villagers");
             const caption = t("{visible} von {count} im Ausschnitt", { count: rows.length, visible });
-            text("villagerMapCaption", caption + (visible > LIMIT ? ` · ${t("{count} weitere Punkte: näher heranzoomen oder filtern.", { count: visible - LIMIT })}` : ""));
+            text("villagerMapCaption", layers.enabled("Villagers") ? caption : "");
             text("villagerMapScale", t("Raster: {blocks} Blöcke", { blocks: model.healthNumber(step) }));
             text("villagerMapCoordinates", `X ${model.healthNumber(camera.x - xSpan() / 2)} … ${model.healthNumber(camera.x + xSpan() / 2)} · Z ${model.healthNumber(camera.z - camera.span / 2)} … ${model.healthNumber(camera.z + camera.span / 2)}`);
-            text("villagerMapZoom", `${model.healthNumber(fitted.span / camera.span * 100)} %`);
+            const zoomFactor = fitted.span / camera.span;
+            text("villagerMapZoom", zoomFactor >= 10 ? `${model.healthNumber(Math.round(zoomFactor))}×` : `${model.healthNumber(zoomFactor * 100)} %`);
             el("villagerMapZoomIn").disabled = camera.span <= 4;
             el("villagerMapZoomOut").disabled = camera.span >= Math.min(2 ** 39, fitted.span * 16);
             if (selecting && !pointers.size) showCursor(keyboardPoint || { x: .5, z: .5 });
@@ -173,9 +256,11 @@
         function render(nextState, info) {
             state = nextState;
             renderVersion += 1;
-            rows = info.filtered.filter(row => valid(row) && row.dimension === Number(state.mapDimension));
-            const allPlayers = (state.mapPlayers || []).filter(valid);
-            players = state.mapPlayerMode === "none" ? [] : allPlayers.filter(row => row.dimension === Number(state.mapDimension)
+            const dimension = Number(state.mapDimension);
+            rows = info.filtered.filter(row => row.dimension === dimension && model.hasMapPosition(row));
+            updateSites();
+            const allPlayers = (state.mapPlayers || []).filter(model.hasMapPosition);
+            players = state.mapPlayerMode === "none" ? [] : allPlayers.filter(row => row.dimension === dimension
                 && (state.mapPlayerMode === "all" || row.player_key === state.selectedPlayerKey));
             el("villagerMapPlayers").value = state.mapPlayerMode;
             const selected = allPlayers.find(row => row.player_key === state.selectedPlayerKey);
@@ -188,17 +273,16 @@
             const key = JSON.stringify([state.worldPath, state.mapDimension, state.filters, state.mapPlayerMode,
                 state.mapPlayerMode === "selected" ? state.selectedPlayerKey : null]);
             if (key !== resetKey || sourceRows !== state.rows) {
-                resetKey = key; sourceRows = state.rows; cameraAdjusted = false; deactivate();
+                resetKey = key; sourceRows = state.rows; cameraAdjusted = false; resetInteraction();
             }
-            el("villagerMapSelectArea").disabled = state.busy || state.scanning || !rows.length;
-            if (state.busy || state.scanning) deactivate();
+            if (state.busy || state.scanning) resetInteraction();
             layout();
         }
 
         function layout() {
             if (!state?.mapOpen || !map.clientWidth || !map.clientHeight) return;
             aspect = map.clientWidth / map.clientHeight;
-            fitted = fitCamera([...rows, ...players], aspect);
+            fitted = fitCamera(players.length ? points.concat(players) : points.length ? points : rows, aspect);
             // Late player markers and resizes only refit untouched overviews.
             if (!cameraAdjusted) camera = { ...fitted };
             draw();
@@ -251,7 +335,7 @@
         map.addEventListener("keydown", event => {
             if (event.ctrlKey || event.metaKey || event.altKey) return;
             const steps = { ArrowLeft: [-.1, 0], ArrowRight: [.1, 0], ArrowUp: [0, -.1], ArrowDown: [0, .1] };
-            if (event.key === "Escape") { deactivate(); }
+            if (event.key === "Escape") { resetInteraction(); }
             else if (event.key === "Tab") {
                 if (selecting) setSelecting(false);
                 return;
@@ -375,25 +459,38 @@
         function chooseMarker(hits) {
             const list = el("villagerMapChoicesList"), more = el("villagerMapChoicesMore");
             list.replaceChildren();
+            // The dialog can outlive a resize. Retain the original records and
+            // only format the next page, even for thousands on the same block.
+            const choicesAtPoint = hits.flatMap(({ node }) => node.mapGroup?.rows || [node.mapPoint]);
+            // A player or the currently inspected resident must stay reachable
+            // on the first page even in a tall stack.
+            if (state.activeId || hits.length > 1) {
+                const priority = point => point.player_key ? 0 : point.id === state.activeId ? 1 : 2;
+                choicesAtPoint.sort((a, b) => priority(a) - priority(b));
+            }
             let offset = 0;
             function appendBatch() {
-                const batch = hits.slice(offset, offset + 20);
+                const batch = choicesAtPoint.slice(offset, offset + 20);
                 const first = offset;
-                for (const { node } of batch) {
-                    const button = doc.createElement("button"), description = doc.createElement("small");
-                    button.type = "button";
-                    button.textContent = node.mapName;
-                    description.textContent = node.mapDescription;
+                for (const point of batch) {
+                    const button = doc.createElement(point.extra ? "div" : "button"), description = doc.createElement("small");
+                    const key = point.player_key;
+                    const label = labelFor(point, key ? "player" : point.site?.key || "villager");
+                    if (point.extra) button.tabIndex = -1;
+                    else button.type = "button";
+                    button.textContent = label.name;
+                    description.textContent = label.description;
                     button.append(description);
-                    // Use the same delegated action as the marker. A resize may remove
-                    // the physical marker while its record is still in the open list.
-                    if (node.dataset.id) {
+                    if (point.extra) {
+                        list.append(button);
+                        continue;
+                    }
+                    if (!key) {
                         button.dataset.action = "map-detail";
-                        button.dataset.id = node.dataset.id;
+                        button.dataset.id = point.site ? point.row.id : point.id;
                     }
                     button.addEventListener("click", () => {
                         choices.close();
-                        const key = node.dataset.playerKey;
                         if (!key) return;
                         const marker = nodes.get(`player:${key}`);
                         if (marker) marker.focus({ preventScroll: true });
@@ -402,7 +499,7 @@
                     list.append(button);
                 }
                 offset += batch.length;
-                more.hidden = offset >= hits.length;
+                more.hidden = offset >= choicesAtPoint.length;
                 if (first) list.children[first].focus();
             }
             more.onclick = appendBatch;
@@ -426,16 +523,34 @@
                 event.preventDefault(); event.stopImmediatePropagation(); suppressClickUntil = 0;
                 return;
             }
-            if (!event.detail) return; // Keyboard and explicit choices already identify a unique marker.
+            const group = event.target.mapGroup;
+            if (group) {
+                const next = groupCamera(group, camera, aspect);
+                if (next) {
+                    event.preventDefault(); event.stopImmediatePropagation();
+                    cancelGesture();
+                    hidePlayerInfo();
+                    cameraAdjusted = true;
+                    camera = next;
+                    map.focus({ preventScroll: true });
+                    draw();
+                    return;
+                }
+            }
+            if (!event.detail) {
+                if (group || event.target.mapPoint?.extra) chooseMarker([{ node: event.target }]);
+                return;
+            }
             const rect = map.getBoundingClientRect(), hits = [];
             for (const node of nodes.values()) {
                 const dx = event.clientX - rect.left - parseFloat(node.style.left) * rect.width / 100;
                 const dy = event.clientY - rect.top - parseFloat(node.style.top) * rect.height / 100;
                 const distance = Math.hypot(dx, dy);
-                const radius = node.classList.contains("active") || node.dataset.playerKey ? 14 : 10;
-                if (node === event.target || distance <= (event.pointerType === "touch" ? 15 : radius)) hits.push({ node, distance });
+                const radius = node.mapGroup ? 16 : node.classList.contains("active") || node.dataset.playerKey ? 14 : 10;
+                if (node === event.target || (node.mapGroup && node.mapGroup === event.target.sharedGroup)
+                    || distance <= (event.pointerType === "touch" ? 15 : radius)) hits.push({ node, distance });
             }
-            if (hits.length < 2) return;
+            if (!group && !event.target.mapPoint?.extra && hits.length < 2) return;
             event.preventDefault(); event.stopImmediatePropagation();
             hidePlayerInfo();
             chooseMarker(hits.sort((a, b) => a.distance - b.distance));
@@ -451,5 +566,5 @@
         return { render, focusPlayer, deactivate };
     }
 
-    window.MCBEVillagerMap = { createVillagerMap, fitCamera, zoomCamera };
+    window.MCBEVillagerMap = { createVillagerMap };
 }());

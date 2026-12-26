@@ -56,15 +56,15 @@ Every candidate keeps at least `MIN_PLACEMENT_RADIUS` blocks of horizontal dista
 
 Whole-block offsets use nearest rounding. If that would violate the minimum distance, components round away from zero instead: for example, `(1, 1)` is too close for a two-block minimum. This exception preserves the distance floor without pushing every diagonal beyond the search radius.
 
-The browser sends only a bounded offset. At preview and save time, the backend:
+The browser sends a bounded offset and includes the preview's player revision and position when saving. The backend:
 
 - reads the current player position from NBT;
 - derives the absolute mount position itself;
 - decodes the relevant Bedrock subchunks;
 - evaluates the mount-specific footprint;
-- rejects duplicate computed positions.
+- rejects overlapping mount bodies in the same batch.
 
-Client-supplied absolute coordinates are never authoritative.
+Only the initial search adjusts distance and elevation. An explicit offset selects one site, even when another direction would be safer. The backend compares any supplied revision and absolute coordinates with its own result and rejects a mismatch. A failed terrain probe still uses whole-block foot height.
 
 The conservative footprint check requires:
 

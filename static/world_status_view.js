@@ -89,7 +89,7 @@
                 ? t("Im Docker-/LAN-Modus kann der Browser keinen Host-Explorer öffnen.")
                 : t("Ausgewählten Weltordner im Dateimanager öffnen"),
             pathText: fromManual && source === selectedWorld.name ? selectedWorld.path
-                : folder && folder !== selectedWorld.name ? `${source} · ${folder}` : source,
+                : folder ? `${source} · ${folder}` : source,
             pathTitle: selectedWorld.path || "",
         };
     }

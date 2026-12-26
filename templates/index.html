@@ -13,6 +13,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='special_item_editor.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='nbt_inspector.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='villagers.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='storage.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='storage_map.css') }}">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <script id="appConfigJson" type="application/json">{{ app_config | tojson }}</script>
     <script id="i18nCatalog" type="application/json">{{ i18n_catalog | tojson }}</script>
@@ -38,6 +40,7 @@
                 <button type="button" class="layout-player-editor-link" data-workflow-view="player-edit" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>{{ t("Spielerdaten") }}</button>
                 <button type="button" data-workflow-view="mounts" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21h14v-3H5z M7 18c0-5 7-5 6-10L8 12H4V9l6-6 3 1 2-2c5 4 3 10 4 16 M10 7h.5"/></svg>{{ t("Reittiere") }}</button>
                 <button type="button" data-workflow-view="villagers" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM2 20v-1a6.5 6.5 0 0 1 13 0v1M16 5a3 3 0 0 1 0 6M17 14c3 0 5 2 5 6"/></svg>{{ t("Dorfbewohner") }}</button>
+                <button type="button" data-workflow-view="storage" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="15" rx="2"/><path d="M2 11h8m4 0h8M10 10h4v5h-4z"/></svg>{{ t("Lager") }}</button>
                 <span class="nav-separator" aria-hidden="true"></span>
                 <button type="button" data-workflow-view="tools"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 4a5 5 0 0 0-5 6L3 16a3 3 0 0 0 5 5l6-6a6 6 0 0 0 7-7l-4 4-4-4 4-4z"/></svg>{{ t("Werkzeuge") }}</button>
                 <button id="btnHelp" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 5 2.2L12 13v1m0 3h.01"/></svg>{{ t("Hilfe") }}</button>
@@ -429,6 +432,7 @@
                 </section>
 
                 {% include "villagers.html" %}
+                {% include "storage.html" %}
 
                 <!-- Instruction state (when nothing loaded) -->
                 <div class="glass-card empty-state" id="emptyState">
@@ -1630,9 +1634,14 @@
     <script src="{{ url_for('static', filename='villager_model.js') }}"></script>
     <script src="{{ url_for('static', filename='villager_inventory.js') }}"></script>
     <script src="{{ url_for('static', filename='villager_api.js') }}"></script>
+    <script src="{{ url_for('static', filename='map_geometry.js') }}"></script>
+    <script src="{{ url_for('static', filename='map_terrain.js') }}"></script>
+    <script src="{{ url_for('static', filename='map_layers.js') }}"></script>
     <script src="{{ url_for('static', filename='villager_map.js') }}"></script>
     <script src="{{ url_for('static', filename='villager_view.js') }}"></script>
     <script src="{{ url_for('static', filename='villager_controller.js') }}"></script>
+    <script src="{{ url_for('static', filename='storage_map.js') }}"></script>
+    <script src="{{ url_for('static', filename='storage.js') }}"></script>
     <script src="{{ url_for('static', filename='presence_view.js') }}"></script>
     <script src="{{ url_for('static', filename='restore_review.js') }}"></script>
     <script src="{{ url_for('static', filename='scan_paths_view.js') }}"></script>

@@ -418,6 +418,49 @@ def test_mount_preview_accepts_bounded_preferred_offset() -> None:
     assert preview["candidate_positions"][0]["id"] == "preferred_offset"
 
 
+@pytest.mark.parametrize("offset", [{"x": 0, "y": 8, "z": 0}, {"x": 1, "z": 1}, {"x": 1.9999}])
+def test_preferred_offset_requires_horizontal_clearance_from_player(offset):
+    with pytest.raises(ValueError, match="Abstand zum Spieler"):
+        build_mount_preview(_player_snapshot(), "player", preferred_offset=offset)
+
+
+@pytest.mark.parametrize("x", [316.58, 15065.3544921875])
+def test_minimum_offset_tolerates_float32_noise(x):
+    preview = build_mount_preview(_player_snapshot([x, 68.62, 217.44]), "player", preferred_offset={"x": 2})
+    assert preview["selected_position"]["x"] - preview["player_position"]["x"] < 2
+    assert preview["candidate_positions"][0]["distance"] == 2
+
+
+def test_minimum_offset_rejects_collapsed_positions():
+    snapshot = _player_snapshot([2**25, 68.62, 8])
+    with pytest.raises(ValueError, match="Abstand zum Spieler"):
+        build_mount_preview(snapshot, "player", preferred_offset={"x": 2})
+    preview = build_mount_preview(snapshot, "player", placement_radius=2)
+    assert "east_2" not in {candidate["id"] for candidate in preview["candidate_positions"]}
+    assert all(candidate["distance"] >= 2 for candidate in preview["candidate_positions"])
+
+
+def test_no_direction_is_offered_when_every_float32_position_exceeds_the_radius():
+    snapshot = _player_snapshot([2**30 + 80, 68.62, 2**30 + 80])
+    with pytest.raises(ValueError, match="Suchradius"):
+        build_mount_preview(snapshot, "player", placement_radius=2)
+
+
+def test_radius_scan_uses_the_player_as_origin_even_if_the_outer_candidate_rounded():
+    snapshot = _player_snapshot([2**25, 68.62, 8])
+    preview = build_mount_preview(snapshot, "player", placement_radius=6)
+    outer = preview["candidate_positions"][0]
+    # Six rounds to eight here. Retain the eastward search with a nearby
+    # representable point, and skip the overshoot in the inner scan too.
+    assert outer["id"].startswith("east_") and outer["distance"] == 4
+    candidates = _distance_candidates(outer, 6, preview["player_position"])
+    assert candidates[0]["id"] == "east_3"
+    assert [candidate["distance"] for candidate in candidates] == [4]
+    for candidate in candidates:
+        repeated = build_mount_preview(snapshot, "player", placement_radius=6, preferred_offset=candidate["offset"])
+        assert repeated["selected_position"] == {axis: candidate[axis] for axis in ("x", "y", "z")}
+
+
 def test_mount_preview_rejects_unsupported_mount_type() -> None:
     with pytest.raises(ValueError, match="wird noch nicht unterstützt"):
         normalize_mount_type("minecraft:pig")

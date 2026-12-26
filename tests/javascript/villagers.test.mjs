@@ -20,6 +20,88 @@ load(context, "villager_model");
 load(context, "villager_inventory");
 const model = context.window.MCBEVillagerModel;
 
+test("trade search matches both languages and exact Roman or decimal enchantment levels", () => {
+    const book = { name: "minecraft:enchanted_book", names: ["Verzaubertes Buch", "Enchanted Book"],
+        enchantments: [{ id: 17, level: 3, names: ["Haltbarkeit", "Unbreaking"] },
+            { id: 26, level: 1, names: ["Reparatur", "Mending"] }] };
+    const offer = { sell: book };
+    for (const term of ["Haltbarkeit III", " unbreaking   3 ", "REPARATUR", "Mending i", "Buch", "minecraft:enchanted_book"]) {
+        assert.ok(model.tradeMatcher(term)(offer), term);
+    }
+    for (const term of ["Haltbarkeit II", "unbreaking I", "Mending II", "Reparatur 10", "Book III"]) {
+        assert.equal(model.tradeMatcher(term)(offer), false, term);
+    }
+});
+
+test("trade filters include both payment stacks and combine with dimension and name filters", () => {
+    const trades = { offers: [{ buy_a: { name: "minecraft:emerald", names: ["Smaragd", "Emerald"] },
+        buy_b: { name: "minecraft:diamond_pickaxe", enchantments: [{ names: ["Effizienz", "Efficiency"], level: 5 }] } }] };
+    const rows = [row("east", { trades }), row("west", { trades, dimension: 1 }),
+        row("missing"), row("corrupt", { trades: { offers: [{ unsupported: true }] } })];
+    const ids = filters => model.filterRows(rows, filters).map(r => r.id);
+    assert.deepEqual(ids({ trade: "Smaragd" }), ["east", "west"]);
+    assert.deepEqual(ids({ trade: "Effizienz V", dimension: "1" }), ["west"]);
+    assert.deepEqual(ids({ trade: "diamond pickaxe", query: "east" }), ["east"]);
+    assert.deepEqual(ids({ trade: "Effizienz IV" }), []);
+    assert.deepEqual(ids({ trade: "  " }), ["east", "west", "missing", "corrupt"]);
+});
+
+test("level-specific trade searches distinguish protection from fire protection", () => {
+    const enchanted = names => ({ sell: { enchantments: [{ names, level: 4 }] } });
+    const protection = enchanted(["Schutz", "Protection"]);
+    const fire = enchanted(["Feuerschutz", "Fire Protection"]);
+    for (const term of ["Schutz IV", "Protection 4"]) {
+        assert.ok(model.tradeMatcher(term)(protection), term);
+        assert.equal(model.tradeMatcher(term)(fire), false, term);
+    }
+    assert.ok(model.tradeMatcher("fire protection IV")(fire));
+    assert.ok(model.tradeMatcher("schutz")(fire));
+});
+
+test("villager trades use saved item variants without guessing colors or losing generic search terms", async () => {
+    const ctx = { window: {} };
+    load(ctx, "item_catalog");
+    const catalog = ctx.window.MCBEItemCatalog.createItemCatalog({ getCompatItemAliases: () => ({}) });
+    const trades = { offers: [
+        { sell: { name: "minecraft:bed", damage: 14, names: ["Weißes Bett", "White Bed"] },
+            buy_a: { name: "banner", damage: 1, names: ["Schwarzes Banner", "Black Banner"] },
+            buy_b: { name: "minecraft:potion", damage: 0, names: ["Trank", "Potion"] } },
+        ...[null, undefined, "14", 1.5, 95].map(damage => ({
+            sell: { name: "minecraft:bed", damage, names: ["Weißes Bett", "White Bed"] },
+            buy_a: { name: "minecraft:banner", damage, names: ["Schwarzes Banner", "Black Banner"] },
+        })),
+    ] };
+    const h = harness({ rows: [row("a", { trades })], savedVariantNames: catalog.savedVariantNames });
+    await h.controller.scan();
+    await h.controller.openDetail("a");
+    const { rows, detail } = h.controller.getState();
+    for (const resident of [rows[0], detail]) {
+        const [colored, ...unknown] = resident.trades.offers;
+        assert.deepEqual(plain(colored.sell.names), ["Rotes Bett", "Red Bed"]);
+        for (const query of ["Rotes Bett", "red bed", "Bett", "minecraft:bed", "Rotes Banner", "banner", "Trank", "Water Bottle"]) {
+            assert.ok(model.tradeMatcher(query)(colored), query);
+        }
+        for (const query of ["white bed", "schwarzes Banner"]) assert.equal(model.tradeMatcher(query)(colored), false);
+        for (const offer of unknown) {
+            assert.deepEqual(plain(offer.sell.names), ["Bett", "Bed"]);
+            for (const query of ["white bed", "schwarzes Banner"]) assert.equal(model.tradeMatcher(query)(offer), false);
+        }
+    }
+});
+
+test("the tier filter distinguishes non-traders from unreadable tiers independently of translated labels", () => {
+    const rows = [
+        row("a", { profession: { id: "unemployed" }, trade_tier: null, trade_tier_label: "Keine Handelsstufe" }),
+        row("b", { profession: { id: "nitwit" }, trade_tier: null, trade_tier_label: "No trading level" }),
+        row("c", { trade_tier: null, trade_tier_label: "Unbekannt" }),
+        row("d", { trade_tier: 0, trade_tier_label: "Novice" }),
+    ];
+    const ids = tier => model.filterRows(rows, { tier }).map(r => r.id);
+    assert.deepEqual(ids("none"), ["a", "b"]);
+    assert.deepEqual(ids("unknown"), ["c"]);
+    assert.deepEqual(ids("0"), ["d"]);
+});
+
 test("villager search preserves 64-bit IDs and filters unknown dimensions and tier zero precisely", () => {
     const rows = [row("a"), row("b", { unique_id: "-9007199254740994", dimension: null, trade_tier: 0 }), row("c", { dimension: 1 })];
     assert.deepEqual(plain(model.filterRows(rows, { query: "-9007199254740993" }).map(r => r.id)), ["a", "c"]);
@@ -125,14 +207,12 @@ test("the editable filter includes residents with only an editable career", () =
     assert.deepEqual(plain(model.filterRows(rows, { editable: true }).map(row => row.id)), ["a"]);
 });
 
-test("map coordinates never overflow and do not mix dimensions or infer unknown locations", () => {
-    const points = model.mapPoints([row(), row("b", { position: { x: 1e308, y: 64, z: -1e308 } }), row("n", { dimension: 1 })], 0);
-    assert.equal(points.total, 1);
-    assert.equal(points.points[0].x, 50);
-    assert.equal(points.points[0].z, 50);
+test("map positions require a known dimension and finite coordinates within supported bounds", () => {
+    assert.ok(model.hasMapPosition(row()));
+    assert.ok(!model.hasMapPosition(row("n", { dimension: null })));
+    assert.ok(!model.hasMapPosition(row("b", { position: { x: 1e308, y: 64, z: -1e308 } })));
+    assert.ok(model.hasMapPosition(row("a", { position: { x: -(2 ** 35), y: 0, z: 2 ** 35 } })));
     assert.equal(model.healthNumber(1e308), "1e+308");
-    const bounds = model.mapPoints([row("a", { position: { x: -(2 ** 35), y: 0, z: 2 ** 35 } }), row("b", { position: { x: 2 ** 35, y: 0, z: -(2 ** 35) } })], 0);
-    assert.ok(bounds.points.every(point => Number.isFinite(point.x) && Number.isFinite(point.z) && point.x >= 0 && point.x <= 100));
 });
 
 test("region inputs require complete optional Y bounds and ordered finite coordinates", () => {
@@ -430,7 +510,7 @@ for (const [filter, control, value, label] of [
     });
 }
 
-function harness({ rows = [row("a"), row("b")], readOnly = false } = {}) {
+function harness({ rows = [row("a"), row("b")], readOnly = false, savedVariantNames } = {}) {
     let now = 100;
     const nodes = new Map();
     const doc = { activeElement: null, defaultView: { innerWidth: 1440, getSelection: () => ({ toString: () => "" }) } };
@@ -516,7 +596,7 @@ function harness({ rows = [row("a"), row("b")], readOnly = false } = {}) {
     const ctx = { window: { MCBEVillagerModel: model }, AbortController, Date: { now: () => now }, setTimeout, clearTimeout };
     load(ctx, "villager_controller");
     let confirmation = true;
-    const controller = ctx.window.MCBEVillagerController.createVillagerController({ doc, api, view, getWorldPath: () => world.path,
+    const controller = ctx.window.MCBEVillagerController.createVillagerController({ doc, api, view, savedVariantNames, getWorldPath: () => world.path,
         getWorldLabel: () => world.path, getActiveView: () => world.view, getWriteGate: () => world.gate, getServerGuard: () => world.guard, getReadOnly: () => readOnly,
         getSessionId: () => "session-1", showConfirmDialog: async (...args) => { calls.confirmations.push(args); return confirmation; }, confirmPresenceConflict: async () => confirmation,
         showToast: (...args) => calls.toasts.push(args), onBusyChanged: () => calls.busy.push(controller.isSaving()),

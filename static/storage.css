@@ -1,0 +1,137 @@
+:root body:not([data-workflow-view="storage"]) #storagePanel,
+:root body[data-workflow-view="storage"] :is(.workspace > .left-panel, .dirty-banner, .focus-player-summary),
+:root body[data-workflow-view="storage"] .workspace > .right-panel > :not(#storagePanel),
+#storagePanel [hidden] { display: none !important; }
+:root body[data-workflow-view="storage"] .workspace { display: grid; grid-template-columns: minmax(0, 1fr); }
+:root body[data-workflow-view="storage"] .workspace > .right-panel {
+    display: flex !important; grid-column: 1 / -1; width: 100%; min-width: 0; position: static; max-height: none;
+}
+:root body[data-workflow-view="storage"] #storagePanel {
+    display: block !important; width: 100%; min-width: 0; grid-column: 1 / -1;
+    padding: clamp(14px, 2vw, 26px); font-size: .86rem; --accent-bg: color-mix(in srgb, var(--primary) 9%, transparent);
+}
+#storagePanel :is(input, select, button, [tabindex]):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+#storagePanel button:disabled { opacity: .48; cursor: not-allowed; }
+#storagePanel svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; flex-shrink: 0; }
+.storage-heading, .storage-tools, .storage-modes, .storage-filters, .storage-summary, .storage-summary label,
+.storage-heading h2, .storage-detail-header, .storage-item-heading, #storagePages, #storageTopItems, .storage-chip {
+    display: flex; align-items: center; gap: 10px; min-width: 0;
+}
+.storage-heading, .storage-detail-header { justify-content: space-between; }
+.storage-heading { flex-wrap: wrap; margin-bottom: 19px; }
+.storage-heading h2, #storageDetail h3 { margin: 0; color: var(--text-primary); line-height: 1.35; }
+.storage-heading h2 { font-size: 1.27rem; }
+.storage-heading h2 span {
+    padding: 3px 8px; border-radius: 6px; background: var(--surface-soft, var(--slot-bg));
+    color: var(--text-secondary); font-size: .71rem; font-weight: 500;
+}
+#storageWorld, #storageDetailInfo, #storageDetailNotice { font-size: .78rem; color: var(--text-secondary); margin: 4px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.storage-tools { flex-wrap: wrap; }
+.storage-tools .btn { display: inline-flex; gap: 7px; align-items: center; min-height: 38px; }
+.storage-modes { gap: 3px; border: 1px solid var(--card-border); background: var(--bg-main); padding: 3px; border-radius: 9px; }
+.storage-modes button, .storage-chip, .storage-row {
+    background: transparent; color: var(--text-secondary); font: inherit; border: 1px solid transparent; cursor: pointer;
+}
+.storage-modes button {
+    display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; font-size: .8rem; font-weight: 600; border-radius: 6px;
+}
+.storage-modes button[aria-pressed="true"], .storage-chip[aria-pressed="true"] { color: var(--text-primary); background: var(--accent-bg); border-color: var(--primary); }
+.storage-filters { flex-wrap: wrap; gap: 8px; }
+.storage-search { position: relative; flex: 3 1 270px; margin: 0; min-width: 0; }
+.storage-search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--text-secondary); }
+#storageSearch, .storage-filters select {
+    background-color: var(--bg-main); border: 1px solid var(--card-border); border-radius: 8px; color: var(--text-primary);
+    font-size: .83rem; height: 42px; min-width: 0; padding: 0 12px;
+}
+#storageSearch { width: 100%; padding-left: 40px; }
+.storage-filters select { flex: 1 1 120px; max-width: 200px; }
+#storageTopItems { padding: 12px 2px 6px; gap: 7px; overflow-x: auto; scrollbar-width: thin; }
+#storageTopItems:empty { padding: 0; }
+.storage-chip {
+    flex-shrink: 0; border-color: var(--card-border); border-radius: 18px; gap: 6px;
+    font-size: .76rem; padding: 6px 10px; color: var(--text-primary); max-width: min(230px, 85%);
+}
+.storage-chip > span:not(.storage-icon) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.storage-chip b { font-size: .73rem; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.storage-icon { display: inline-flex; width: 20px; height: 20px; flex-shrink: 0; align-items: center; justify-content: center; font-size: 16px; }
+.storage-icon img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.storage-summary { min-height: 48px; gap: 4px 17px; font-size: .8rem; flex-wrap: wrap; margin-block: 4px; }
+.storage-summary strong { margin-right: auto; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.storage-summary label { cursor: pointer; color: var(--text-secondary); font-size: .78rem; margin: 0; gap: 7px; }
+.storage-summary input { accent-color: var(--primary); height: 16px; width: 16px; }
+.storage-summary button, #storageBack { font-size: .78rem; min-height: 32px; }
+#storageSplit { display: grid; gap: clamp(14px, 2vw, 26px); grid-template-columns: minmax(0, 1fr) minmax(364px, .94fr); align-items: start; }
+#storageSplit:has(#storageDetail[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.storage-locations, #storageListView, .storage-detail-header > div, .storage-where { min-width: 0; }
+#storageRows { display: grid; gap: 5px; }
+.storage-row {
+    display: grid; width: 100%; min-width: 0; grid-template-columns: 31px minmax(0,1fr) auto; align-items: center;
+    gap: 12px; padding: 10px 12px; border-radius: 9px; text-align: left; border-color: var(--card-border);
+}
+.storage-row[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--primary); }
+.storage-row:hover, .storage-chip:hover, .storage-modes button:hover, #storageSlots button:hover { border-color: var(--primary); color: var(--text-primary); }
+.storage-row strong, .storage-row small, .storage-item-heading strong, .storage-item-heading small { display: block; }
+.storage-row strong, .storage-item-heading strong { color: var(--text-primary); font-size: .85rem; font-weight: 600; }
+.storage-row small, .storage-item-heading small { margin-top: 3px; font-size: .74rem; color: var(--text-secondary); }
+.storage-where strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.storage-where small, .storage-amount, #storageDetailInfo { font-variant-numeric: tabular-nums; }
+.storage-amount { text-align: right; }
+.storage-amount strong { font-size: .78rem; }
+.storage-glyph {
+    position: relative; justify-self: center; width: 25px; height: 21px; border: 2px solid #553019; border-radius: 3px;
+    background: linear-gradient(#e9aa4a 36%, #69411d 36% 49%, #c77b32 49%);
+    box-shadow: inset 0 2px #ffd488, inset 0 -3px #8f5121;
+}
+.storage-glyph::after { content: ""; position: absolute; width: 6px; height: 9px; top: 4px; left: calc(50% - 3px); border: 1px solid #523d2d; background: #e1e3df; box-sizing: border-box; }
+[data-kind="double_chest"] > .storage-glyph { width: 32px; }
+[data-kind="barrel"] > .storage-glyph { width: 20px; height: 24px; background: repeating-linear-gradient(90deg, #a47547 0 4px, #784c29 4px 6px); }
+[data-kind="barrel"] > .storage-glyph::after { inset: 3px -2px; width: auto; height: auto; background: none; border: 0 solid #484447; border-block-width: 3px; }
+[data-kind="shulker"] > .storage-glyph { height: 23px; border-color: #543468; background: #ac72c8; box-shadow: inset 0 2px #d599df, inset 0 -4px #8950a4; }
+[data-kind="shulker"] > .storage-glyph::after { inset: 11px 0 auto; height: 3px; width: auto; background: #643a79; border: none; }
+#storagePages { justify-content: space-between; padding-top: 10px; font-size: .78rem; color: var(--text-secondary); }
+#storageDetail { border: 1px solid var(--card-border); border-radius: 12px; padding: clamp(12px, 1.4vw, 20px); min-width: 0; background: var(--surface-soft, var(--bg-main)); }
+#storageDetail h3 { font-size: 1rem; overflow-wrap: anywhere; }
+#storageCopy { padding: 8px; flex-shrink: 0; }
+#storageDetailNotice { color: var(--text-primary); margin-top: 12px; }
+#storageSlots { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: clamp(2px, .28vw, 5px); margin-top: 17px; }
+#storageSlots > * {
+    display: grid; padding: 0; place-items: center; aspect-ratio: 1; position: relative; min-width: 0; border: 1px solid var(--card-border);
+    background-color: var(--slot-bg, var(--bg-main)); border-radius: 5px; container-type: inline-size;
+}
+#storageSlots button { color: var(--text-secondary); font: inherit; cursor: pointer; }
+#storageSlots > :nth-child(n+28):nth-child(-n+36) { margin-top: 6px; }
+#storageSlots .storage-icon { width: 76%; height: 76%; font-size: 53cqw; }
+#storageSlots b { position: absolute; right: 2px; bottom: 1px; color: white; text-shadow: 0 1px 3px #000, 1px 0 2px #000, -1px 0 2px #000; font-size: clamp(10px, 30cqw, 15px); }
+#storageSlots button.match, .storage-inside .match { background: var(--accent-bg); border-color: var(--primary); }
+#storageSlots button[aria-pressed="true"] { outline: 2px solid var(--primary); outline-offset: -2px; }
+#storageSlots button:focus-visible { outline-offset: 1px; }
+#storageItem { margin-top: 13px; color: var(--text-secondary); overflow-wrap: anywhere; }
+#storageItem:empty { margin: 0; }
+.storage-item-heading > .storage-icon { width: 34px; height: 34px; font-size: 26px; }
+.storage-item-heading b { margin-left: auto; color: var(--text-primary); flex-shrink: 0; }
+.storage-inside { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 10px; }
+.storage-inside > span { display: flex; align-items: center; gap: 5px; padding: 3px 6px; border: 1px solid var(--card-border); border-radius: 5px; font-size: .76rem; }
+.storage-empty { padding: 50px 10px; text-align: center; color: var(--text-secondary); }
+#storageBack { display: none; }
+
+@media (max-width: 860px) {
+    #storageSplit { grid-template-columns: minmax(0, 1fr); }
+    #storageBack { display: inline-block; margin-top: 10px; }
+    #storageDetail { scroll-margin-block: 85px; }
+    .storage-filters select { max-width: none; }
+}
+@media (max-width: 580px) {
+    .storage-heading { gap: 12px; margin-bottom: 12px; }
+    .storage-tools { width: 100%; justify-content: space-between; gap: 5px; }
+    .storage-modes button, .storage-tools .btn { padding-inline: 8px; font-size: .76rem; }
+    .storage-search { flex-basis: 100%; }
+    .storage-filters select { flex-basis: 40%; padding-inline: 7px; font-size: .78rem; }
+    .storage-summary { padding-block: 5px; }
+    .storage-row { padding-inline: 7px; gap: 8px; }
+    .storage-row strong, .storage-row small { font-size: .72rem; }
+    #storageSlots { gap: 2px; }
+    #storageDetail { padding: 9px; }
+}
+@media (max-width: 360px) {
+    #storageModes:not([hidden]) + #storageReload span { display: none; }
+}

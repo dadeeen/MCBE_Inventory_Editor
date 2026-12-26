@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+
+const source = readFileSync("static/map_terrain.js", "utf8");
+const context = { window: {} };
+vm.runInNewContext(source, context);
+const { viewport } = context.window.MCBEMapTerrain;
+
+test("terrain pixels cover the viewport on a fixed world grid across zoom steps and zero", () => {
+    for (const aspect of [.4, 1, 2.45]) {
+        for (const span of [4, 239, 256, 257, 2047, 8192, 40000, 20_000_000]) {
+            const x = -17.25, z = 775.5;
+            const box = viewport({ x, z, span }, aspect);
+            assert.ok([1, 4, 16, 32, 64, 128, 256, 65536, 131072].includes(box.step));
+            const pixels = n => n * 16 / box.step;
+            for (const [origin, count, center, size] of [
+                [box.chunk_x, box.width, x, span * aspect], [box.chunk_z, box.height, z, span],
+            ]) {
+                assert.ok(Number.isInteger(pixels(origin)) && Number.isInteger(pixels(count)));
+                assert.ok(pixels(count) <= (box.step === 1 ? 256 : 512));
+                assert.ok(origin * 16 <= center - size / 2);
+                assert.ok((origin + count) * 16 >= center + size / 2);
+            }
+        }
+    }
+    assert.equal(viewport({ x: 0, z: 0, span: 240 }, 1).step, 1);
+    assert.equal(viewport({ x: 0, z: 0, span: 257 }, 1).step, 4);
+    assert.equal(viewport({ x: 0, z: 0, span: 2049 }, 1).step, 16);
+    assert.equal(viewport({ x: 0, z: 0, span: 8193 }, 1).step, 32);
+    assert.equal(viewport({ x: 2 ** 35, z: 0, span: 256 }, 1), null);
+});
+
+test("panning across chunk boundaries never changes the zoom level", () => {
+    for (const [span, step] of [[240, 1], [250, 4], [2032, 4], [2048, 16], [8176, 16], [8192, 32], [16384, 64]]) {
+        for (let x = -64; x <= 64; x += .5) {
+            const box = viewport({ x, z: 13 - x, span }, 1);
+            assert.equal(box.step, step);
+            assert.ok(Math.max(box.width, box.height) * 16 <= step * (step === 1 ? 256 : 512));
+        }
+    }
+});
+
+function harness() {
+    const element = () => ({ style: {}, hidden: true, setAttribute() {}, removeAttribute() {} });
+    const calls = [], timers = [];
+    const legend = element(), button = element();
+    const document = { createElement: element, getElementById: id => id === "testMapTerrainLegend" ? legend : button };
+    const window = { t: value => value };
+    vm.runInNewContext(source, { window, document, AbortController, Event,
+        setTimeout: fn => { timers.push(fn); return fn; },
+        clearTimeout: fn => { if (timers.includes(fn)) timers.splice(timers.indexOf(fn), 1); } });
+    const map = { id: "testMap", clientWidth: 500, clientHeight: 500, prepend(img) { this.img = img; }, append(status) { this.status = status; },
+        dispatchEvent(event) { this.event = event.type; } };
+    const terrain = window.MCBEMapTerrain.create(map, (area, { signal }) => new Promise(resolve => calls.push({ area, signal, resolve })));
+    const move = (x, span = 4096, path = "world", revision = "A") => terrain.draw({ x, z: 0, span }, 0, path, revision);
+    const finish = async data => {
+        calls.at(-1).resolve({ success: true, world_revision: "A", ...data });
+        await new Promise(resolve => setImmediate(resolve));
+    };
+    return { calls, timers, map, terrain, move, finish, legend, button };
+}
+
+test("the color key follows the displayed overview across zoom, empty tiles and disabled terrain", async () => {
+    const { timers, move, finish, legend, button } = harness();
+    move(0);
+    timers.shift()();
+    assert.equal(legend.hidden, true);
+    await finish({ image: "overview" });
+    assert.equal(legend.hidden, false);
+    move(0, 3200);
+    assert.equal(legend.hidden, false);
+    move(0, 64);
+    assert.equal(legend.hidden, true);
+    timers.shift()();
+    await finish({ image: "detail" });
+    assert.equal(legend.hidden, true);
+    move(0);
+    timers.shift()();
+    await finish({ image: "overview" });
+    assert.equal(legend.hidden, false);
+    move(5000);
+    timers.shift()();
+    await finish({ image: null });
+    assert.equal(legend.hidden, true);
+    move(0);
+    timers.shift()();
+    await finish({ image: "overview" });
+    button.onclick();
+    assert.equal(legend.hidden, true);
+});
+
+test("player loads defer terrain and an oversized overview does not block detail", async () => {
+    const { timers, terrain, map, move, finish } = harness();
+    // Completing a rescan can render once before the player read starts.
+    move(0);
+    assert.equal(timers.length, 1);
+    terrain.draw({ x: 0, z: 0, span: 4096 }, 0, "world", "A", true);
+    assert.equal(timers.length, 0);
+    move(0);
+    timers.shift()();
+    await finish({ image: null, overview_limited: true });
+    move(0, 3200);
+    assert.match(map.status.textContent, /Übersicht zu groß/);
+    assert.equal(timers.length, 0);
+    move(0, 64);
+    timers.shift()();
+    await finish({ image: "blocks" });
+    assert.equal(map.img.src, "blocks");
+    assert.equal(map.status.hidden, true);
+});
+
+test("panning during the initial projection reuses the scan, then paints only the latest viewport", async () => {
+    const { calls, timers, map, terrain, move, legend } = harness();
+    move(0);
+    timers.shift()();
+    move(1000);
+    move(3000);
+    assert.equal(calls[0].signal.aborted, false);
+    assert.equal(timers.length, 0);
+    calls[0].resolve({ success: true, image: "old", world_revision: "A" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(map.img.hidden, true);
+    timers.shift()();
+    assert.equal(calls[1].area.chunk_x, Math.floor((3000 - 2048) / 16));
+    calls[1].resolve({ success: true, image: "new", world_revision: "A" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(map.img.src, "new");
+    assert.equal(legend.hidden, false);
+    terrain.draw({ x: 0, z: 0, span: 4096 }, 1, "world", "A");
+    assert.equal(map.img.hidden, true);
+    assert.equal(legend.hidden, true);
+});
+
+test("detail pans coalesce without consuming cancellation slots and recover from a failed superseded request", async () => {
+    const { calls, timers, map, move, finish } = harness();
+    move(0, 64);
+    timers.shift()();
+    for (let i = 1; i <= 70; i++) move(i * 16, 64);
+    assert.equal(calls[0].signal.aborted, false);
+    assert.equal(timers.length, 0);
+    await finish({ success: false });
+    timers.shift()();
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].area.chunk_x, 68);
+    await finish({ image: "latest" });
+    assert.equal(map.img.src, "latest");
+    move(0, 64);
+    timers.shift()();
+    move(70 * 16, 64);
+    await finish({ image: "obsolete" });
+    assert.equal(timers.length, 0);
+    assert.equal(map.img.src, "latest");
+});
+
+test("switching levels never stretches a relief into a failed surface image", async () => {
+    const { timers, move, map, finish } = harness();
+    move(0, 20000);
+    timers.shift()();
+    await finish({ image: "relief" });
+    move(0, 4);
+    assert.equal(map.img.hidden, true);
+    timers.shift()();
+    await finish({ success: false });
+    assert.equal(map.img.hidden, true);
+    assert.equal(map.status.textContent, "Gelände nicht verfügbar.");
+});
+
+test("old worlds and old revisions cannot populate the next view", async () => {
+    const { calls, timers, move, map, finish, legend } = harness();
+    move(0);
+    timers.shift()();
+    move(0, 4096, "other");
+    assert.ok(calls[0].signal.aborted);
+    timers.shift()();
+    move(0, 4096, "other", "B");
+    assert.ok(calls[1].signal.aborted);
+    timers.shift()();
+    calls[0].resolve({ success: true, world_revision: "A", image: "wrong" });
+    await finish({ world_revision: "B", image: "correct" });
+    assert.equal(map.img.src, "correct");
+    move(5000, 4096, "other", "B");
+    timers.shift()();
+    move(6000, 4096, "other", "B");
+    await finish({ success: false, code: "world_changed_while_reading" });
+    assert.equal(map.event, "map-world-changed");
+    assert.equal(map.img.hidden, true);
+    assert.equal(legend.hidden, true);
+    assert.equal(timers.length, 0);
+});

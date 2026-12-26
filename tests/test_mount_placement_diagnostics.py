@@ -36,7 +36,7 @@ def test_missing_chunk_keeps_individual_block_evidence():
 
 def test_out_of_range_position_explains_why_the_probe_cannot_start():
     result = _candidate_with_footprint_probe(FakeDb(), {**POSITION, "y": 3000.0}, 0)
-    assert result["safe_to_place"] is None
+    assert result["safe_to_place"] is False
     assert [issue["code"] for issue in result["placement_issues"]] == ["position_out_of_range"]
 
 

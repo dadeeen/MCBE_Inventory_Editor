@@ -88,6 +88,7 @@ let themeController = null;
 let workspaceController = null;
 let mountController = null;
 let villagerController = null;
+let storageController = null;
 let playerLoadApp = null;
 
 // Appearance and workspace helpers
@@ -172,6 +173,7 @@ function getVillagerController() {
         const api = window.MCBEVillagerApi.createVillagerApiClient({ fetchFn: fetch, withCsrf, parseJsonResponse, buildErrorMessage });
         villagerController = window.MCBEVillagerController.createVillagerController({
             doc: document, api,
+            savedVariantNames: itemCatalog.savedVariantNames,
             getWorldPath: () => worldPath,
             getWorldLabel: () => worldNameEl?.textContent || selectedWorld?.name || worldPath,
             getSelectedPlayerKey: () => currentPlayerKey,
@@ -200,6 +202,21 @@ function getVillagerController() {
     return villagerController;
 }
 function renderVillagersPanel() { return getVillagerController().activate(); }
+function renderStoragePanel() {
+    if (!storageController) {
+        const api = window.MCBEPlayerApi.createPlayerApiClient({ fetchFn: fetch, withCsrf, parseJsonResponse, buildErrorMessage });
+        storageController = window.MCBEStorage.create({
+            scan: (path, options) => api.readWorld("/api/storage/scan", { world_path: path }, options),
+            loadTerrain: (payload, options) => api.readWorld("/api/map/terrain", payload, options),
+            loadLayer: (path, options) => api.readWorld("/api/villagers/scan", { world_path: path, map_only: true }, options),
+            getWorld: () => ({ path: worldPath, label: worldNameEl?.textContent || selectedWorld?.name || "" }),
+            getPlayers: () => players.map(p => ({ ...p, label: window.MCBEPlayerViewModels.playerLabel(p) })),
+            getPlayerKey: () => currentPlayerKey,
+            itemCatalog, buildErrorMessage, copyTextToClipboard,
+        });
+    }
+    storageController.activate();
+}
 function buildFallbackWriteGate(message = t("Serverstatus noch nicht geprüft.")) {
     return window.MCBEWriteStatusView.fallbackWriteGate(appConfig, message);
 }
@@ -311,6 +328,7 @@ const workflowShell = window.MCBEWorkflowState.createConfiguredInventoryEditorWo
                 reviewOrigin = null;
             }
             const leavingVillagers = activeWorkflowView === "villagers" && value !== "villagers";
+            if (activeWorkflowView === "storage" && value !== "storage") storageController?.deactivate();
             activeWorkflowView = value;
             if (leavingVillagers) villagerController?.deactivate();
         },
@@ -331,6 +349,7 @@ const workflowShell = window.MCBEWorkflowState.createConfiguredInventoryEditorWo
         },
         onMountsView: renderMountsPanel,
         onVillagersView: renderVillagersPanel,
+        onStorageView: renderStoragePanel,
         onSaveView: renderSaveWorkflowPanel,
         onToolsView: () => {
             dashboardTabController.restoreTool();
@@ -906,7 +925,7 @@ const worldPresenceController = window.MCBEPresenceView.createConfiguredWorldPre
         getCurrentPlayerLabel: currentPlayerLabel,
         getCurrentPlayerRevision: () => currentPlayerRevision,
         getLoadedWorldFingerprint: () => loadedWorldFingerprint,
-        getWatchWorld: () => villagerController?.hasScan() || false,
+        getWatchWorld: () => villagerController?.hasScan() || storageController?.hasScan() || false,
         getIsDirty: hasUnsavedChanges,
         getIsBusy: () => Boolean(saveAppController?.isSaving() || playerLoadApp?.isLoading() || villagerController?.isSaving()),
     },
@@ -915,7 +934,10 @@ const worldPresenceController = window.MCBEPresenceView.createConfiguredWorldPre
         clearStatus,
         showToast,
         showConfirmDialog,
-        onWorldStatus: (data, context) => villagerController?.observeWorldStatus(data, context),
+        onWorldStatus: (data, context) => {
+            villagerController?.observeWorldStatus(data, context);
+            storageController?.observeWorldStatus(data, context);
+        },
         reloadPlayer: () => (currentPlayerKey ? loadPlayer(currentPlayerKey, true) : false),
     },
 });
@@ -967,7 +989,7 @@ const PLAYER_LOAD_STATE_KEYS = [
 ];
 
 const assignAppStatePatch = appStateBridge.createPatchAssigner({
-    worldPath: value => { worldPath = value; villagerController?.updateContext({ reset: true }); },
+    worldPath: value => { worldPath = value; villagerController?.updateContext({ reset: true }); storageController?.reset(); },
     inventory: value => { inventory = value; },
     enderChestInventory: value => { enderChestInventory = value; },
     hasEnderChest: value => { hasEnderChest = value; },

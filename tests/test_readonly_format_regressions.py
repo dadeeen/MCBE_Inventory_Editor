@@ -313,6 +313,25 @@ def test_a_table_that_changes_while_reading_is_refused(tmp_path, monkeypatch, ch
         reader.close()
 
 
+def test_in_place_change_is_detected_before_table_eviction(tmp_path, monkeypatch):
+    root, expected, _deleted = _many_table_world(tmp_path, level_tables=2, with_level0=False)
+    monkeypatch.setattr(leveldb_readonly, "_MAX_OPEN_TABLES", 1)
+    open_now, _opened = _track_table_files(monkeypatch)
+    reader = ReadonlyLevelDbAdapter(str(root), hold_tables=False)
+    try:
+        reader.content_token()
+        assert reader.get(b"k0000") == expected[b"k0000"]
+        first = root / "000003.ldb"
+        info = first.stat()
+        os.utime(first, ns=(info.st_atime_ns, info.st_mtime_ns + 5_000_000_000))
+        # The final token check cannot revalidate a descriptor after eviction.
+        with pytest.raises(WorldChangedWhileReadingError):
+            reader.get(b"k0010")
+    finally:
+        reader.close()
+    assert open_now() == 0
+
+
 def test_a_server_compacting_during_a_scan_cannot_take_tables_away(tmp_path, monkeypatch):
     root, expected, deleted = _many_table_world(tmp_path)
     open_now, _opened = _track_table_files(monkeypatch)

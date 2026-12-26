@@ -12,7 +12,8 @@ import contextlib
 import math
 import os
 import random
-from collections.abc import Callable
+import struct
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,7 +22,8 @@ from mcbe_editor import nbt
 from .backup import create_backup, get_backups_dir, prune_backups, remove_backup_after_aborted_write
 from .bedrock_nbt import LOAD_KWARGS, SAVE_KWARGS
 from .db import close_db_preserving_active_exception
-from .entities import entity_identifier
+from .discovery import _player_candidate, actor_items
+from .entities import LEGACY_ENTITY_TAG, _legacy_roots, entity_identifier, scalar_integer
 from .i18n import t
 from .mount_profile import (
     HORSE_TEMPER_MAX,
@@ -46,6 +48,10 @@ ACTOR_PREFIX = b"actorprefix"
 DIGP_PREFIX = b"digp"
 MAX_DIGP_VALUE_BYTES = 8 * 4096
 MIN_ENTITY_ACTOR_GROUP = 2
+# -(group << 32) + local_id must fit in a signed TAG_Long.
+_MAX_ENTITY_ACTOR_GROUP = 1 << 31
+_ACTOR_SUFFIX = struct.Struct(">II")
+_LONG_UID = b"\x04\x08\x00UniqueID"
 EQUINE_TEMPLATE_IDENTIFIERS = ("minecraft:horse", "minecraft:donkey", "minecraft:mule")
 _EQUINE_TEMPLATE_BYTES = tuple(identifier.encode("utf-8") for identifier in EQUINE_TEMPLATE_IDENTIFIERS)
 CREATE_MODE_AUTO = "auto"
@@ -110,9 +116,7 @@ def actor_key_suffix(actor_key: bytes) -> bytes:
 def _parse_actor_key(actor_key: bytes) -> tuple[int, int] | None:
     if not actor_key.startswith(ACTOR_PREFIX) or len(actor_key) != len(ACTOR_PREFIX) + 8:
         return None
-    suffix = actor_key_suffix(actor_key)
-    group = int.from_bytes(suffix[:4], "big", signed=False)
-    local_id = int.from_bytes(suffix[4:], "big", signed=False)
+    group, local_id = _ACTOR_SUFFIX.unpack_from(actor_key, len(ACTOR_PREFIX))
     if group <= 0 or local_id <= 0:
         return None
     return group, local_id
@@ -137,32 +141,10 @@ def _actor_key_from_parts(group: int, local_id: int) -> bytes:
 
 
 def next_actor_key(existing_keys: list[bytes]) -> bytes:
-    used = {key for key in existing_keys if _parse_actor_key(key) is not None}
-    groups: dict[int, int] = {}
-    for key in used:
-        parsed = _parse_actor_key(key)
-        if parsed is None:
-            continue
-        group, local_id = parsed
-        groups[group] = max(groups.get(group, 0), local_id)
-
-    # Minecraft-created persisted entities in the inspected Bedrock worlds used
-    # actor groups >= 2, while the injected group-1 horse was accepted on disk
-    # but removed from digp when Minecraft loaded the world. Prefer the highest
-    # existing entity-like group, but never start below group 2.
-    group = max(max(groups, default=0), MIN_ENTITY_ACTOR_GROUP)
-    local_id = groups.get(group, 0) + 1
-    while local_id <= 0xFFFFFFFF:
-        candidate = _actor_key_from_parts(group, local_id)
-        if candidate not in used:
-            return candidate
-        local_id += 1
-
-    for next_group in range(group + 1, 0xFFFFFFFF):
-        candidate = _actor_key_from_parts(next_group, 1)
-        if candidate not in used:
-            return candidate
-    raise ValueError("Kein freier actorprefix-Key gefunden.")
+    actors = _MountActors(templates=False)
+    for key in existing_keys:
+        actors.include(key, b"")
+    return actors.next_key()
 
 
 def chunk_coordinates_for_position(position: dict[str, float]) -> tuple[int, int]:
@@ -256,28 +238,94 @@ def _template_priority(identifier: str, tag: nbt.CompoundTag, raw: bytes) -> tup
     return identifier_priority + baby_penalty, -len(raw), 0
 
 
-def find_equine_template(db) -> EquineTemplate | None:
-    candidates: list[tuple[tuple[int, int, int], EquineTemplate]] = []
-    for key, raw in db.iter_items():
-        if not isinstance(key, bytes) or not key.startswith(ACTOR_PREFIX):
-            continue
+class _MountActors:
+    """Keep the highest occupied actor ID and the first best idle template."""
+
+    def __init__(self, *, templates: bool):
+        self.templates = templates
+        # Minecraft removed a group-1 horse from digp on load. Start at group 2.
+        self._highest = (MIN_ENTITY_ACTOR_GROUP, 0)
+        self._priority: tuple[int, int, int] | None = None
+        self.template: EquineTemplate | None = None
+
+    @classmethod
+    def scan(cls, items: Iterable[tuple[bytes, bytes]], *, templates: bool) -> _MountActors:
+        actors = cls(templates=templates)
+        for key, raw in items:
+            actors.include(key, raw)
+        return actors
+
+    def reserve_id(self, uid: int) -> None:
+        group, local_id = -(uid >> 32), uid & 0xFFFFFFFF
+        if local_id and (group, local_id) > self._highest:
+            self._highest = (group, local_id)
+
+    def _reserve_stored_ids(self, raw: bytes, *, legacy: bool = False) -> None:
+        # Keep IDs from readable legacy roots even if the chunk ends mid-record.
+        with contextlib.suppress(nbt.NBTError, TypeError, OverflowError):
+            roots = _legacy_roots(raw) if legacy else (nbt.load(raw, **LOAD_KWARGS),)
+            for root in roots:
+                if isinstance(root.tag, nbt.CompoundTag) and isinstance(uid := root.tag.get("UniqueID"), nbt.LongTag):
+                    self.reserve_id(uid.py_data)
+
+    def include(self, key: bytes, raw: bytes) -> None:
+        if not isinstance(key, bytes):
+            return
+        if key.startswith(DIGP_PREFIX):
+            # An orphaned reference can put a new actor in a second chunk.
+            # Like scan_entities, consider all complete entries even in a
+            # malformed index. Never modify or retain another chunk's index.
+            size = len(raw) - len(raw) % _ACTOR_SUFFIX.size
+            if size:
+                for group, local_id in _ACTOR_SUFFIX.iter_unpack(memoryview(raw)[:size]):
+                    if local_id and group <= _MAX_ENTITY_ACTOR_GROUP and (group, local_id) > self._highest:
+                        self._highest = (group, local_id)
+            return
+        if not key.startswith(ACTOR_PREFIX):
+            if raw and raw[0] == 10 and _LONG_UID in raw:
+                legacy = len(key) in (9, 13) and key[-1] == LEGACY_ENTITY_TAG
+                if legacy or _player_candidate(key, raw):
+                    self._reserve_stored_ids(raw, legacy=legacy)
+            return
+        parsed = _parse_actor_key(key)
+        if parsed is not None and parsed > self._highest:
+            self._highest = parsed
+        # A stale key can disagree with the actor's own ID. Only decode
+        # anomalous records, and never reserve a nested item's UniqueID.
+        if _LONG_UID in raw and not (
+            parsed is not None
+            and parsed[0] <= _MAX_ENTITY_ACTOR_GROUP
+            and raw.count(_LONG_UID) == 1
+            and _LONG_UID + struct.pack("<Ii", parsed[1], -parsed[0]) in raw
+        ):
+            self._reserve_stored_ids(raw)
         # Accepted identifiers use these literal ASCII bytes in Bedrock UTF-8.
         # This only rejects impossible candidates; matches still need full NBT validation.
-        if not any(identifier in raw for identifier in _EQUINE_TEMPLATE_BYTES):
-            continue
+        if not self.templates or not any(identifier in raw for identifier in _EQUINE_TEMPLATE_BYTES):
+            return
         tag = _load_entity_tag(raw)
         if tag is None:
-            continue
+            return
         identifier = _entity_identifier(tag)
-        if identifier not in EQUINE_TEMPLATE_IDENTIFIERS:
-            continue
-        if not _equine_template_is_idle(tag):
-            continue
-        candidates.append((_template_priority(identifier, tag, raw), EquineTemplate(identifier=identifier, value=raw)))
-    if not candidates:
-        return None
-    candidates.sort(key=lambda item: item[0])
-    return candidates[0][1]
+        if identifier not in EQUINE_TEMPLATE_IDENTIFIERS or not _equine_template_is_idle(tag):
+            return
+        priority = _template_priority(identifier, tag, raw)
+        if self._priority is None or priority < self._priority:
+            self._priority = priority
+            self.template = EquineTemplate(identifier=identifier, value=raw)
+
+    def next_key(self) -> bytes:
+        # A successor of the lexicographically greatest valid pair is unused.
+        group, local_id = self._highest
+        if group <= _MAX_ENTITY_ACTOR_GROUP and local_id < 0xFFFFFFFF:
+            return _actor_key_from_parts(group, local_id + 1)
+        if group < _MAX_ENTITY_ACTOR_GROUP:
+            return _actor_key_from_parts(group + 1, 1)
+        raise ValueError("Kein freier actorprefix-Key gefunden.")
+
+
+def find_equine_template(db) -> EquineTemplate | None:
+    return _MountActors.scan(actor_items(db), templates=True).template
 
 
 def find_equine_template_value(db) -> bytes | None:
@@ -800,10 +848,40 @@ def _mount_has_no_actor_links(tag: nbt.CompoundTag) -> bool:
     return links is None or (isinstance(links, nbt.ListTag) and len(links) == 0)
 
 
+def _overworld_dimensions(tag: nbt.CompoundTag) -> bool:
+    return all(scalar_integer(tag[name]) == 0 for name in ("DimensionId", "dimension_id", "dimension") if name in tag)
+
+
+def _valid_placement_state(tag: nbt.CompoundTag, *, stationary: bool) -> bool:
+    # Templates can carry a residual velocity or fall distance. The clone
+    # starts at rest on the selected surface, never in the donor's fall.
+    if stationary and "OnGround" not in tag:
+        return False
+    for name, expected in (("OnGround", 1), ("IsGliding", 0), ("IsSwimming", 0)):
+        if name in tag and (not isinstance(tag[name], nbt.ByteTag) or tag[name].py_data != expected):
+            return False
+    fall = tag.get("FallDistance")
+    if fall is not None:
+        if not isinstance(fall, (nbt.FloatTag, nbt.DoubleTag)) or not math.isfinite(fall.py_data) or fall.py_data < 0:
+            return False
+        if stationary and fall.py_data != 0:
+            return False
+    motion = tag.get("Motion")
+    if motion is None:
+        return True
+    return (
+        isinstance(motion, nbt.ListTag)
+        and len(motion) == 3
+        and all(isinstance(v, (nbt.FloatTag, nbt.DoubleTag)) and math.isfinite(v.py_data) and (not stationary or v.py_data == 0) for v in motion)
+    )
+
+
 def _equine_template_is_idle(tag: nbt.CompoundTag) -> bool:
     # Clone only unowned, unequipped templates without live rider/leash/target
     # or breeding state. Unknown passive tags are preserved, never scrubbed.
     if _entity_identifier(tag) not in EQUINE_TEMPLATE_IDENTIFIERS:
+        return False
+    if not _overworld_dimensions(tag) or not _valid_placement_state(tag, stationary=False):
         return False
     age_flag = tag.get("IsBaby")
     if age_flag is not None and (not isinstance(age_flag, nbt.ByteTag) or age_flag.py_data not in (0, 1)):
@@ -848,11 +926,15 @@ def _apply_horse_identity(
     tag["Surface"] = nbt.ByteTag(0)
     tag["Persistent"] = nbt.ByteTag(1)
     tag["OnGround"] = nbt.ByteTag(1)
+    if "Motion" in tag:
+        tag["Motion"] = nbt.ListTag([type(v)(0.0) for v in tag["Motion"]])
+    if "FallDistance" in tag:
+        tag["FallDistance"] = type(tag["FallDistance"])(0.0)
     tag["OwnerNew"] = nbt.LongTag(-1)
     tag["TargetID"] = nbt.LongTag(-1)
     tag["LeasherID"] = nbt.LongTag(-1)
     _apply_horse_profile_tags(tag, horse_profile)
-    for key in ("Age", "GrowthPaused", "Health"):
+    for key in ("Age", "GrowthPaused", "Health", "LastDimensionId"):
         if key in tag:
             del tag[key]
     if "Armor" not in tag or not isinstance(tag["Armor"], nbt.ListTag):
@@ -864,6 +946,10 @@ def _apply_horse_identity(
     return tag
 
 
+class _IncompleteTemplateError(ValueError):
+    """Only an incomplete donor permits automatic fallback to a synthetic horse."""
+
+
 def build_horse_actor_nbt_from_template(
     template_value: bytes, position: dict[str, float], unique_id: int, actor_suffix: bytes | None = None, horse_profile: Any = None
 ) -> bytes:
@@ -872,7 +958,12 @@ def build_horse_actor_nbt_from_template(
         raise ValueError("Equine-Template konnte nicht gelesen werden.")
     if not _equine_template_is_idle(tag):
         raise ValueError(t("Equine-Template enthält ungeeignete Zustandsdaten, Beziehungen oder Ausrüstung und kann nicht sicher geklont werden."))
-    return nbt.NamedTag(_apply_horse_identity(tag, position, unique_id, actor_suffix, horse_profile)).save_to(**SAVE_KWARGS)
+    _apply_horse_identity(tag, position, unique_id, actor_suffix, horse_profile)
+    raw = nbt.NamedTag(tag).save_to(**SAVE_KWARGS)
+    # Apply the receipt's minimums to the finished clone before committing it.
+    if len(tag) < MIN_PLAUSIBLE_HORSE_TAG_COUNT or len(raw) < MIN_PLAUSIBLE_HORSE_NBT_BYTES:
+        raise _IncompleteTemplateError(t("Die Pferdevorlage ergibt einen unvollständigen Datensatz. Bitte verwende die automatische Erzeugung."))
+    return raw
 
 
 def _require_mount_owner_unique_id(owner_unique_id: Any) -> int:
@@ -969,6 +1060,40 @@ def build_horse_actor_nbt(
     return nbt.NamedTag(tag).save_to(**SAVE_KWARGS)
 
 
+class StagedMountDbView:
+    """One locked workspace batch, with any villager changes staged first."""
+
+    def __init__(self, db, *, templates: bool, initial_writes: dict[bytes, bytes] | None = None):
+        self.db = db
+        self.writes = dict(initial_writes or {})
+        self._templates = templates
+        self._actors: _MountActors | None = None
+
+    def get(self, key: bytes) -> bytes:
+        if key in self.writes:
+            return self.writes[key]
+        return self.db.get(key)
+
+    def iter_items(self):
+        for key, value in self.db.iter_items():
+            if key not in self.writes:
+                yield key, value
+        yield from self.writes.items()
+
+    def actors(self, *, need_template: bool) -> _MountActors:
+        if self._actors is None or (need_template and not self._actors.templates):
+            self._actors = _MountActors.scan(self.iter_items(), templates=self._templates or need_template)
+        return self._actors
+
+    def add_mount(self, record: HorseMountRecord) -> None:
+        # New actor keys append in the same order as iter_items. Chunk indexes
+        # can be overwritten repeatedly and are always read via get().
+        self.writes[record.actor_key] = record.actor_value
+        self.writes[record.digp_key] = record.digp_value
+        if self._actors is not None:
+            self._actors.include(record.actor_key, record.actor_value)
+
+
 def build_horse_mount_record(
     db,
     position: dict[str, float],
@@ -991,28 +1116,30 @@ def build_horse_mount_record(
     # Feste + gewürfelte Werte einmal auflösen, damit der Record die
     # tatsächlich geschriebenen Werte berichten kann.
     stat_values = None if is_horse else _mount_stat_values(mount_type, mount_stats=normalize_mount_stats(mount_type, mount_stats), tamed=tamed)
-    existing_actor_keys = []
-    for key, _value in db.iter_items():
-        if isinstance(key, bytes) and key.startswith(ACTOR_PREFIX):
-            existing_actor_keys.append(key)
-    actor_key = next_actor_key(existing_actor_keys)
+    need_template = is_horse and create_mode != CREATE_MODE_SYNTHETIC_FULL
+    # A write plan must use the complete, current database view.
+    actors = db.actors(need_template=need_template) if isinstance(db, StagedMountDbView) else _MountActors.scan(db.iter_items(), templates=need_template)
+    if tamed:
+        actors.reserve_id(_require_mount_owner_unique_id(owner_unique_id))
+    actor_key = actors.next_key()
     actor_suffix = actor_key_suffix(actor_key)
     unique_id = unique_id_from_actor_key(actor_key)
     if not is_horse and create_mode == CREATE_MODE_TEMPLATE_CLONE:
         raise ValueError("Template-Clone ist nur für Pferde implementiert; dieser Mount-Typ nutzt den synthetischen Writer.")
-    template = None if (create_mode == CREATE_MODE_SYNTHETIC_FULL or not is_horse) else find_equine_template(db)
+    template = actors.template if need_template else None
     if create_mode == CREATE_MODE_TEMPLATE_CLONE and template is None:
         raise ValueError(t("Template-Clone wurde angefordert, aber kein geeignetes ungebundenes und unausgerüstetes Horse/Donkey/Mule-Template gefunden."))
     if template is not None:
-        actor_value = build_horse_actor_nbt_from_template(template.value, normalized_position, unique_id, actor_suffix, profile)
-        effective_mode = CREATE_MODE_TEMPLATE_CLONE
-        template_identifier = template.identifier
-    else:
+        try:
+            actor_value = build_horse_actor_nbt_from_template(template.value, normalized_position, unique_id, actor_suffix, profile)
+        except _IncompleteTemplateError:
+            if create_mode != CREATE_MODE_AUTO:
+                raise
+            template = None
+    if template is None:
         actor_value = build_horse_actor_nbt(
             normalized_position, unique_id, actor_suffix, profile, mount_type=mount_type, mount_stats=stat_values, tamed=tamed, owner_unique_id=owner_unique_id
         )
-        effective_mode = CREATE_MODE_SYNTHETIC_FULL
-        template_identifier = None
     digp_key = digp_key_for_position(normalized_position)
     try:
         existing_digp = db.get(digp_key)
@@ -1027,8 +1154,8 @@ def build_horse_mount_record(
         digp_value=digp_value,
         unique_id=unique_id,
         position=normalized_position,
-        create_mode=effective_mode,
-        template_identifier=template_identifier,
+        create_mode=CREATE_MODE_TEMPLATE_CLONE if template is not None else CREATE_MODE_SYNTHETIC_FULL,
+        template_identifier=template.identifier if template is not None else None,
         horse_profile=profile_summary,
         mount_type=mount_type,
         mount_stats=dict(stat_values) if stat_values is not None else None,
@@ -1083,7 +1210,11 @@ def validate_horse_mount_write(db, record: HorseMountRecord, *, expected_digp_va
 
     try:
         digp_chunks = split_digp_value(digp_value)
-        checks["digp_contains_actor_suffix"] = actor_entry in digp_chunks
+        references = digp_chunks.count(actor_entry)
+        checks["digp_contains_actor_suffix"] = references > 0
+        checks["digp_actor_suffix_unique"] = references == 1
+        if references > 1:
+            errors.append(t("Der Actor-Datensatz ist mehrfach in Chunk-Indizes eingetragen."))
         previous_digp_value = getattr(record, "previous_digp_value", b"") or b""
         checks["digp_preserves_previous_value"] = digp_value.startswith(previous_digp_value)
         details["digp_entry_count"] = len(digp_chunks)
@@ -1091,6 +1222,7 @@ def validate_horse_mount_write(db, record: HorseMountRecord, *, expected_digp_va
         details["digp_entries_hex"] = [chunk.hex() for chunk in digp_chunks[:16]]
     except ValueError as exc:
         checks["digp_contains_actor_suffix"] = False
+        checks["digp_actor_suffix_unique"] = False
         checks["digp_preserves_previous_value"] = False
         details["digp_entry_count"] = None
         errors.append(str(exc))
@@ -1132,6 +1264,8 @@ def validate_horse_mount_write(db, record: HorseMountRecord, *, expected_digp_va
             if all(math.isfinite(value) for value in values):
                 stored_position = dict(zip(("x", "y", "z"), values, strict=True))
         checks["stored_position_matches_plan"] = stored_position == record.position
+        checks["overworld_dimension"] = _overworld_dimensions(tag) and "LastDimensionId" not in tag
+        checks["stationary"] = _valid_placement_state(tag, stationary=True)
         try:
             checks["digp_key_matches_stored_position"] = stored_position is not None and record.digp_key == digp_key_for_position(stored_position)
         except ValueError:
@@ -1157,6 +1291,8 @@ def validate_horse_mount_write(db, record: HorseMountRecord, *, expected_digp_va
 
         for key, message in {
             "stored_position_matches_plan": t("Gespeicherte Pos stimmt nicht mit der geplanten Mount-Position überein"),
+            "overworld_dimension": t("Dimension im Kreaturdatensatz und Chunk-Index passen nicht zusammen."),
+            "stationary": t("Neues Reittier enthält Bewegungs- oder Falldaten der Vorlage."),
             "digp_key_matches_stored_position": t("digp-Key passt nicht zum Chunk der gespeicherten Pos"),
             "tame_state_matches_plan": t("IsTamed passt nicht zum geplanten Mount-Zustand"),
             "owner_matches_plan": t("OwnerNew passt nicht zum geplanten Besitzer"),

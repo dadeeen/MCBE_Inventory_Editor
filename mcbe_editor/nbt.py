@@ -542,14 +542,17 @@ def load(
     return result
 
 
-def iter_bedrock_roots(data: bytes | bytearray | memoryview):
-    """Read concatenated Bedrock roots under one shared byte/node budget."""
+def iter_bedrock_roots(data: bytes | bytearray | memoryview, *, root_fields: frozenset[str] | None = None):
+    """Validate concatenated Bedrock roots under one shared byte/node budget.
+
+    Like load(), optionally retain only selected fields of each compound root.
+    """
     if not isinstance(data, bytes | bytearray | memoryview):
         raise TypeError("NBT input must be bytes")
     reader = _Reader(data, True, utf8_escape_decoder)
     while reader.pos < reader.limit:
         tag_id = reader.byte()
         name, raw_name = reader.string()
-        result = NamedTag(reader.tag(tag_id), name)
+        result = NamedTag(reader.tag(tag_id, fields=root_fields), name)
         result._raw_name = raw_name
         yield result

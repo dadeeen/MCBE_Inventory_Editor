@@ -40,6 +40,8 @@ def test_mount_create_serializes_the_public_api_contract() -> None:
               serverGuardEpoch: 7,
               serverGuardToken: "guard-token",
               preferredOffset: { x: 2, y: 0, z: -1 },
+              previewPlayerRevision: "a".repeat(64),
+              selectedPosition: { x: 10.5, y: 64, z: 7.5 },
               placementRadius: 9,
               mountStats: { health: 24 },
               tamed: true,
@@ -57,6 +59,8 @@ def test_mount_create_serializes_the_public_api_contract() -> None:
                 server_guard_epoch: 7,
                 server_guard_token: "guard-token",
                 preferred_offset: { x: 2, y: 0, z: -1 },
+                preview_player_revision: "a".repeat(64),
+                preview_position: { x: 10.5, y: 64, z: 7.5 },
                 mount_stats: { health: 24 },
                 tamed: true,
               });

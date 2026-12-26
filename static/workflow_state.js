@@ -13,7 +13,7 @@
 
     function viewAllowed(view, context = {}) {
         if (view === "world" || view === "tools") return true;
-        if (view === "player" || view === "villagers" || view === "save") return Boolean(context.worldPath);
+        if (view === "player" || view === "villagers" || view === "storage" || view === "save") return Boolean(context.worldPath);
         if (view === "inventory" || view === "player-edit") return hasLoadedEditablePlayer(context);
         if (view === "mounts") return hasLoadedMountReferencePlayer(context);
         return false;
@@ -33,6 +33,7 @@
             "player-edit": t("Spielerdaten bearbeiten"),
             mounts: t("Mounts erzeugen"),
             villagers: t("Dorfbewohner verwalten"),
+            storage: t("Lager durchsuchen"),
             save: t("Änderungen prüfen & speichern"),
             tools: t("Tools & Diagnose"),
         }[view] || t("Arbeitsbereich");
@@ -40,7 +41,7 @@
 
     function disabledReason(view, context = {}) {
         if (view === "world") return t("Welt suchen oder wechseln.");
-        if ((view === "player" || view === "villagers" || view === "save") && !context.worldPath) return t("Lade zuerst eine Welt.");
+        if ((view === "player" || view === "villagers" || view === "storage" || view === "save") && !context.worldPath) return t("Lade zuerst eine Welt.");
         if (view === "tools") return t("Diagnose, Icons, Backups und technische Details öffnen.");
         if ((view === "inventory" || view === "player-edit") && !hasLoadedEditablePlayer(context)) return t("Lade zuerst einen bearbeitbaren Spieler.");
         if (view === "mounts" && !hasLoadedMountReferencePlayer(context)) return t("Lade zuerst einen Spieler.");
@@ -53,7 +54,7 @@
     function unavailableMessage(view) {
         if (view === "inventory" || view === "player-edit") return t("Lade zuerst einen bearbeitbaren Spieler.");
         if (view === "mounts") return t("Lade zuerst einen Spieler.");
-        if (view === "player" || view === "villagers" || view === "save") return t("Lade zuerst eine Welt.");
+        if (view === "player" || view === "villagers" || view === "storage" || view === "save") return t("Lade zuerst eine Welt.");
         return t("Dieser Arbeitsbereich ist aktuell nicht verfügbar.");
     }
 
@@ -95,6 +96,7 @@
         renderToolsDashboard = () => {},
         renderMountsPanel = () => {},
         renderVillagersPanel = () => {},
+        renderStoragePanel = () => {},
         guardSaveView = () => false,
     } = {}) {
         const buttons = Array.from(navButtons || []);
@@ -152,6 +154,7 @@
             if (activeView === "tools") renderToolsDashboard();
             if (activeView === "mounts") renderMountsPanel();
             if (activeView === "villagers") renderVillagersPanel();
+            if (activeView === "storage") renderStoragePanel();
 
             if (scroll || user) {
                 const target = getScrollTarget(activeView) || doc.body;
@@ -189,6 +192,7 @@
         onToolsView = () => {},
         onMountsView = () => {},
         onVillagersView = () => {},
+        onStorageView = () => {},
         guardSaveView = () => false,
     } = {}) {
         const workflowShellController = createWorkflowShellController({
@@ -203,6 +207,7 @@
                 : view === "player" ? targets.player
                 : view === "mounts" ? targets.mounts
                 : view === "villagers" ? targets.villagers
+                : view === "storage" ? targets.storage
                 : view === "save" ? targets.save
                 : view === "tools" || view === "player-edit" ? targets.tools
                 : targets.inventory,
@@ -211,6 +216,7 @@
             renderToolsDashboard: onToolsView,
             renderMountsPanel: onMountsView,
             renderVillagersPanel: onVillagersView,
+            renderStoragePanel: onStorageView,
             guardSaveView,
         });
         workflowShellController.wireNav();
@@ -252,6 +258,7 @@
                 inventory: inventoryContainer,
                 mounts: doc.getElementById("mountsPanel"),
                 villagers: doc.getElementById("villagersPanel"),
+                storage: doc.getElementById("storagePanel"),
                 save: doc.getElementById("saveWorkflowPanel"),
                 tools: doc.getElementById("dashboardPanel"),
             },
@@ -261,6 +268,7 @@
             onToolsView: actions.onToolsView,
             onMountsView: actions.onMountsView,
             onVillagersView: actions.onVillagersView,
+            onStorageView: actions.onStorageView,
             guardSaveView: actions.guardSaveView,
         });
     }

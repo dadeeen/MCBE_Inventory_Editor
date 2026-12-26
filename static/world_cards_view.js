@@ -29,11 +29,6 @@
         return `<strong>${escapeHtml(title)}</strong><span>${escapeHtml(message)}</span>`;
     }
 
-    function distinctFolder(world) {
-        const folder = world.folder || world.path || "";
-        return folder === world.name ? "" : folder;
-    }
-
     function worldCardsHtml(worlds = [], {
         selectedPath = "",
         tabStopPath = selectedPath,
@@ -64,18 +59,17 @@
 
         return Array.from(groups.entries()).map(([source, groupWorlds]) => {
             const heading = showSource ? t("Welt") : source;
-            const showFolder = groupWorlds.some(distinctFolder);
             const count = groupWorlds.length === 1 ? t("1 Welt") : t("{count} Welten", { count: groupWorlds.length });
             const cards = groupWorlds.map(world => {
                 const isSelected = selectedPath === world.path;
                 const isLoaded = Boolean(loadedWorldPath && world.path === loadedWorldPath);
                 const hasUnsavedChanges = isDirty && isLoaded;
                 const name = world.name || t("Unbenannte Welt");
-                const folder = distinctFolder(world);
+                const folder = world.folder || world.path || "";
                 // Keep arrow-key announcements brief. The folder disambiguates
                 // duplicate names; the selected state is provided by ARIA.
                 const accessibleName = [name,
-                    nameCounts.get(name) > 1 ? folder || world.path : "",
+                    nameCounts.get(name) > 1 ? (folder === name ? world.path : folder) : "",
                     isLoaded ? t("Geladen") : "",
                     hasUnsavedChanges ? t("Ungespeichert") : "",
                 ].filter(Boolean).join(" · ");
@@ -92,16 +86,16 @@
                                 ${hasUnsavedChanges ? `<span class="world-card-dirty">${t("Ungespeichert")}</span>` : ""}
                             </span>
                         </span>
-                        ${showFolder ? `<code>${escapeHtml(folder || "–")}</code>` : ""}
+                        <code>${escapeHtml(folder)}</code>
                         ${showSource ? `<span class="world-card-source" title="${sourceName}">${sourceName}</span>` : ""}
                         <small>${escapeHtml(modified)}</small>
                     </span>
                 </button>`;
             }).join("");
-            return `<section class="world-source-group${showFolder ? " has-folders" : ""}${showSource ? " has-sources" : ""}" role="group" aria-label="${escapeHtml(source)}">
+            return `<section class="world-source-group${showSource ? " has-sources" : ""}" role="group" aria-label="${escapeHtml(source)}">
                 <div class="world-source-title" aria-hidden="true">
                     <span title="${escapeHtml(heading)}">${escapeHtml(heading)}${groups.size > 1 ? ` · ${count}` : ""}</span>
-                    ${showFolder ? `<span class="world-folder-heading">${t("Ordner")}</span>` : ""}
+                    <span class="world-folder-heading">${t("Ordner")}</span>
                     ${showSource ? `<span class="world-source-heading">${t("Quelle")}</span>` : ""}
                     <span>${t("Zuletzt geändert")}</span>
                 </div>

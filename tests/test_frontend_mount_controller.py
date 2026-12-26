@@ -163,6 +163,7 @@ def test_mount_controller_reads_every_stat_field_generically_including_temper() 
                             mount_label: "Esel",
                             placement_search: { radius: 6 },
                             selected_candidate_id: "east_2",
+                            player_revision: "a".repeat(64),
                             selected_position: { x: 2, y: 64, z: 0 },
                             candidate_positions: [{ id: "east_2", x: 2, y: 64, z: 0, offset: { x: 2, y: 0, z: 0 }, safe_to_place: true }],
                         }),
@@ -178,6 +179,8 @@ def test_mount_controller_reads_every_stat_field_generically_including_temper() 
 
                 const staged = controller.getPendingMounts();
                 assert.strictEqual(staged.length, 1, "Mount wurde nicht vorgemerkt");
+                assert.strictEqual(staged[0].previewPlayerRevision, "a".repeat(64));
+                assert.strictEqual(JSON.stringify(staged[0].selectedPosition), JSON.stringify({ x: 2, y: 64, z: 0 }));
                 // JSON-Vergleich: Objekte aus der VM haben einen anderen Realm-Prototyp.
                 assert.strictEqual(JSON.stringify(staged[0].mountStats), JSON.stringify({ health: 24, temper: 77 }));
             })().catch(error => {

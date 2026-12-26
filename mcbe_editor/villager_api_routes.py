@@ -150,6 +150,15 @@ def scan_villagers(data: dict, deps: VillagerRouteDeps) -> Any:
             return blocked
         world_path = deps.json_string(data, "world_path")
         result = villager_service.scan(deps.service, world_path)
+        if data.get("map_only") is True:
+            fields = ("dimension", "position", "name", "bed", "workstation")
+            points = []
+            for row in result["villagers"]:
+                position = row["position"]
+                if row["dimension"] is None or position is None or max(abs(position["x"]), abs(position["z"])) > 2**35:
+                    continue
+                points.append({key: row[key] for key in fields if key in row})
+            return deps.jsonify({"success": True, "world_revision": result["world_revision"], "points": points})
         result.update(success=True, preferences=deps.preferences.read(world_path), **_guard_from_gate(gate))
         return deps.jsonify(result)
 

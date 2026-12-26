@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from mcbe_editor import nbt, villager_service
+from mcbe_editor import item_data, nbt, villager_service
 from mcbe_editor.bedrock_nbt import LOAD_KWARGS, SAVE_KWARGS
 from mcbe_editor.db import LevelDbAdapter
 from mcbe_editor.leveldb_readonly import ReadonlyLevelDbAdapter
@@ -114,6 +114,18 @@ def _prepare(world, service=None):
         {"world_revision": result["world_revision"], "selection": selection, "changes": changes, "expected_plan_digest": villager_service.plan_digest(plan)},
         plan,
     )
+
+
+def test_trade_names_follow_the_service_catalog_in_the_list_and_details(villager_world):
+    world, _ = villager_world
+    names = ("Gebundenes Buch", "Bound Book")
+    catalog = {**item_data.current_item_catalog(), "ITEMS": {"minecraft:book": names}}
+    service = BedrockEditorService({}, {}, item_catalog=catalog)
+    result = villager_service.scan(service, world)
+    row = result["villagers"][0]
+    assert row["trades"]["offers"][0]["sell"]["names"] == list(names)
+    detail = villager_service.detail(service, world, row["id"], row["revision"], result["world_revision"])
+    assert detail["trades"]["offers"] == row["trades"]["offers"]
 
 
 def test_scan_and_preview_are_read_only_and_batch_preserves_every_other_tag(villager_world):

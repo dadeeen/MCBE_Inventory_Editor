@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 
 from . import native_discovery
 from .discovery_blocks import looks_like_player_key
 from .discovery_scan import player_scan_items
-from .entities import may_contain_entities
-from .leveldb_readonly import ReadonlyLevelDbAdapter, _ContentToken
+from .entities import ACTOR_PREFIX, may_contain_entities
+from .leveldb_readonly import ReadonlyLevelDbAdapter, WorldChangedWhileReadingError, _ContentToken
 from .players import _looks_like_unknown_player_candidate
 from .read_operation import checkpoint
 
@@ -33,17 +34,43 @@ def _player_candidate(key: bytes, value: bytes) -> bool:
     return looks_like_player_key(key) or _looks_like_unknown_player_candidate(value)
 
 
-class DiscoveryReader:
-    """Only for directory misses. Direct lookups always use the new reader."""
+def actor_items(db: ReadonlyLevelDbAdapter) -> Iterator[_Item]:
+    """Read actor records for standalone template searches and reference exports."""
+    readonly = type(db) is ReadonlyLevelDbAdapter
+    token = None
+    if readonly:
+        with suppress(OSError):
+            token = db.content_token()
+    # Check held tables when the scan finishes. Native rows are already
+    # buffered, while the Python stream reads lazily until exhaustion.
+    projection = None
+    if token is not None:
+        projection = native_discovery.try_scan(db, token, for_players=False)
+        if projection is not None and db.content_token() != token:
+            raise WorldChangedWhileReadingError(token[0])
+    rows = db.iter_items() if projection is None else projection[1]
+    for key, value in rows:
+        if readonly and db._closed:
+            raise RuntimeError("Datenbank ist geschlossen.")
+        if isinstance(key, bytes) and key.startswith(ACTOR_PREFIX):
+            yield key, value
+    if projection is None and token is not None and db.content_token() != token:
+        raise WorldChangedWhileReadingError(token[0])
 
-    def __init__(self, db: ReadonlyLevelDbAdapter, token: _ContentToken, for_players: bool, source: _Subset | None):
+
+class DiscoveryReader:
+    """Read-only discovery. Fresh change previews neither reuse nor capture subsets."""
+
+    def __init__(self, db: ReadonlyLevelDbAdapter, token: _ContentToken, for_players: bool, source: _Subset | None, *, capture: bool = True):
         self._db = db
         self._token = token
         self._for_players = for_players
         self.source = source
+        self._capture = capture
         self._scan = player_scan_items(db, token) if for_players and source is None else None
+        self._native: native_discovery.Projection | None = None
         self.captured: _Subset | None = None
-        self.scanned_records = 0
+        self.scanned_records = source.total if source is not None else 0
 
     def close(self) -> None:
         # A cancelled caller may retain the traceback and the outer iterator.
@@ -54,6 +81,14 @@ class DiscoveryReader:
     def get(self, key: bytes) -> bytes:
         return self._db.get(key)
 
+    def entity_candidates(self) -> Sequence[_Item] | None:
+        """Prepare the map's actor validation and iteration from the same merged rows."""
+        checkpoint("entities", current=0)
+        if self.source is not None:
+            return self.source.items
+        self._native = native_discovery.try_scan(self._db, self._token, for_players=False)
+        return self._native[1] if self._native is not None else None
+
     def iter_items(self) -> Iterator[_Item]:
         if self.source is not None:
             yield from self.source.items
@@ -61,14 +96,17 @@ class DiscoveryReader:
 
         # Observe live records after WAL/table merging and deletion handling.
         # Keep the other view's input, never a DB handle or parsed NBT tree.
-        items: list[_Item] | None = []
+        items: list[_Item] | None = [] if self._capture else None
         remaining = _MAX_BYTES
-        native = native_discovery.try_scan(self._db, self._token) if self._scan is not None else None
-        stream: Iterator[tuple[bytes, bytes | None]] = self._scan if self._scan is not None else self._db.iter_items()
+        native = native_discovery.try_scan(self._db, self._token) if self._scan is not None else self._native
+        stream: Iterator[tuple[bytes, bytes | None]]
         if native is not None:
             self.scanned_records = native[0]
-            checkpoint(current=self.scanned_records)
+            if self._for_players:
+                checkpoint(current=self.scanned_records)
             stream = iter(native[1])
+        else:
+            stream = self._scan if self._scan is not None else self._db.iter_items()
         for count, (key, value) in enumerate(stream, 1):
             if native is None:
                 self.scanned_records = count
@@ -91,7 +129,7 @@ class DiscoveryReader:
         if native is not None:
             # Commit the full count even for empty projections. Include the
             # phase to recheck cancellation before caching a fast response.
-            checkpoint("scanning", current=self.scanned_records)
+            checkpoint("scanning" if self._for_players else "entities", current=self.scanned_records)
         if items is not None:
             self.captured = _Subset(self._token, not self._for_players, self.scanned_records, tuple(items))
 

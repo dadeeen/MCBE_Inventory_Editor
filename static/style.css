@@ -4017,19 +4017,13 @@ input.item-count-fixed::-webkit-inner-spin-button, input.item-count-fixed::-webk
 
 /* Each group shares one grid for its heading and all visible columns. */
 .world-source-group {
-    --world-columns: minmax(0, 1fr) minmax(150px, 19%);
+    --world-columns: minmax(0, 1fr) minmax(138px, 28%) minmax(150px, 19%);
     display: flex;
     flex-direction: column;
     flex: none;
     min-width: 0;
 }
-.world-source-group.has-folders {
-    --world-columns: minmax(0, 1fr) minmax(138px, 28%) minmax(150px, 19%);
-}
 .world-source-group.has-sources {
-    --world-columns: minmax(0, 1fr) minmax(115px, 23%) minmax(150px, 19%);
-}
-.world-source-group.has-folders.has-sources {
     --world-columns: minmax(0, 1fr) minmax(128px, 20%) minmax(115px, 23%) minmax(142px, 17%);
 }
 .world-source-title, .world-card-main {

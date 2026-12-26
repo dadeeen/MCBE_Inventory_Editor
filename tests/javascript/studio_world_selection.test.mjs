@@ -46,7 +46,7 @@ test("Studio has a localized, non-interactive selection placeholder from first r
   assert.match(template, /id="btnOpenSelectedWorld"[^>]*disabled/);
 });
 
-test("world groups show only distinct folder names and keep the loaded row separate from selection", () => {
+test("world groups always show folders and keep the loaded row separate from selection", () => {
   const context = { window: {} };
   vm.runInNewContext(fs.readFileSync("static/world_cards_view.js", "utf8"), context);
   const worlds = [
@@ -61,17 +61,22 @@ test("world groups show only distinct folder names and keep the loaded row separ
   };
   const { worldCardsHtml } = context.window.MCBEWorldCardsView;
   const [first, second] = worldCardsHtml(worlds, options).split("</section>");
-  assert.doesNotMatch(first, /world-folder-heading|<code>|Ausgewählt/);
+  assert.match(first, /world-folder-heading">Ordner/);
+  assert.match(first, /<code>Survival<\/code>/);
+  assert.doesNotMatch(first, /Ausgewählt/);
   assert.match(first, /aria-selected="false".*aria-label="Survival · Geladen"/);
   assert.match(first, /world-card-loaded">Geladen/);
   assert.match(second, /world-folder-heading">Ordner/);
-  assert.match(second, /<code>–<\/code>/);
+  assert.match(second, /<code>Build<\/code>/);
+  assert.match(second, /aria-label="Build · \/b\/Build"/);
   assert.match(second, /<code>Copy &amp; Test<\/code>/);
   assert.match(second, /world-card-action">Ausgewählt/);
   assert.doesNotMatch(second, /Geladen/);
   const mixed = worldCardsHtml(worlds.slice(0, 2), { ...options, groupBySource: false });
   assert.match(mixed, /world-source-heading">Quelle/);
-  assert.doesNotMatch(mixed, /world-folder-heading|<code>/);
+  assert.match(mixed, /world-folder-heading">Ordner/);
+  assert.match(mixed, /<code>Survival<\/code>/);
+  assert.match(mixed, /<code>Build<\/code>/);
 });
 
 for (const language of ["de", "en"]) {

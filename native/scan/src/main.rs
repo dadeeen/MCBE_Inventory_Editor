@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
 
 //! Optional, stateless SST and actor projections. The only interface is stdin/stdout.
-//! Python owns all database handles, CRC checks, WAL merging and NBT parsing.
+//! Python owns all database handles, CRC checks, WAL merging and NBT writes.
 mod actors;
+mod terrain;
 
 use miniz_oxide::inflate::{
     core::{decompress, inflate_flags::*, DecompressorOxide},
@@ -15,10 +16,13 @@ use std::sync::Mutex;
 use std::thread;
 
 const MAGIC: &[u8; 8] = b"MCBES001";
+const STORAGE_MAGIC: &[u8; 8] = b"MCBEB001";
+const TERRAIN_MAGIC: &[u8; 8] = b"MCBET002";
 const MAX_GROUP: usize = 128 * 1024 + 16 * 4;
 const MAX_BLOCK: usize = 1024 * 1024;
 const MAX_KEY: usize = 4096;
-const MAX_ROWS: usize = 100_000;
+const MAX_ROWS: u32 = 100_000;
+const MAX_TERRAIN_ROWS: u32 = 500_000;
 const MAX_RESULT: usize = 48 * 1024 * 1024;
 const MAX_THREADS: usize = 12;
 
@@ -53,8 +57,21 @@ fn varint(input: &mut &[u8]) -> io::Result<usize> {
     Err(invalid())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Projection {
+    Discovery,
+    Storage,
+    Terrain,
+}
+
 // Superset of the Python discovery filters. Python still decides membership.
-fn candidate(key: &[u8], value: &[u8]) -> bool {
+fn candidate(key: &[u8], value: &[u8], mode: Projection) -> bool {
+    if mode == Projection::Terrain {
+        return key.len() == 9 && key.last() == Some(&0x2b);
+    }
+    if mode == Projection::Storage {
+        return matches!(key.len(), 9 | 13) && key.last() == Some(&0x31);
+    }
     key.starts_with(b"actorprefix")
         || key.starts_with(b"digp")
         || key.starts_with(b"VILLAGE_")
@@ -65,10 +82,41 @@ fn candidate(key: &[u8], value: &[u8]) -> bool {
             && value.windows(9).any(|s| s == b"Inventory"))
 }
 
+// Data3D stores Z-major heights relative to -64. Keep one mean for the
+// entire chunk, then sixteen 4x4 means. Zero means no readable column.
+fn terrain_sample(value: &[u8]) -> [u8; 17] {
+    let mut sample = [0; 17];
+    let Some(heights) = value.get(..512) else {
+        return sample;
+    };
+    let mut sums = [0u32; 17];
+    let mut counts = [0u32; 17];
+    for (i, &pair) in heights.as_chunks::<2>().0.iter().enumerate() {
+        let height = u32::from(u16::from_le_bytes(pair));
+        if (1..=384).contains(&height) {
+            for j in [0, 1 + (i / 64) * 4 + (i % 16) / 4] {
+                sums[j] += height;
+                counts[j] += 1;
+            }
+        }
+    }
+    for j in 0..17 {
+        let mean = (sums[j] + counts[j] / 2)
+            .checked_div(counts[j])
+            .unwrap_or(0);
+        sample[j] = mean.min(255) as u8;
+    }
+    sample
+}
+
 #[derive(Default)]
 struct Batch {
-    first: Option<Vec<u8>>,
-    last: Option<Vec<u8>>,
+    terrain: terrain::Surfaces,
+    // Keep the first internal tag and projected row length even when a
+    // version chain continues in another worker's group.
+    first: Option<(Vec<u8>, u64)>,
+    first_row_bytes: usize,
+    last: Option<(Vec<u8>, u64)>,
     blocks: u64,
     live: u64,
     rows: u32,
@@ -76,7 +124,12 @@ struct Batch {
 }
 
 impl Batch {
-    fn block(&mut self, data: &[u8], overlay: &HashSet<Vec<u8>>) -> io::Result<()> {
+    fn block(
+        &mut self,
+        data: &[u8],
+        overlay: &HashSet<Vec<u8>>,
+        mode: Projection,
+    ) -> io::Result<()> {
         let end = data.len().checked_sub(4).ok_or_else(invalid)?;
         let restarts = number(&mut &data[end..])?;
         let size = restarts.checked_mul(4).ok_or_else(invalid)?;
@@ -96,14 +149,18 @@ impl Batch {
             key.extend_from_slice(take(&mut input, suffix)?);
             let value = take(&mut input, length)?;
             let (user, tail) = key.split_at(key.len().checked_sub(8).ok_or_else(invalid)?);
+            let tag = u64::from_le_bytes(tail.try_into().map_err(|_| invalid())?);
             let kind = tail[0];
             if kind > 1 {
                 return Err(invalid());
             }
             // The first version wins inside a stream, including tombstones.
-            if let Some(last) = self.last.as_mut() {
+            let first = self.last.is_none();
+            if let Some((last, previous)) = self.last.as_mut() {
+                let old = std::mem::replace(previous, tag);
                 match last.as_slice().cmp(user) {
                     std::cmp::Ordering::Greater => return Err(invalid()),
+                    std::cmp::Ordering::Equal if old >> 8 <= tag >> 8 => return Err(invalid()),
                     std::cmp::Ordering::Equal => continue,
                     std::cmp::Ordering::Less => {
                         last.clear();
@@ -111,12 +168,31 @@ impl Batch {
                     }
                 }
             } else {
-                self.first = Some(user.to_vec());
+                self.first = Some((user.to_vec(), tag));
                 self.last = self.first.clone();
             }
             self.live += u64::from(kind);
-            // An uninteresting newer value can hide an older player in the overlay.
-            if overlay.contains(user) || (kind == 1 && candidate(user, value)) {
+            // Even non-candidates can shadow an overlay row or change its live count.
+            let selected = kind == 1 && candidate(user, value, mode);
+            if mode == Projection::Terrain && kind == 1 && user.len() == 10 && user[8] == b'/' {
+                self.terrain
+                    .section(user, value, self.first.as_ref().unwrap().0.as_slice())?;
+            }
+            if selected || overlay.contains(user) {
+                let mut sample;
+                let value = match mode {
+                    Projection::Terrain if selected => {
+                        let start = self.data.len() + 16 + user.len();
+                        self.terrain
+                            .begin(user, value, start, first, &mut self.data);
+                        sample = [0; terrain::SAMPLE_SIZE];
+                        sample[..17].copy_from_slice(&terrain_sample(value));
+                        &sample[..]
+                    }
+                    Projection::Terrain => &[][..],
+                    _ => value,
+                };
+                let length = value.len();
                 if self.data.len() + 8 + key.len() + length > 4 * 1024 * 1024 {
                     return Err(invalid());
                 }
@@ -127,38 +203,64 @@ impl Batch {
                 self.data.extend_from_slice(tail);
                 self.data.extend_from_slice(user);
                 self.data.extend_from_slice(value);
+                if first {
+                    self.first_row_bytes = self.data.len();
+                }
             }
         }
         Ok(())
     }
 
-    fn append(&mut self, batch: Self) -> io::Result<()> {
-        // A split version chain or bad ordering across jobs is handled by Python.
-        if matches!((&self.last, &batch.first), (Some(a), Some(b)) if a >= b)
-            || self.data.len() + batch.data.len() > MAX_RESULT
-            || (self.rows + batch.rows) as usize > MAX_ROWS
-        {
+    fn append(&mut self, mut batch: Self, max_rows: u32) -> io::Result<()> {
+        let mut skip = 0;
+        if let (Some((last, old)), Some((first, tag))) = (&self.last, &batch.first) {
+            if last > first || (last == first && old >> 8 <= tag >> 8) {
+                return Err(invalid());
+            }
+            if last == first {
+                // Only the first key can overlap. Its newest version (possibly a
+                // deletion or a filtered value) was counted by a previous job.
+                batch.live -= tag & 1;
+                skip = batch.first_row_bytes;
+                batch.rows -= u32::from(skip != 0);
+            }
+        }
+        let rows = &batch.data[skip..];
+        if self.data.len() + rows.len() > MAX_RESULT || self.rows + batch.rows > max_rows {
             return Err(invalid());
         }
+        let base = self.data.len();
+        self.data.extend_from_slice(rows);
+        self.terrain.join(
+            batch.terrain,
+            base,
+            skip,
+            self.last.as_ref().map(|p| p.0.as_slice()),
+            &mut self.data,
+        );
         if batch.last.is_some() {
             self.last = batch.last;
         }
         self.blocks += batch.blocks;
         self.live += batch.live;
         self.rows += batch.rows;
-        self.data.extend_from_slice(&batch.data);
         Ok(())
     }
 }
 
-fn project(mut group: &[u8], overlay: &HashSet<Vec<u8>>, output: &mut [u8]) -> io::Result<Batch> {
+fn project(
+    mut group: &[u8],
+    overlay: &HashSet<Vec<u8>>,
+    output: &mut [u8],
+    mode: Projection,
+) -> io::Result<Batch> {
     let mut batch = Batch::default();
     while !group.is_empty() {
         let length = number(&mut group)?;
         let raw = take(&mut group, length)?;
         let (stored, trailer) = raw.split_at(length.checked_sub(5).ok_or_else(invalid)?);
         match trailer[0] {
-            0 => batch.block(stored, overlay)?,
+            0 => batch.block(stored, overlay, mode)?,
             2 | 4 => {
                 let mut flags = TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
                 if trailer[0] == 2 {
@@ -169,7 +271,7 @@ fn project(mut group: &[u8], overlay: &HashSet<Vec<u8>>, output: &mut [u8]) -> i
                 if status != TINFLStatus::Done || used != stored.len() || written > MAX_BLOCK {
                     return Err(invalid());
                 }
-                batch.block(&output[..written], overlay)?;
+                batch.block(&output[..written], overlay, mode)?;
             }
             _ => return Err(invalid()),
         }
@@ -177,19 +279,21 @@ fn project(mut group: &[u8], overlay: &HashSet<Vec<u8>>, output: &mut [u8]) -> i
     Ok(batch)
 }
 
-fn collect(receiver: Receiver<io::Result<Batch>>, out: &mut Batch) -> io::Result<()> {
-    out.append(receiver.recv().map_err(|_| invalid())??)
-}
-
 fn scan(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
     let mut magic = [0; 8];
     input.read_exact(&mut magic)?;
-    if &magic == actors::MAGIC {
-        return actors::scan(input, output);
+    if &magic == actors::MAGIC || &magic == actors::MAP_MAGIC {
+        return actors::scan(input, output, &magic);
     }
     let workers = number(&mut input)?;
     let count = number(&mut input)?;
-    if &magic != MAGIC || !(1..=MAX_THREADS).contains(&workers) || count > 32768 {
+    let (mode, max_rows) = match &magic {
+        MAGIC => (Projection::Discovery, MAX_ROWS),
+        STORAGE_MAGIC => (Projection::Storage, MAX_ROWS),
+        TERRAIN_MAGIC => (Projection::Terrain, MAX_TERRAIN_ROWS),
+        _ => return Err(invalid()),
+    };
+    if !(1..=MAX_THREADS).contains(&workers) || count > 32768 {
         return Err(invalid());
     }
     let mut keys = HashSet::with_capacity(count);
@@ -206,6 +310,9 @@ fn scan(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
     }
     let overlay = &keys;
     let mut out = Batch::default();
+    let mut collect = |receiver: Receiver<io::Result<Batch>>| {
+        out.append(receiver.recv().map_err(|_| invalid())??, max_rows)
+    };
     // Blocks of similar compressed size can have very different decode costs.
     // Workers take the next free job, but the consumer always merges in order.
     let (sender, jobs) = sync_channel::<(Vec<u8>, SyncSender<io::Result<Batch>>)>(workers);
@@ -220,7 +327,10 @@ fn scan(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
                 loop {
                     let job = jobs.lock().expect("queue poisoned").recv();
                     let Ok((data, done)) = job else { break };
-                    if done.send(project(&data, overlay, &mut buffer)).is_err() {
+                    if done
+                        .send(project(&data, overlay, &mut buffer, mode))
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -238,18 +348,19 @@ fn scan(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
             let mut group = vec![0; size];
             input.read_exact(&mut group)?;
             if pending.len() == workers * 2 {
-                collect(pending.pop_front().ok_or_else(invalid)?, &mut out)?;
+                collect(pending.pop_front().ok_or_else(invalid)?)?;
             }
             let (done, results) = sync_channel(1);
             send.send((group, done)).map_err(|_| invalid())?;
             pending.push_back(results);
         }
         for result in pending {
-            collect(result, &mut out)?;
+            collect(result)?;
         }
         Ok(())
     })?;
-    output.write_all(MAGIC)?;
+    out.terrain.finish(&mut out.data);
+    output.write_all(&magic)?;
     output.write_all(&out.blocks.to_le_bytes())?;
     output.write_all(&out.live.to_le_bytes())?;
     output.write_all(&out.rows.to_le_bytes())?;
@@ -264,6 +375,7 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Projection::{Discovery, Storage, Terrain};
 
     fn frame(bytes: &[u8]) -> Vec<u8> {
         let mut data = (bytes.len() as u32).to_le_bytes().to_vec();
@@ -300,10 +412,45 @@ mod tests {
             b"abcdefgh\x32",
             b"abcdefghijkl\x32",
         ] {
-            assert!(candidate(key, b""));
+            assert!(candidate(key, b"", Discovery));
+            assert!(!candidate(key, b"", Storage));
         }
-        assert!(candidate(b"unknown", b"\x0a\x00\x00EnderChestInventory"));
-        assert!(!candidate(b"terrain", b"\x0a\x00\x00values"));
+        assert!(candidate(
+            b"unknown",
+            b"\x0a\x00\x00EnderChestInventory",
+            Discovery
+        ));
+        assert!(!candidate(b"terrain", b"\x0a\x00\x00values", Discovery));
+    }
+
+    #[test]
+    fn storage_uses_only_block_entity_keys() {
+        for key in [&b"abcdefgh\x31"[..], b"abcdefghijkl\x31"] {
+            assert!(candidate(key, b"", Storage));
+            assert!(!candidate(key, b"", Discovery));
+        }
+        for key in [&b"abcdefgh\x31\x00"[..], b"abcd\x31", b"abcdefghi\x32"] {
+            assert!(!candidate(key, b"\x0aInventory", Storage));
+        }
+    }
+
+    #[test]
+    fn terrain_only_samples_overworld_data3d_heights() {
+        assert!(candidate(b"abcdefgh+", b"", Terrain));
+        for key in [&b"abcdefghijkl+"[..], b"abcd+", b"abcdefgh1"] {
+            assert!(!candidate(key, b"", Terrain));
+        }
+        let mut data = [0; 512];
+        for (i, h) in [(0, 1u16), (1, 2), (4, 385), (64, 384), (255, 13)] {
+            data[i * 2..i * 2 + 2].copy_from_slice(&h.to_le_bytes());
+        }
+        let mut expected = [0; 17];
+        expected[0] = 100;
+        expected[1] = 2;
+        expected[5] = 255;
+        expected[16] = 13;
+        assert_eq!(terrain_sample(&data), expected);
+        assert_eq!(terrain_sample(&data[..511]), [0; 17]);
     }
 
     #[test]
@@ -345,13 +492,52 @@ mod tests {
     }
 
     #[test]
+    fn split_versions_match_a_single_group() {
+        let entry = |key: &[u8], tag: u64, value: &[u8]| {
+            let mut block = vec![0, (key.len() + 8) as u8, value.len() as u8];
+            block.extend(key);
+            block.extend(tag.to_le_bytes());
+            block.extend(value);
+            block.extend([0; 4]);
+            group(&block, 0)
+        };
+        let mut blocks = vec![
+            entry(b"actorprefix", 0x300, b""),
+            entry(b"actorprefix", 0x201, b"deleted"),
+            entry(b"actorprefix", 0x101, b"older"),
+            entry(b"other", 0x401, b"terrain"),
+            entry(b"other", 0x201, b"\x0aInventory"),
+            entry(b"player", 0x501, b"new"),
+            entry(b"player", 0x400, b""),
+            entry(b"player_b", 0x101, b"last"),
+        ];
+        let run = |groups: &[Vec<u8>]| {
+            let mut data = header(2, 0);
+            for block in groups {
+                data.extend(frame(block));
+            }
+            data.extend(0u32.to_le_bytes());
+            let mut output = Vec::new();
+            scan(&data[..], &mut output).map(|()| output)
+        };
+        let expected = run(&[blocks.concat()]).unwrap();
+        assert_eq!(&expected[16..24], &3u64.to_le_bytes());
+        assert_eq!(&expected[24..28], &2u32.to_le_bytes());
+        assert_eq!(run(&blocks).unwrap(), expected);
+        blocks.swap(1, 2);
+        assert!(run(&blocks).is_err());
+        assert!(run(&[blocks.concat()]).is_err());
+    }
+
+    #[test]
     fn deflate_streams_must_finish_exactly() {
         // Empty block (four zero bytes), with and without the zlib wrapper.
         let zlib = [0x78, 0x9c, 0x63, 0x60, 0x60, 0x60, 0, 0, 0, 4, 0, 1];
         let keys = HashSet::new();
         let mut buf = [0; 32];
         for (codec, bytes) in [(2, &zlib[..]), (4, &zlib[2..8])] {
-            let check = |data: &[u8], out: &mut [u8]| project(&group(data, codec), &keys, out);
+            let check =
+                |data: &[u8], out: &mut [u8]| project(&group(data, codec), &keys, out, Discovery);
             assert_eq!(check(bytes, &mut buf).unwrap().blocks, 1);
             assert!(check(&bytes[..bytes.len() - 1], &mut buf).is_err());
             assert!(check(&[bytes, &[0]].concat(), &mut buf).is_err());
@@ -369,7 +555,9 @@ mod tests {
             &[0, 1, 0, 0, 0, 0, 0, 0],                      // missing internal tag
             &[0, 8, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // unknown kind
         ] {
-            assert!(Batch::default().block(bytes, &HashSet::new()).is_err());
+            assert!(Batch::default()
+                .block(bytes, &HashSet::new(), Discovery)
+                .is_err());
         }
     }
 
@@ -390,14 +578,17 @@ mod tests {
             );
         }
         let mut out = Batch {
-            rows: MAX_ROWS as u32,
+            rows: MAX_ROWS,
             ..Batch::default()
         };
         assert!(out
-            .append(Batch {
-                rows: 1,
-                ..Batch::default()
-            })
+            .append(
+                Batch {
+                    rows: 1,
+                    ..Batch::default()
+                },
+                MAX_ROWS
+            )
             .is_err());
     }
 

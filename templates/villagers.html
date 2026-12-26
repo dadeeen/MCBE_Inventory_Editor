@@ -30,6 +30,7 @@
         <div class="villager-filters">
             <div class="villager-main-filters">
                 <label class="villager-search">{{ t("Suchen") }}<input id="villagerSearch" type="search" autocomplete="off" placeholder="{{ t('Name, Beruf oder Region …') }}" aria-description="{{ t('Auch eindeutige IDs und Handelsstufen werden durchsucht.') }}"></label>
+                <label class="villager-search">{{ t("Handelsangebot") }}<input id="villagerTradeSearch" type="search" autocomplete="off" placeholder="{{ t('Item oder Verzauberung …') }}" aria-description="{{ t('Durchsucht beide Seiten des Handels, auch nach Stufen wie Effizienz V.') }}"></label>
                 <label>{{ t("Beruf") }}<select id="villagerProfession"><option value="">{{ t("Alle Berufe") }}</option></select></label>
                 <label>{{ t("Region") }}<select id="villagerRegion"><option value="">{{ t("Alle Regionen") }}</option></select></label>
                 <label class="villager-check villager-injured-filter"><input id="villagerOnlyInjured" type="checkbox"><span>{{ t("Nur Verletzte") }} <span id="villagerInjured" class="villager-count"></span></span></label>
@@ -41,6 +42,7 @@
                         <label>{{ t("Handelsstufe") }}<select id="villagerTier"><option value="">{{ t("Alle Handelsstufen") }}</option></select></label>
                         <label>{{ t("Dimension") }}<select id="villagerDimension"><option value="">{{ t("Alle Dimensionen") }}</option></select></label>
                         <label class="villager-check"><input id="villagerOnlyEditable" type="checkbox">{{ t("Nur bearbeitbare") }}</label>
+                        <label class="villager-check"><input id="villagerMissingJob" type="checkbox">{{ t("Ohne Arbeitsplatz") }}</label>
                     </div>
                 </details>
                 <div id="villagerActiveFilters" class="villager-active-filters" aria-label="{{ t('Aktive Filter') }}" hidden></div>
@@ -63,6 +65,7 @@
                     <span id="villagerMapConflictText" role="status"></span>
                     <button id="villagerMapResetDimension" type="button" class="btn-text">{{ t("Dimensionsfilter zurücksetzen") }}</button>
                 </div>
+                {% with prefix="villagerMap" %}{% include "map_layers.html" %}{% endwith %}
                 <div class="villager-map-canvas">
                     <div class="villager-map-zoom" role="group" aria-label="{{ t('Kartenzoom') }}">
                         <button type="button" id="villagerMapZoomIn" class="btn btn-secondary btn-sm" aria-label="{{ t('Vergrößern') }}">+</button>
@@ -77,6 +80,7 @@
                         <div id="villagerMapPlayerTooltip" class="villager-map-player-tooltip" aria-hidden="true" hidden></div>
                         <p id="villagerMapEmpty" class="villager-map-empty" hidden>{{ t("Keine passenden Koordinaten in dieser Dimension.") }}</p>
                         <span class="villager-map-axis x" aria-hidden="true">X →</span><span class="villager-map-axis z" aria-hidden="true">Z ↓</span>
+                        <span id="villagerMapLayerStatus" class="map-layer-status" role="status" hidden></span>
                     </div>
                 </div>
                 <div class="villager-map-footer">
@@ -87,13 +91,14 @@
                         <span class="injured">{{ t("Verletzt") }}</span>
                         <span class="player">{{ t("Spieler") }}</span>
                     </div>
+                    {% with prefix="villagerMap" %}{% include "map_terrain_legend.html" %}{% endwith %}
                     <span id="villagerMapScale" class="villager-map-scale"></span>
                 </div>
                 <div class="villager-map-notes">
                     <button id="villagerMapToList" type="button" class="btn-text">{{ t("Zur Liste") }}</button>
                     <details class="villager-map-help">
                         <summary>{{ t("Kartenbedienung") }}</summary>
-                        <p class="hint-text">{{ t("Die Karte zeigt die gefilterte Liste. Bei überlappenden Punkten wählst du den Namen aus.") }}</p>
+                        <p class="hint-text">{{ t("Wähle eine Gruppe zum Vergrößern. Grüne Zahlen zählen Bewohner, gelbe Zahlen Betten und Arbeitsplätze. Bei gleicher Position öffnet sich eine Liste.") }}</p>
                         <p id="villagerMapHelp" class="hint-text">{{ t("Mit Mausrad oder + / − zoomen, durch Ziehen oder mit Pfeiltasten verschieben. Pos1 zeigt alle. Bild ↑ / ↓ wechselt den Punkt, Enter öffnet ihn. Mit einem Finger die Seite scrollen, mit zwei Fingern die Karte bewegen und zoomen.") }}</p>
                         <p class="hint-text">{{ t("Für einen Bereich ein Rechteck ziehen oder zwei Ecken anklicken. Mit Pfeiltasten das Fadenkreuz bewegen, mit Umschalt feiner steuern und jede Ecke mit Enter setzen. Die neue Auswahl ersetzt die bisherige. Esc bricht ab.") }}</p>
                         <p id="villagerMapCoordinates" class="hint-text villager-map-coordinates"></p>

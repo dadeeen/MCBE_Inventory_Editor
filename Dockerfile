@@ -5,7 +5,7 @@ ARG PYTHON_BASE_IMAGE=python:3.12-slim@sha256:dd29372629eeba2dd003fd9e9d35a5b823
 FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS scan-builder
 WORKDIR /scan
 COPY native/scan/Cargo.toml native/scan/Cargo.lock ./
-COPY native/scan/src/main.rs native/scan/src/actors.rs ./src/
+COPY native/scan/src/main.rs native/scan/src/actors.rs native/scan/src/terrain.rs ./src/
 RUN cargo build --release --locked \
  && mkdir /out \
  && cp target/release/mcbe-scan /out/ \

@@ -1,0 +1,267 @@
+.terrain-image {
+    position: absolute;
+    max-width: none;
+    pointer-events: none;
+    image-rendering: pixelated;
+    opacity: .84;
+}
+.terrain-image:not([hidden]) ~ .villager-map-axis {
+    padding: 2px 6px;
+    background: var(--bg-main);
+    border-radius: 6px;
+    color: var(--text-primary);
+}
+.terrain-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    font-size: .78rem;
+    color: var(--text-secondary);
+}
+.terrain-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.terrain-legend span::before {
+    content: "";
+    width: 14px;
+    height: 10px;
+    border-radius: 2px;
+    box-shadow: inset 0 0 0 1px #0002;
+}
+/* Swatches follow the overview palette in mcbe_editor/terrain.py. */
+.terrain-water::before { background: #337eb3; }
+.terrain-built::before { background: #ca8b5a; }
+.terrain-legend .terrain-height::before {
+    width: 26px;
+    background: linear-gradient(90deg, #435743, #798e5f, #9e8f74, #ebeff0);
+}
+#storageMapTerrainLegend { margin-top: 10px; }
+/* Keep each notice on its own edge, even when both layers report a status. */
+.map-layer-status { top: 10px; }
+.terrain-status { bottom: 10px; }
+.map-layer-status, .terrain-status {
+    position: absolute;
+    inset-inline: 0;
+    width: fit-content;
+    max-width: calc(100% - 80px);
+    margin-inline: auto;
+    text-align: center;
+    overflow-wrap: anywhere;
+    padding: 5px 9px;
+    border: 1px solid var(--card-border);
+    border-radius: 6px;
+    z-index: 4;
+    font-size: .75rem;
+    color: var(--text-primary);
+    background: var(--floating-card-bg, var(--bg-main));
+    pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .map-layer-status { animation: map-notice-in .12s .18s backwards; }
+    @keyframes map-notice-in { from { opacity: 0; } }
+}
+.map-layer-toggle {
+    display: inline-flex; align-items: center; justify-content: center; flex: auto; gap: 4px;
+    border-radius: 7px; padding: 6px 5px; min-height: 34px;
+    border: 1px solid var(--card-border);
+    font-size: .78rem; font-weight: 600; cursor: pointer;
+    background: var(--bg-main); color: var(--text-secondary);
+}
+.map-layer-toggle[hidden], .terrain-image[hidden], .terrain-status[hidden], .map-layer-status[hidden] { display: none; }
+.map-layer-toggle:not(:disabled):hover { border-color: var(--primary); }
+.map-layer-toggle[aria-pressed="true"]:not(:disabled) {
+    color: var(--text-primary);
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 12%, var(--bg-main));
+}
+.map-layer-toggle[aria-pressed="false"]::before { filter: grayscale(1); opacity: .7; }
+.map-layer-toggle:disabled { opacity: .5; cursor: not-allowed; }
+.map-layer-toggle:focus-visible, .villager-site:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+[id$="MapTerrain"]::before {
+    content: ""; width: 15px; height: 13px;
+    clip-path: polygon(0 100%, 35% 18%, 53% 55%, 72% 7%, 100% 100%);
+    background: linear-gradient(#dae9eb 35%, #72ab6b 35%);
+}
+.map-layers { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; max-width: 640px; }
+#storageMapView .map-layers { margin-bottom: 10px; }
+#storageMapPlayers::before {
+    content: ""; width: 10px; height: 10px; margin: 0 2px;
+    background: #399af5; border-radius: 2px; transform: rotate(45deg);
+}
+[id$="MapVillagers"]::before, #storageMapView [data-kind="villager"]::before {
+    content: ""; width: 12px; height: 12px; border-radius: 50%; background: #45d6a0;
+}
+.map-storage-pin {
+    cursor: pointer; position: absolute; transform: translate(-50%, -50%);
+    padding: 0; border: 0; background: transparent;
+}
+.map-storage-pin::before, [id$="MapStorage"]::before {
+    content: ""; display: block; width: 16px; height: 13px; border-radius: 3px;
+    background: linear-gradient(var(--warning) 35%, var(--bg-main) 35% 50%, var(--warning) 50%);
+    box-shadow: 0 0 0 2px var(--bg-main);
+}
+.map-storage-pin.double_chest::before { width: 22px; }
+.map-storage-pin.barrel::before { height: 16px; border-radius: 50%; background: var(--primary); }
+.map-storage-pin.shulker::before { height: 16px; background: var(--secondary); }
+.map-storage-pin:is(:focus-visible, :hover) { outline: 2px solid var(--text-primary); outline-offset: 3px; }
+.villager-site {
+    position: absolute; transform: translate(-50%, -50%);
+    border: 2px solid var(--bg-main); cursor: pointer; padding: 0;
+    box-shadow: 0 0 0 1px #fff8;
+}
+.villager-site.active, .villager-site:hover { z-index: 3; box-shadow: 0 0 0 2px var(--text-primary); }
+[id$="MapJobs"]::before, [id$="MapBeds"]::before { content: ""; }
+.villager-site.workstation, [id$="MapJobs"]::before, #storageMapView [data-kind="workstation"]::before {
+    background: repeating-linear-gradient(90deg, #ffc16b 0 3px, #99602e 3px 5px);
+    width: 15px; height: 15px; border-radius: 3px;
+}
+.villager-site.bed, [id$="MapBeds"]::before, #storageMapView [data-kind="bed"]::before {
+    width: 19px; height: 12px; border-radius: 3px;
+    background: linear-gradient(90deg, #f8eaea 32%, #e35f72 32%);
+}
+#storageMapView {
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: .79rem;
+}
+#storageMapView[hidden], #storageMapView [hidden] { display: none; }
+.storage-map-key, .storage-map-key span, #storageMapList > * {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.storage-map-key { flex-wrap: wrap; gap: 6px 16px; margin-bottom: 10px; }
+#storageMapView:has(#storageMapStorage[aria-pressed="false"]) .storage-map-key { display: none; }
+.storage-map-surface {
+    position: relative;
+    padding-left: 58px;
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    background-color: var(--bg-main);
+    background-image: linear-gradient(var(--card-border) 1px, transparent 1px),
+        linear-gradient(90deg, var(--card-border) 1px, transparent 1px);
+}
+#storageMap {
+    position: relative;
+    height: clamp(280px, 42svh, 390px);
+    overflow: clip;
+    border-radius: inherit;
+    cursor: grab;
+    touch-action: pan-y;
+    user-select: none;
+}
+#storageMap.panning, #storageMap.panning button { cursor: grabbing; }
+#storageMap:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.storage-map-controls { position: absolute; top: 10px; left: 10px; display: grid; gap: 5px; }
+.storage-map-controls .btn { width: 40px; height: 40px; padding: 0; font-size: 1.22rem; }
+#storageMapScale, .storage-axis-x, .storage-axis-z {
+    position: absolute;
+    padding: 2px 6px;
+    font-size: .71rem;
+    font-variant-numeric: tabular-nums;
+    background: var(--bg-main);
+    border-radius: 6px;
+    pointer-events: none;
+}
+#storageMapScale {
+    left: 3px;
+    bottom: 6px;
+    width: 52px;
+    padding: 3px 1px;
+    text-align: center;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.storage-axis-x { top: 6px; right: 6px; }
+.storage-axis-z { bottom: 6px; right: 6px; }
+#storageMapMarkers > button {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    transform: translate(-50%, -50%);
+    z-index: 1;
+    min-width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+    color: var(--text-primary);
+}
+#storageMapView :where([data-kind])::before {
+    content: "";
+    flex: none;
+    width: 1em;
+    height: .85em;
+    border-radius: .16em;
+    background: linear-gradient(to bottom, var(--pin) 35%, var(--bg-main) 35% 50%, var(--pin) 50%);
+    box-shadow: 0 0 0 2px var(--bg-main);
+    --pin: var(--warning);
+}
+#storageMapView [data-kind="double_chest"]::before { width: 1.4em; }
+#storageMapView [data-kind="barrel"]::before { border-radius: 50%; height: 1em; background: var(--primary); }
+#storageMapView [data-kind="shulker"]::before { height: 1em; --pin: var(--secondary); }
+#storageMapView [data-kind="player"]::before, #storageMapView .storage-cluster.has-player::after {
+    content: "";
+    width: .8em;
+    height: .8em;
+    transform: rotate(45deg);
+    background: #399af5;
+    box-shadow: 0 0 0 2px var(--bg-main), 0 0 0 3px var(--text-primary);
+}
+#storageMapView .storage-cluster.has-player::after {
+    position: absolute;
+    top: -3px;
+    right: -7px;
+    border-radius: 2px;
+    pointer-events: none;
+}
+#storageMapMarkers > button[data-kind] { font-size: 1.02rem; }
+#storageMapMarkers > button.storage-cluster {
+    background: var(--text-primary);
+    color: var(--bg-main);
+    padding: 0 3px;
+    border: 2px solid var(--bg-main);
+    border-radius: 16px;
+    font-weight: 700;
+    font-size: .75rem;
+}
+#storageMapMarkers > button:is(:hover, .active) { outline: 2px solid var(--text-primary); z-index: 2; }
+#storageMapMarkers > button.active { outline-color: var(--primary); box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 23%, transparent); }
+#storageMapMarkers > button:focus-visible { outline: 3px solid var(--text-primary); outline-offset: 3px; }
+:is(#villagerMapMarkers, #storageMapMarkers) button:is(:hover, :focus-visible) { z-index: 5; }
+#storageMapChoices { width: min(415px, calc(100vw - 32px)); }
+#storageMapChoicesTitle { font-size: 1.05rem; }
+#storageMapList { max-height: 55svh; overflow-y: auto; overscroll-behavior: contain; margin-top: 12px; }
+#storageMapList > * {
+    gap: 12px;
+    width: 100%;
+    background: transparent;
+    color: var(--text-primary);
+    border: 0;
+    border-top: 1px solid var(--card-border);
+    padding: 13px 10px;
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+#storageMapList button { cursor: pointer; }
+#storageMapList button:is(:hover, :focus-visible) { background: var(--workspace-row-bg); outline-offset: -3px; }
+#storageMapMarkers > button.map-counts, #villagerMapMarkers > button.map-counts {
+    display: grid;
+    padding: 0;
+    border-radius: 10px;
+    height: auto;
+    background: var(--bg-main);
+    gap: 1px;
+    justify-items: stretch;
+}
+.map-counts > span {
+    padding: 1px 4px; line-height: 1.05; color: #0c2020;
+    pointer-events: none; font-variant-numeric: tabular-nums;
+}
+.map-counts > span:first-child { border-top-left-radius: 8px; border-top-right-radius: 8px; }
+.map-counts > span:last-child { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; }
+.map-count-storage { background: #edf6f3; }
+.map-count-villagers { background: #45d6a0; }
+.map-count-sites { background: #ffc16b; }

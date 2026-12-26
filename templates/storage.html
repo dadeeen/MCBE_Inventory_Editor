@@ -1,0 +1,79 @@
+<section class="glass-card" id="storagePanel" aria-labelledby="storageTitle">
+    <header class="storage-heading">
+        <div>
+            <h2 id="storageTitle" data-view-landing="storage" tabindex="-1">{{ t("Lager") }} <span>{{ t("Nur lesen") }}</span></h2>
+            <p id="storageWorld"></p>
+        </div>
+        <div class="storage-tools">
+            <div class="storage-modes" role="group" aria-label="{{ t('Ansicht') }}" id="storageModes" hidden>
+                <button type="button" id="storageListButton" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11"/></svg>{{ t("Liste") }}</button>
+                <button type="button" id="storageMapButton" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15M15 6v15"/></svg>{{ t("Karte") }}</button>
+            </div>
+            <button type="button" id="storageReload" class="btn btn-secondary btn-sm" aria-label="{{ t('Neu scannen') }}" title="{{ t('Neu scannen') }}">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg><span>{{ t("Neu scannen") }}</span>
+            </button>
+            <button type="button" id="storageCancel" class="btn btn-secondary btn-sm" hidden>{{ t("Suche abbrechen") }}</button>
+        </div>
+    </header>
+    <div id="storageProgress" class="villager-progress" hidden><progress aria-label="{{ t('Lager durchsuchen') }}"></progress><span role="status" id="storageProgressText"></span></div>
+    <div id="storageNotice" class="villager-notice warning" role="status" hidden></div>
+    <div id="storageEmpty" class="storage-empty" hidden>{{ t("Keine gespeicherten Lager gefunden.") }}</div>
+    <div id="storageResults" hidden>
+        <div class="storage-filters">
+            <label class="storage-search">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+                <input type="search" id="storageSearch" autocomplete="off" aria-label="{{ t('Lager durchsuchen') }}" placeholder="{{ t('Item, Name oder Koordinaten …') }}">
+            </label>
+            <select id="storageKind" aria-label="{{ t('Behältertyp') }}">
+                <option value="">{{ t("Alle Behälter") }}</option>
+                <option value="chest">{{ t("Kiste") }}</option>
+                <option value="double_chest">{{ t("Doppelkiste") }}</option>
+                <option value="barrel">{{ t("Fass") }}</option>
+                <option value="shulker">{{ t("Shulkerkiste") }}</option>
+            </select>
+            <select id="storageDimension" aria-label="{{ t('Dimension') }}"></select>
+            <select id="storageRegion" aria-label="{{ t('Region') }}" hidden></select>
+            <select id="storageRadius" aria-label="{{ t('Entfernung zum Spieler') }}" hidden>
+                <option value="">{{ t("Alle Entfernungen") }}</option>
+                {% for radius in [64, 256, 1024] %}
+                <option value="{{ radius }}">{{ t("Bis {count} Blöcke", count=radius) }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div id="storageTopItems" aria-label="{{ t('Nach Item filtern') }}" role="group"></div>
+        <div class="storage-summary">
+            <strong id="storageCount" role="status" aria-live="polite"></strong>
+            <label><input id="storageFilled" type="checkbox">{{ t("Nur mit Inhalt") }}</label>
+            <button type="button" class="btn-text" id="storageClear" hidden>{{ t("Zurücksetzen") }}</button>
+        </div>
+        <div class="storage-empty" id="storageNoMatch" hidden>{{ t("Keine passenden Lager gefunden.") }}</div>
+        <div id="storageSplit">
+            <div class="storage-locations">
+                <div id="storageListView">
+                    <div id="storageRows"></div>
+                    <div id="storagePages" hidden>
+                        <button type="button" class="btn btn-secondary btn-sm" id="storagePrev">{{ t("Zurück") }}</button>
+                        <span id="storagePage"></span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="storageNext">{{ t("Weiter") }}</button>
+                    </div>
+                </div>
+                {% include "storage_map.html" %}
+            </div>
+            <section id="storageDetail" aria-labelledby="storageDetailName" tabindex="-1">
+                <div class="storage-detail-header">
+                    <div>
+                        <h3 id="storageDetailName"></h3>
+                        <p id="storageDetailInfo"></p>
+                    </div>
+                    <button id="storageCopy" type="button" class="btn btn-secondary btn-sm" aria-label="{{ t('Koordinaten kopieren') }}" title="{{ t('Koordinaten kopieren') }}">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/></svg>
+                    </button>
+                </div>
+                <p id="storageDetailNotice" hidden></p>
+                <div id="storageSlots"></div>
+                <div id="storageItem" aria-live="polite"></div>
+                <button type="button" class="btn-text" id="storageBack">{{ t("Zurück zu den Treffern") }}</button>
+            </section>
+        </div>
+    </div>
+</section>

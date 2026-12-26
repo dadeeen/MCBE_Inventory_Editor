@@ -556,7 +556,7 @@ body[data-workflow-view="world"] #selectedWorldBar .selected-world-actions {
 }
 @media (max-width: 930px) {
     .world-card-badges:has(.world-card-dirty) { flex-direction: column; align-items: flex-end; gap: 2px; }
-    .world-source-group.has-folders.has-sources {
+    .world-source-group.has-sources {
         --world-columns: minmax(0, 1fr) 17% 21% 112px;
     }
 }
@@ -1137,17 +1137,20 @@ body[data-workflow-view="world"] #selectedWorldBar .selected-world-actions {
 @media (max-width: 700px) {
     :root[data-layout="studio"] body.app-world-loaded .app-workflow-nav {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(12, minmax(0, 1fr));
         overflow: visible;
     }
     :root[data-layout="studio"] body.app-world-loaded .app-workflow-nav .nav-separator { display: none; }
     :root[data-layout="studio"] body.app-world-loaded .app-workflow-nav button {
+        grid-column: span 4;
         min-width: 0;
         width: 100%;
         padding: 6px 1px;
         white-space: normal;
         font-size: clamp(.72rem, 3.3vw, .84rem);
     }
+    :root[data-layout="studio"] body.app-world-loaded .app-workflow-nav :is([data-workflow-view="storage"], [data-workflow-view="tools"]) { grid-column: span 3; }
+    :root[data-layout="studio"] body.app-world-loaded .app-workflow-nav #btnHelp { grid-column: span 2; }
     :root[data-layout="studio"] body[data-workflow-view="world"] #worldSection { padding: 12px; gap: 10px; }
     #worldSection .path-card-header { flex-direction: column; gap: 4px; }
     #worldSection .path-card-hint { max-width: 100%; }
@@ -1207,7 +1210,6 @@ body[data-workflow-view="world"] #selectedWorldBar .selected-world-actions {
     .world-card-main small { grid-row: 2; grid-column: 2; }
     #worldList .world-card-main code, .world-card-source { padding-left: 22px; grid-column: 1; }
     .world-card-source { grid-column: 1 / -1; }
-    .world-source-group:not(.has-folders) .world-card-source { grid-column: 1; }
     .world-card { min-height: 54px; }
     :root[data-layout="studio"] #setupTodoBanner { flex-direction: column; align-items: flex-start; }
     :root[data-layout="studio"] body[data-workflow-view="inventory"] #inventoryContainer { padding: 10px; gap: 8px; }

@@ -1,0 +1,10 @@
+<div class="map-layers" role="group" aria-label="{{ t('Kartenebenen') }}">
+    <button type="button" class="map-layer-toggle" id="{{ prefix }}Terrain" aria-pressed="true">{{ t("Gelände") }}</button>
+    {% if prefix == "storageMap" %}
+    <button type="button" class="map-layer-toggle" id="storageMapPlayers" aria-pressed="true">{{ t("Spieler") }}</button>
+    {% endif %}
+    <button type="button" class="map-layer-toggle" id="{{ prefix }}Storage" aria-pressed="{{ 'true' if prefix == 'storageMap' else 'false' }}">{{ t("Lager") }}</button>
+    <button type="button" class="map-layer-toggle" id="{{ prefix }}Villagers" aria-pressed="{{ 'true' if prefix == 'villagerMap' else 'false' }}">{{ t("Dorfbewohner") }}</button>
+    <button type="button" class="map-layer-toggle" id="{{ prefix }}Jobs" aria-pressed="false">{{ t("Arbeitsplätze") }}</button>
+    <button type="button" class="map-layer-toggle" id="{{ prefix }}Beds" aria-pressed="false">{{ t("Betten") }}</button>
+</div>

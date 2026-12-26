@@ -61,6 +61,17 @@ PARTIAL_SUPPORT_SURFACE_BLOCKS = frozenset(
         "minecraft:enchanting_table",
         "minecraft:end_portal_frame",
         "minecraft:farmland",
+        # Bedrock also uses bare fence IDs and older path/slab names that
+        # the material-specific suffixes above do not match.
+        "minecraft:fence",
+        "minecraft:fence_gate",
+        "minecraft:grass_path",
+        "minecraft:stone_block_slab2",
+        "minecraft:stone_block_slab3",
+        "minecraft:stone_block_slab4",
+        "minecraft:stone_slab2",
+        "minecraft:stone_slab3",
+        "minecraft:stone_slab4",
         "minecraft:hopper",
         # Mud has a lowered collision surface; entities sink slightly into it.
         # Treat it like every other non-full-height support surface instead of
@@ -360,20 +371,17 @@ def _subchunk_y(value: Any) -> int | None:
 
 def _chunk_key_bases(chunk_x: int, chunk_z: int, dimension_id: int | None) -> list[bytes]:
     base = chunk_x.to_bytes(4, "little", signed=True) + chunk_z.to_bytes(4, "little", signed=True)
-    known_dimension = isinstance(dimension_id, int) and not isinstance(dimension_id, bool)
-    if known_dimension and dimension_id != 0:
+    if not isinstance(dimension_id, int) or isinstance(dimension_id, bool):
+        return [base]
+    if dimension_id != 0:
         # Nether/End chunk keys always carry the dimension component, and the
         # bare key is the *Overworld* chunk at the same coordinates.  Falling
         # back to it would answer a missing Nether chunk with Overworld terrain,
         # so a non-Overworld probe deliberately has no fallback: an absent record
         # stays "ungenerated" instead of silently describing another dimension.
         return [base + dimension_id.to_bytes(4, "little", signed=True)]
-    bases = [base]
-    if known_dimension:
-        # Overworld.  Some tools/worlds tolerate an explicit dimension component
-        # here, so probe it after the canonical no-dimension key.
-        bases.append(base + dimension_id.to_bytes(4, "little", signed=True))
-    return bases
+    # Some tools encode the Overworld explicitly. Probe it after the bare key.
+    return [base, base + bytes(4)]
 
 
 def _chunk_finalized_state(db: Any, base: bytes) -> int | None:
@@ -570,10 +578,10 @@ def _parse_nbt_compound_payload(raw: bytes, offset: int, depth: int = 0) -> tupl
             cursor = end
             continue
         if tag_type == TAG_INT:
-            value, end = _read_i32(raw, cursor)
-            if value is None:
+            number, end = _read_i32(raw, cursor)
+            if number is None:
                 return None
-            values[name] = value
+            values[name] = number
             cursor = end
             continue
         if tag_type == TAG_BYTE:
@@ -589,14 +597,16 @@ def _parse_nbt_compound_payload(raw: bytes, offset: int, depth: int = 0) -> tupl
             nested_values, cursor = nested
             values[name] = nested_values
             continue
-        end = _skip_nbt_payload(raw, cursor, tag_type, depth + 1)
-        if end is None:
+        next_cursor = _skip_nbt_payload(raw, cursor, tag_type, depth + 1)
+        if next_cursor is None:
             return None
-        cursor = end
+        cursor = next_cursor
     return None
 
 
 def _block_name_from_values(values: dict[str, Any]) -> str | None:
+    if "name" in values and "Name" in values and values["name"] != values["Name"]:
+        return None
     for key in ("name", "Name"):
         value = values.get(key)
         if isinstance(value, str):
@@ -723,7 +733,7 @@ def _palette_count_candidates(raw: bytes, palette_offset: int) -> list[dict[str,
     return candidates
 
 
-def _decode_palette_entry_for_index(raw: bytes, palette_offset: int, palette_index: int, *, implicit_singleton: bool = False) -> dict[str, Any]:
+def _decode_palette_entry_for_index(raw: bytes, palette_offset: int, palette_index: int, *, bits_per_block: int) -> dict[str, Any]:
     """Decode the target palette entry using the most plausible count encoding.
 
     Real Bedrock subchunks may encode the palette count either as a varint or as
@@ -736,12 +746,14 @@ def _decode_palette_entry_for_index(raw: bytes, palette_offset: int, palette_ind
     best: dict[str, Any] | None = None
     best_score: int | None = None
     count_candidates = _palette_count_candidates(raw, palette_offset)
-    if implicit_singleton and raw[palette_offset : palette_offset + 1] == bytes([TAG_COMPOUND]):
+    if bits_per_block == 0 and raw[palette_offset : palette_offset + 1] == bytes([TAG_COMPOUND]):
         # Zero-bit persistent storage writes its sole compound without a count.
         # Retain the existing count-prefixed compatibility path otherwise.
         count_candidates = [{"encoding": "implicit_singleton", "count": 1, "end_offset": palette_offset}]
     for count_info in count_candidates:
         palette_count = int(count_info["count"])
+        if not 1 <= palette_count <= 1 << bits_per_block:
+            continue
         cursor = int(count_info["end_offset"])
         encoding = str(count_info["encoding"])
         parsed_count = 0
@@ -762,6 +774,7 @@ def _decode_palette_entry_for_index(raw: bytes, palette_offset: int, palette_ind
             cursor = int(entry["end_offset"])
 
         parse_quality = {"parsed_count": parsed_count, "named_count": named_count}
+        candidate: dict[str, Any]
         if palette_index >= palette_count:
             candidate = {
                 "palette_count_candidate": palette_count,
@@ -787,8 +800,9 @@ def _decode_palette_entry_for_index(raw: bytes, palette_offset: int, palette_ind
                 "palette_parse_quality": parse_quality,
             }
 
-        if parsed_count != palette_count:
-            # A readable target alone is not a complete, unambiguous palette.
+        if named_count != palette_count:
+            # Reading an int32 count as a varint can turn its zero bytes into
+            # empty compounds, shifting every subsequent block by three slots.
             candidate["block_name"] = None
             candidate["palette_entry"] = {**candidate["palette_entry"], "ok": False, "reason": "incomplete_palette"}
 
@@ -914,7 +928,7 @@ def read_palette_index_from_subchunk(
         word = int.from_bytes(raw[word_offset : word_offset + 4], "little", signed=False)
         palette_index = (word >> bit_offset) & ((1 << bits_per_block) - 1)
 
-    palette_result = _decode_palette_entry_for_index(raw, palette_offset, palette_index, implicit_singleton=bits_per_block == 0)
+    palette_result = _decode_palette_entry_for_index(raw, palette_offset, palette_index, bits_per_block=bits_per_block)
     result.update(
         {
             "ok": True,
@@ -1091,7 +1105,7 @@ def _assess_placement_blocks(blocks: dict[str, dict[str, Any]]) -> dict[str, Any
             "block_names": names,
             "message": f"Blocknamen konnten nicht vollständig gelesen werden ({', '.join(missing)}); Platzierung ist nicht sicher bestätigt.",
         }
-    if not is_confirmed_full_support_surface(floor):
+    if not isinstance(floor, str) or not is_confirmed_full_support_surface(floor):
         return {
             "status": "unchecked",
             "safe_to_place": None,
@@ -1320,7 +1334,9 @@ def annotate_preview_candidates_with_chunk_probe(db: Any, preview: dict[str, Any
         }
         annotated_candidates.append(annotated)
 
-    placement_search = preview.get("placement_search") if isinstance(preview.get("placement_search"), dict) else {}
+    placement_search = preview.get("placement_search")
+    if not isinstance(placement_search, dict):
+        placement_search = {}
     return {
         **preview,
         "placement_search": {

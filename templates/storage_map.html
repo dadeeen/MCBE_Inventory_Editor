@@ -1,0 +1,34 @@
+<section id="storageMapView" hidden>
+    {% with prefix="storageMap" %}{% include "map_layers.html" %}{% endwith %}
+    <div class="storage-map-key">
+        <span data-kind="chest">{{ t("Kiste") }}</span>
+        <span data-kind="barrel">{{ t("Fass") }}</span>
+        <span data-kind="shulker">{{ t("Shulkerkiste") }}</span>
+    </div>
+    <div class="storage-map-surface">
+        <div id="storageMap" role="group" tabindex="0" aria-label="{{ t('Lager auf der X/Z-Ebene') }}" aria-describedby="storageMapHelp">
+            <div id="storageMapMarkers"></div>
+            <span class="storage-axis-x" aria-hidden="true">X →</span>
+            <span class="storage-axis-z" aria-hidden="true">Z ↓</span>
+            <span id="storageMapLayerStatus" class="map-layer-status" role="status" hidden></span>
+        </div>
+        <div class="storage-map-controls" role="group" aria-label="{{ t('Kartenbedienung') }}">
+            <button type="button" class="btn btn-secondary btn-sm" id="storageMapZoomIn" aria-label="{{ t('Vergrößern') }}" title="{{ t('Vergrößern') }}">+</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="storageMapZoomOut" aria-label="{{ t('Verkleinern') }}" title="{{ t('Verkleinern') }}">−</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="storageMapFit" aria-label="{{ t('Alle anzeigen') }}" title="{{ t('Alle anzeigen') }}">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+        </div>
+        <span id="storageMapScale"></span>
+        <span id="storageMapHelp" hidden>{{ t("Mit Mausrad oder + / − zoomen, durch Ziehen oder mit Pfeiltasten verschieben. Pos1 zeigt alle. Bild ↑ / ↓ wechselt den Punkt, Enter öffnet ihn. Mit einem Finger die Seite scrollen, mit zwei Fingern die Karte bewegen und zoomen.") }}</span>
+    </div>
+    {% with prefix="storageMap" %}{% include "map_terrain_legend.html" %}{% endwith %}
+    <dialog id="storageMapChoices" class="villager-preview-dialog" aria-labelledby="storageMapChoicesTitle">
+        <div class="villager-heading">
+            <h2 id="storageMapChoicesTitle">{{ t("Punkt auswählen") }}</h2>
+            <button id="storageMapClose" type="button" class="btn btn-secondary btn-sm" aria-label="{{ t('Schließen') }}">×</button>
+        </div>
+        <div id="storageMapList"></div>
+        <button id="storageMapMore" type="button" class="btn-text" hidden>{{ t("Weitere anzeigen") }}</button>
+    </dialog>
+</section>

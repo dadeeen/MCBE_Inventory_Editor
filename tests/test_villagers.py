@@ -8,7 +8,7 @@ import pytest
 
 from mcbe_editor import nbt
 from mcbe_editor.bedrock_nbt import LOAD_KWARGS, SAVE_KWARGS
-from mcbe_editor.villagers import load_villager_detail, normalize_health_changes, prepare_health_changes, scan_villagers
+from mcbe_editor.villagers import MAX_DETAIL_ITEMS, load_villager_detail, normalize_health_changes, prepare_health_changes, scan_villagers
 from tests.test_entities import EntityDb, add_actor, entity_tag
 
 
@@ -67,7 +67,12 @@ def test_scan_exposes_meaningful_metadata_without_loading_detail_payloads():
     assert row["health"]["current"] == 12 and row["health"]["max"] == 20
     assert row["editable"] is True and row["is_baby"] is False
     assert row["trade_count"] == row["equipment_count"] == 1
-    assert "nbt" not in row and "trades" not in row
+    assert "nbt" not in row and "raw" not in row["trades"]
+    [trade] = row["trades"]["offers"]
+    assert trade["buy_a"] == {"name": "minecraft:emerald", "count": 12, "damage": None, "names": ["Smaragd", "Emerald"]}
+    assert trade["buy_b"] is None
+    assert trade["sell"]["enchantments"] == [{"id": 26, "level": 1, "names": ["Reparatur", "Mending"]}]
+    assert (trade["tier"], trade["uses"], trade["max_uses"], trade["remaining"]) == (4, 1, 12, 11)
     assert result["summary"]["injured"] == 1
 
 
@@ -99,6 +104,8 @@ def test_detail_preserves_source_and_exposes_trades_equipment_and_safe_typed_nbt
     original = dict(db.records)
     row = scan_villagers(db)["villagers"][0]
     detail = load_villager_detail(db, row["id"], row["revision"])
+    assert detail["trades"]["raw"] is not None
+    assert {key: value for key, value in detail["trades"].items() if key != "raw"} == row["trades"]
     assert detail["trades"]["offers"][0]["sell"]["name"] == "minecraft:enchanted_book"
     assert detail["trades"]["offers"][0]["buy_a"]["count"] == 12
     assert detail["equipment"]["slots"][0]["slot"] == "Armor[0]"
@@ -134,7 +141,66 @@ def test_trade_details_keep_named_secondary_costs_visible_even_when_malformed(co
     db.records[key] = tag.save_to(**SAVE_KWARGS)
     row = scan_villagers(db)["villagers"][0]
     detail = load_villager_detail(db, row["id"], row["revision"])
-    assert detail["trades"]["offers"][0]["buy_b"] == {"name": "minecraft:book", "count": count, "damage": None}
+    assert detail["trades"]["offers"][0]["buy_b"] == {"name": "minecraft:book", "count": count, "damage": None, "names": ["Buch", "Book"]}
+
+
+def test_unreadable_secondary_cost_is_not_mistaken_for_no_cost():
+    db, key = populated_db()
+    tag = nbt.load(db.records[key], **LOAD_KWARGS).tag
+    tag["Offers"]["Recipes"][0]["buyB"] = nbt.IntTag(0)
+    db.records[key] = tag.save_to(**SAVE_KWARGS)
+    [row] = scan_villagers(db)["villagers"]
+    detail = load_villager_detail(db, row["id"], row["revision"])
+    for data in (row, detail):
+        [offer] = data["trades"]["offers"]
+        assert offer["buy_b"] == {"name": None, "count": None, "damage": None}
+        assert offer["buy_a"]["count"] == 12
+        assert offer["sell"]["name"] == "minecraft:enchanted_book"
+
+
+def test_trade_search_reports_only_saved_values_even_for_locked_or_partial_offers():
+    db, key = populated_db()
+    tag = nbt.load(db.records[key], **LOAD_KWARGS).tag
+    tag["TradeTier"] = nbt.IntTag(0)
+    recipes = tag["Offers"]["Recipes"]
+    first = recipes[0]
+    first["buyCountA"] = nbt.IntTag(15)
+    first["buyB"] = nbt.CompoundTag({"Name": nbt.StringTag("example:token"), "Count": nbt.ByteTag(2), "Damage": nbt.ShortTag(3)})
+    first["uses"] = nbt.IntTag(13)
+    first["sell"]["tag"]["ench"].extend(
+        [
+            nbt.CompoundTag({"id": nbt.ShortTag(0), "lvl": nbt.ShortTag(4)}),
+            nbt.CompoundTag({"id": nbt.ShortTag(9876)}),
+            nbt.CompoundTag({"id": nbt.StringTag("unknown")}),
+        ]
+    )
+    recipes.append(nbt.CompoundTag({"uses": nbt.IntTag(0)}))
+    recipes.append(nbt.CompoundTag({"uses": nbt.IntTag(-1), "maxUses": nbt.IntTag(12), "tier": nbt.IntTag(7)}))
+    db.records[key] = tag.save_to(**SAVE_KWARGS)
+    [row] = scan_villagers(db)["villagers"]
+    locked, missing, invalid = row["trades"]["offers"]
+    assert locked["tier"] == 4 > row["trade_tier"]
+    assert locked["remaining"] == 0
+    assert locked["buy_a"]["count"] == 12
+    assert locked["buy_b"] == {"name": "example:token", "count": 2, "damage": 3}
+    assert locked["sell"]["enchantments"][1:] == [{"id": 0, "level": 4, "names": ["Schutz", "Protection"]}, {"id": 9876, "level": None}]
+    assert missing["uses"] == 0
+    assert missing["max_uses"] is missing["remaining"] is missing["sell"] is missing["buy_a"] is None
+    assert invalid["uses"] is invalid["tier"] is invalid["remaining"] is None
+
+
+def test_trade_search_is_bounded_and_does_not_infer_missing_recipes():
+    db = EntityDb()
+    tag = entity_tag()
+    key = add_actor(db, tag)
+    [row] = scan_villagers(db)["villagers"]
+    assert row["trades"] == {"total": 0, "offers": [], "truncated": False}
+    tag["Offers"] = nbt.CompoundTag({"Recipes": nbt.ListTag([nbt.IntTag(42)] * (MAX_DETAIL_ITEMS + 1))})
+    db.records[key] = tag.save_to(**SAVE_KWARGS)
+    [row] = scan_villagers(db)["villagers"]
+    assert row["trades"]["total"] == row["trade_count"] == MAX_DETAIL_ITEMS + 1
+    assert row["trades"]["truncated"]
+    assert row["trades"]["offers"] == [{"index": index, "unsupported": True} for index in range(MAX_DETAIL_ITEMS)]
 
 
 def test_health_plan_changes_only_explicit_health_float_fields_and_preserves_all_other_bytes():

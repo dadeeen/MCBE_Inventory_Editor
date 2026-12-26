@@ -69,7 +69,9 @@ RUNTIME_SCRIPT_PATHS = frozenset(
 )
 
 # The bundled Dockerfile builds the scanner from source.
-RUNTIME_SCAN_PATHS = frozenset({"native/scan/Cargo.toml", "native/scan/Cargo.lock", "native/scan/src/main.rs", "native/scan/src/actors.rs"})
+RUNTIME_SCAN_PATHS = frozenset(
+    {"native/scan/Cargo.toml", "native/scan/Cargo.lock", "native/scan/src/main.rs", "native/scan/src/actors.rs", "native/scan/src/terrain.rs"}
+)
 
 # Archive-only outputs. Never enumerate a checkout's native/scan/bin directory.
 WINDOWS_SCAN_FILES = (

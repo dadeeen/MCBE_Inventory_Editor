@@ -5,17 +5,22 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+from collections.abc import Iterable
+from contextlib import closing, suppress
 from dataclasses import dataclass
 from typing import Any
 
-from . import nbt
+from . import item_data, native_actors, nbt
 from .bedrock_nbt import LOAD_KWARGS, SAVE_KWARGS, literal_string_tag
+from .discovery import DiscoveryReader
 from .entities import EntityRecord, EntityScan, entity_position, issue, scalar_integer, scan_entities
 from .i18n import t
 from .inventory import ITEM_ID_RE, nbt_view_value
+from .leveldb_readonly import ReadonlyLevelDbAdapter, WorldChangedWhileReadingError
 from .read_operation import checkpoint
 from .villager_career import career_state, career_summary, normalize_career_changes, patch_career
 from .villager_inventory import inventory_editable, inventory_state, normalize_inventory_changes, patch_inventory
+from .villager_sites import VillageSites
 
 VILLAGER_IDENTIFIERS = frozenset({"minecraft:villager_v2", "minecraft:villager"})
 MAX_HEALTH = 2048.0
@@ -53,7 +58,7 @@ _LEGACY_PROFESSIONS = {
     5: ("nitwit",),
 }
 _TIERS = ("Neuling", "Lehrling", "Geselle", "Experte", "Meister")
-_VILLAGE_KEY = re.compile(r"VILLAGE_(?:(?P<dimension>[A-Za-z]+)_)?(?P<id>[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})_DWELLERS")
+_VILLAGE_BASE = re.compile(r"VILLAGE_(?:(?P<dimension>[A-Za-z]+)_)?(?P<id>[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})")
 _REVISION = re.compile(r"[0-9a-f]{64}")
 
 
@@ -84,8 +89,8 @@ def _active_definitions(tag: nbt.CompoundTag) -> set[str]:
 
 def _profession(record: EntityRecord) -> dict[str, Any]:
     variant = scalar_integer(record.tag.get("Variant"))
-    if record.identifier == "minecraft:villager_v2" and "Variant" not in record.tag and "unskilled" in _active_definitions(record.tag):
-        variant = 0
+    if record.identifier == "minecraft:villager_v2" and not isinstance(record.tag.get("Variant"), nbt.IntTag):
+        variant = 0 if "Variant" not in record.tag and "unskilled" in _active_definitions(record.tag) else None
     if record.identifier == "minecraft:villager_v2" and variant is not None and 0 <= variant < len(_PROFESSIONS):
         identity, label = _PROFESSIONS[variant]
         return {"id": identity, "label": t(label), "source": "Variant", "variant": variant}
@@ -106,18 +111,24 @@ def _profession(record: EntityRecord) -> dict[str, Any]:
 
 
 def _is_baby(tag: nbt.CompoundTag) -> bool | None:
+    # A default adult flag must not override a negative age or a child group.
+    evidence: set[bool] = set()
     flag = tag.get("IsBaby")
     if flag is not None:
-        return bool(flag.py_data) if isinstance(flag, nbt.ByteTag) and flag.py_data in (0, 1) else None
-    age = scalar_integer(tag.get("Age"))
+        if not isinstance(flag, nbt.ByteTag) or flag.py_data not in (0, 1):
+            return None
+        evidence.add(bool(flag.py_data))
+    age = tag.get("Age")
     if age is not None:
-        return age < 0
+        if not isinstance(age, nbt.IntTag):
+            return None
+        evidence.add(age.py_data < 0)
     definitions = _active_definitions(tag)
-    if "baby" in definitions and "adult" not in definitions:
-        return True
-    if "adult" in definitions and "baby" not in definitions:
-        return False
-    return None
+    if "baby" in definitions or "child_schedule" in definitions:
+        evidence.add(True)
+    if "adult" in definitions:
+        evidence.add(False)
+    return evidence.pop() if len(evidence) == 1 else None
 
 
 def _number(tag: Any) -> float | None:
@@ -217,12 +228,6 @@ def _health_state(tag: nbt.CompoundTag) -> dict[str, Any]:
     return result
 
 
-def _trade_recipes(tag: nbt.CompoundTag) -> nbt.ListTag | None:
-    offers = tag.get("Offers")
-    recipes = offers.get("Recipes") if isinstance(offers, nbt.CompoundTag) else None
-    return recipes if isinstance(recipes, nbt.ListTag) else None
-
-
 def _item_summary(item: Any, *, empty_as_none: bool = False) -> dict[str, Any] | None:
     if not isinstance(item, nbt.CompoundTag):
         return None
@@ -235,6 +240,70 @@ def _item_summary(item: Any, *, empty_as_none: bool = False) -> dict[str, Any] |
     if empty_as_none and (not item or (name in {"", "air", "minecraft:air"} and isinstance(count_tag, nbt.ByteTag) and count == 0)):
         return None
     return {"name": name, "count": count, "damage": scalar_integer(item.get("Damage"))}
+
+
+def _trade_number(tag: Any, maximum: int = 2**31 - 1) -> int | None:
+    value = scalar_integer(tag)
+    return value if value is not None and 0 <= value <= maximum else None
+
+
+def _trade_item(item: Any, *, optional: bool = False) -> dict[str, Any] | None:
+    # Keep an unreadable second input visible instead of understating the price.
+    if optional and item is not None and not isinstance(item, nbt.CompoundTag):
+        return {"name": None, "count": None, "damage": None}
+    # The saved stack count can differ from buyCountA/B after a price change.
+    stack = _item_summary(item, empty_as_none=optional)
+    if stack is None:
+        return None
+    if stack["count"] is not None and not 0 <= stack["count"] <= 255:
+        stack["count"] = None
+    catalog = item_data.catalog_values()
+    name = stack["name"]
+    if name:
+        item_id = item_data.canonical_item_id(name if ":" in name else f"minecraft:{name}")
+        if names := catalog["ITEMS"].get(item_id):
+            stack["names"] = list(names)
+
+    tag = item.get("tag")
+    ench = tag.get("ench") if isinstance(tag, nbt.CompoundTag) else None
+    if isinstance(ench, nbt.ListTag):
+        for entry in ench[:MAX_DETAIL_ITEMS]:
+            if not isinstance(entry, nbt.CompoundTag) or (identity := _trade_number(entry.get("id"))) is None:
+                continue
+            level = _trade_number(entry.get("lvl"))
+            enchantment: dict[str, Any] = {"id": identity, "level": level or None}
+            if data := catalog["ENCHANTMENTS"].get(identity):
+                enchantment["names"] = list(data[:2])
+            stack.setdefault("enchantments", []).append(enchantment)
+    return stack
+
+
+def _trade_summary(tag: nbt.CompoundTag) -> dict[str, Any]:
+    saved = tag.get("Offers")
+    recipes = saved.get("Recipes") if isinstance(saved, nbt.CompoundTag) else None
+    if not isinstance(recipes, nbt.ListTag):
+        return {"offers": [], "total": 0, "truncated": False}
+    offers: list[dict[str, Any]] = []
+    for index, recipe in enumerate(recipes[:MAX_DETAIL_ITEMS]):
+        if not isinstance(recipe, nbt.CompoundTag):
+            offers.append({"index": index, "unsupported": True})
+            continue
+        uses = _trade_number(recipe.get("uses"))
+        maximum = _trade_number(recipe.get("maxUses"))
+        offers.append(
+            {
+                "index": index,
+                "buy_a": _trade_item(recipe.get("buyA")),
+                "buy_b": _trade_item(recipe.get("buyB"), optional=True),
+                "sell": _trade_item(recipe.get("sell")),
+                "uses": uses,
+                "max_uses": maximum,
+                "remaining": max(0, maximum - uses) if maximum is not None and uses is not None else None,
+                "tier": _trade_number(recipe.get("tier"), len(_TIERS) - 1),
+                "trader_experience": _trade_number(recipe.get("traderExp")),
+            }
+        )
+    return {"offers": offers, "total": len(recipes), "truncated": len(recipes) > MAX_DETAIL_ITEMS}
 
 
 def _equipment_slot_state(item: Any, summary: dict[str, Any] | None) -> str:
@@ -358,18 +427,20 @@ def _village_dimension(key_dimension: str | None, info: bytes | None) -> int | N
     return dimension
 
 
-def _village_assignments(scan: EntityScan) -> tuple[dict[str, list[dict[str, Any]]], set[str]]:
+def _village_assignments(scan: EntityScan, sites: VillageSites) -> tuple[dict[str, list[dict[str, Any]]], set[str]]:
     assignments: dict[str, list[dict[str, Any]]] = {}
     ambiguous_ids: set[str] = set()
+    site_records = {key.removesuffix(b"_POI"): raw for key, raw in scan.village_records.items() if key.endswith(b"_POI")}
     for key, value in scan.village_records.items():
         if not key.endswith(b"_DWELLERS"):
             continue
         checkpoint()
+        base = key.removesuffix(b"_DWELLERS")
         inhabitants: set[str] = set()
         try:
             root = nbt.load(value, **LOAD_KWARGS)
             inhabitants, complete = _village_dwellers(root)
-            match = _VILLAGE_KEY.fullmatch(key.decode("ascii"))
+            match = _VILLAGE_BASE.fullmatch(base.decode("ascii"))
             if match is None:
                 raise ValueError("Unknown village key")
             if not complete:
@@ -378,7 +449,7 @@ def _village_assignments(scan: EntityScan) -> tuple[dict[str, list[dict[str, Any
             ambiguous_ids.update(inhabitants)
             scan.diagnose(issue("unsupported_village_record", "Ein Dorfdatensatz hat ein unbekanntes Format; daraus wird keine Dorfzugehörigkeit abgeleitet."))
             continue
-        info = scan.village_records.get(key.removesuffix(b"_DWELLERS") + b"_INFO")
+        info = scan.village_records.get(base + b"_INFO")
         dimension = _village_dimension(match["dimension"], info)
         if dimension is None:
             ambiguous_ids.update(inhabitants)
@@ -387,8 +458,20 @@ def _village_assignments(scan: EntityScan) -> tuple[dict[str, list[dict[str, Any
             )
             continue
         village = {"id": match["id"].lower(), "dimension": dimension, "source": "DWELLERS", "label": t("Dorf {id}", id=match["id"][:8])}
+        poi = site_records.pop(base, None)
+        if poi:
+            sites.add(village, poi)
         for identity in inhabitants:
             assignments.setdefault(identity, []).append(village)
+    # A missing or unreadable DWELLERS record cannot prove membership. Its
+    # saved sites still rule out an exclusive claim by a different village.
+    for base, raw in site_records.items():
+        checkpoint()
+        match = _VILLAGE_BASE.fullmatch(base.decode("ascii", "replace"))
+        if match is not None:
+            dimension = _village_dimension(match["dimension"], scan.village_records.get(base + b"_INFO"))
+            if dimension is not None:
+                sites.add({"dimension": dimension}, raw)
     return assignments, ambiguous_ids
 
 
@@ -409,15 +492,19 @@ def _project(record: EntityRecord, assignments: dict[str, list[dict[str, Any]]],
     health = _health_state(tag)
     if record.issues:
         health.update(editable=False, max_editable=False, reason=record.issues[0]["message"])
-    raw_tier = scalar_integer(tag.get("TradeTier"))
+    is_baby = _is_baby(tag)
+    career = _career_state(record, is_baby=is_baby)
+    # Match the career preview's omitted zeroes only for known modern traders.
+    modern_trader = record.identifier == "minecraft:villager_v2" and career["profession"] not in {"unknown", "unemployed", "nitwit"}
+    raw_tier = career["trade_tier"] if modern_trader else scalar_integer(tag.get("TradeTier"))
+    experience = career["trade_experience"] if modern_trader else scalar_integer(tag.get("TradeExperience"))
     tier = raw_tier if raw_tier is not None and 0 <= raw_tier < len(_TIERS) else None
     profession = _profession(record)
     no_trade_tier = profession["id"] in {"unemployed", "nitwit"}
     if no_trade_tier:
         tier = None
-    career = _career_state(record)
     equipment = _equipment_state(tag, include_slots=False)
-    recipes = _trade_recipes(tag)
+    trades = _trade_summary(tag)
     candidate_villages = assignments.get(record.unique_id, [])
     village = None
     village_status = "unassigned"
@@ -430,7 +517,7 @@ def _project(record: EntityRecord, assignments: dict[str, list[dict[str, Any]]],
             # duplicate detection, but cannot prove a village membership.
             # Likewise, a chunk index cannot override a conflicting actor
             # dimension merely because it matches the village record.
-            and not any(i["code"] in {"duplicate_unique_id", "missing_unique_id", "dimension_mismatch"} for i in record.issues)
+            and not any(i["code"] in {"duplicate_unique_id", "missing_unique_id", "dimension_mismatch", "ambiguous_identifier"} for i in record.issues)
         ):
             village = candidate_villages[0]
             village_status = "verified"
@@ -449,13 +536,13 @@ def _project(record: EntityRecord, assignments: dict[str, list[dict[str, Any]]],
         "profession": profession,
         "trade_tier": tier,
         "trade_tier_label": t("Keine Handelsstufe") if no_trade_tier else t(_TIERS[tier]) if tier is not None else t("Unbekannt"),
-        "trade_experience": scalar_integer(tag.get("TradeExperience")),
+        "trade_experience": experience,
         "career": career,
         "career_editable": career["editable"],
         "health": health,
         "position": entity_position(tag),
         "dimension": record.dimension,
-        "is_baby": _is_baby(tag),
+        "is_baby": is_baby,
         "storage": record.storage,
         "village": village,
         "village_status": village_status,
@@ -463,16 +550,53 @@ def _project(record: EntityRecord, assignments: dict[str, list[dict[str, Any]]],
         "editable": bool(health["editable"]),
         "inventory_editable": inventory_editable(tag, blocked_reason=_entity_write_reason(record)),
         "issues": list(record.issues),
-        "trade_count": len(recipes) if recipes is not None else 0,
+        "trade_count": trades["total"],
+        "trades": trades,
         "equipment_count": equipment["occupied_count"],
     }
 
 
-def _scan(db: Any, *, other_actor_ids: dict[bytes, int] | None = None) -> tuple[EntityScan, dict[str, dict[str, Any]]]:
-    scan = scan_entities(db, identifiers=VILLAGER_IDENTIFIERS, other_actor_ids=other_actor_ids)
-    assignments, ambiguous = _village_assignments(scan)
+def _scan(
+    db: Any,
+    *,
+    other_actor_ids: dict[bytes, int] | None = None,
+    map_roots: dict[bytes, nbt.NamedTag] | None = None,
+    selected_ids: frozenset[str] | None = None,
+) -> tuple[EntityScan, dict[str, dict[str, Any]]]:
+    scan = scan_entities(db, identifiers=VILLAGER_IDENTIFIERS, other_actor_ids=other_actor_ids, map_roots=map_roots, selected_ids=selected_ids)
+    sites = VillageSites()
+    assignments, ambiguous = _village_assignments(scan, sites)
     rows = {identity: _project(record, assignments, ambiguous) for identity, record in scan.records.items()}
+    for row in rows.values():
+        sites.attach(row)
     return scan, rows
+
+
+def _scan_selection(db: Any, selected: Iterable[dict[str, str]]) -> tuple[EntityScan, dict[str, dict[str, Any]]]:
+    """Scan this view afresh, with full NBT for every selected actor.
+
+    Never reuse a directory snapshot or publish preview data. Writers are a
+    reader subclass, so only the exact read-only adapter can use the helper.
+    """
+    selected_ids = frozenset(item["id"] for item in selected)
+    token = None
+    if type(db) is ReadonlyLevelDbAdapter:
+        # The ordinary scan can proceed without a table identity.
+        with suppress(OSError):
+            token = db.content_token()
+    if token is None:
+        return _scan(db, selected_ids=selected_ids)
+    with closing(DiscoveryReader(db, token, for_players=False, source=None, capture=False)) as reader:
+        candidates = reader.entity_candidates()
+        if candidates is None:
+            scan, rows = _scan(db, selected_ids=selected_ids)
+        else:
+            identities = native_actors.unselected_actor_ids(candidates, selected_ids)
+            scan, rows = _scan(reader, selected_ids=selected_ids, other_actor_ids=identities)
+            scan.scanned_records = reader.scanned_records
+        if db.content_token() != token:
+            raise WorldChangedWhileReadingError(token[0])
+        return scan, rows
 
 
 def scan_villagers(db: Any) -> dict[str, Any]:
@@ -505,35 +629,13 @@ def scan_result(scan: EntityScan, rows: dict[str, dict[str, Any]]) -> dict[str, 
 
 def _read_details(record: EntityRecord, projection: dict[str, Any]) -> dict[str, Any]:
     tag = record.tag
-    recipes = _trade_recipes(tag)
-    offers = []
-    if recipes is not None:
-        for index in range(min(len(recipes), MAX_DETAIL_ITEMS)):
-            recipe = recipes[index]
-            if not isinstance(recipe, nbt.CompoundTag):
-                offers.append({"index": index, "unsupported": True})
-                continue
-            offers.append(
-                {
-                    "index": index,
-                    "buy_a": _item_summary(recipe.get("buyA")),
-                    "buy_b": _item_summary(recipe.get("buyB"), empty_as_none=True),
-                    "sell": _item_summary(recipe.get("sell")),
-                    "uses": scalar_integer(recipe.get("uses")),
-                    "max_uses": scalar_integer(recipe.get("maxUses")),
-                    "tier": scalar_integer(recipe.get("tier")),
-                    "trader_experience": scalar_integer(recipe.get("traderExp")),
-                }
-            )
     equipment = _equipment_state(tag)
     return {
         **projection,
-        "career": _career_state(record, include_options=True),
+        "career": _career_state(record, is_baby=_is_baby(tag), include_options=True),
         "inventory": _inventory_state(record),
         "trades": {
-            "offers": offers,
-            "total": len(recipes) if recipes is not None else 0,
-            "truncated": recipes is not None and len(recipes) > MAX_DETAIL_ITEMS,
+            **projection["trades"],
             "raw": nbt_view_value(tag["Offers"]) if "Offers" in tag else None,
         },
         "equipment": {
@@ -645,7 +747,7 @@ def _patch_health(record: EntityRecord, row: dict[str, Any], changes: dict[str, 
 def prepare_health_changes(db: Any, selection: Any, changes: Any, *, _snapshot: tuple[EntityScan, dict[str, dict[str, Any]]] | None = None) -> HealthChangePlan:
     normalized = normalize_health_changes(changes)
     selected = _selection(selection)
-    scan, projections = _scan(db) if _snapshot is None else _snapshot
+    scan, projections = _scan_selection(db, selected) if _snapshot is None else _snapshot
     # A stale/deleted selection aborts the entire request, before preparing any
     # writes. Deliberate read-only skips are distinct from a lost revision.
     for item in selected:
@@ -704,8 +806,8 @@ def _inventory_state(record: EntityRecord) -> dict[str, Any]:
     return inventory_state(record.tag, blocked_reason=_entity_write_reason(record))
 
 
-def _career_state(record: EntityRecord, *, include_options: bool = False) -> dict[str, Any]:
-    state = career_state(record.tag, blocked_reason=_entity_write_reason(record), is_baby=_is_baby(record.tag), include_options=include_options)
+def _career_state(record: EntityRecord, *, is_baby: bool | None, include_options: bool = False) -> dict[str, Any]:
+    state = career_state(record.tag, blocked_reason=_entity_write_reason(record), is_baby=is_baby, include_options=include_options)
     # Read-only legacy/ambiguous actors must not acquire a modern profession
     # merely because their Variant happens to have the same numeric value.
     if record.identifier != "minecraft:villager_v2":
@@ -743,7 +845,7 @@ def _prepare_name_changes(db: Any, selection: Any, changes: Any, *, _snapshot: t
     selected = _selection(selection)
     if len(selected) != 1:
         raise ValueError(t("Namen können nur für einen Dorfbewohner gleichzeitig geändert werden."))
-    scan, projections = _scan(db) if _snapshot is None else _snapshot
+    scan, projections = _scan_selection(db, selected) if _snapshot is None else _snapshot
     chosen = selected[0]
     projection = projections.get(chosen["id"])
     if projection is None or projection["revision"] != chosen["revision"]:
@@ -794,7 +896,7 @@ def _prepare_inventory_changes(
     selected = _selection(selection)
     if len(selected) != 1:
         raise ValueError(t("Vorräte können nur für einen Dorfbewohner gleichzeitig geändert werden."))
-    scan, projections = _scan(db) if _snapshot is None else _snapshot
+    scan, projections = _scan_selection(db, selected) if _snapshot is None else _snapshot
     chosen = selected[0]
     projection = projections.get(chosen["id"])
     if projection is None or projection["revision"] != chosen["revision"]:
@@ -846,7 +948,7 @@ def _prepare_career_changes(
 ) -> HealthChangePlan:
     normalized = normalize_career_changes(changes)
     selected = _selection(selection)
-    scan, projections = _scan(db) if _snapshot is None else _snapshot
+    scan, projections = _scan_selection(db, selected) if _snapshot is None else _snapshot
     for item in selected:
         current = projections.get(item["id"])
         if current is None or current["revision"] != item["revision"]:

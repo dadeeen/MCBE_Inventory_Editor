@@ -12,8 +12,9 @@ import hashlib
 import math
 import struct
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from . import nbt
 from .bedrock_nbt import LOAD_KWARGS
@@ -28,6 +29,8 @@ MAX_ENTITY_RECORDS = 250_000
 MAX_INDEX_REFERENCES = 2_000_000
 MAX_DIAGNOSTICS = 200
 _IDENTIFIER_FIELDS = ("identifier", "Identifier", "EntityIdentifier", "id", "Id")
+_UID_FIELD = frozenset({"UniqueID"})
+_IDENTITY_FIELDS = _UID_FIELD.union(_IDENTIFIER_FIELDS)
 _INTEGER_TAGS = (nbt.ByteTag, nbt.ShortTag, nbt.IntTag, nbt.LongTag)
 
 
@@ -37,6 +40,11 @@ def issue(code: str, message: str, **details: Any) -> dict[str, Any]:
 
 def scalar_integer(tag: Any) -> int | None:
     return int(tag.py_data) if isinstance(tag, _INTEGER_TAGS) else None
+
+
+def matches_entity_type(tag: nbt.CompoundTag, identifiers: frozenset[str]) -> bool:
+    """Keep ambiguous records visible if any saved alias names a requested type."""
+    return any(isinstance(tag.get(field), nbt.StringTag) and tag[field].py_data in identifiers for field in _IDENTIFIER_FIELDS)
 
 
 def entity_identifier(tag: nbt.CompoundTag) -> str | None:
@@ -101,7 +109,7 @@ class EntityRecord:
 
     @property
     def tag(self) -> nbt.CompoundTag:
-        return self.named_tag.tag
+        return cast(nbt.CompoundTag, self.named_tag.tag)
 
     @property
     def revision(self) -> str:
@@ -125,7 +133,7 @@ class EntityScan:
             self.diagnostics.append(diagnostic)
 
 
-def _legacy_roots(value: bytes):
+def _legacy_roots(value: bytes) -> Iterator[nbt.NamedTag]:
     for root in nbt.iter_bedrock_roots(value):
         checkpoint()
         if not isinstance(root.tag, nbt.CompoundTag):
@@ -171,7 +179,7 @@ def _finalize_actor(record: EntityRecord, references: list[ChunkReference], bad_
 
 
 def _finalize_identity(record: EntityRecord, unique_ids: dict[str, list[str]]) -> None:
-    if not isinstance(record.tag.get("UniqueID"), nbt.LongTag):
+    if record.unique_id is None or not isinstance(record.tag.get("UniqueID"), nbt.LongTag):
         record.issues.append(issue("missing_unique_id", "Eine eindeutige gespeicherte UniqueID fehlt oder hat einen unbekannten Typ."))
     elif len(unique_ids[record.unique_id]) != 1:
         record.issues.append(issue("duplicate_unique_id", "Diese UniqueID kommt in mehreren gespeicherten Kreaturen vor."))
@@ -194,12 +202,21 @@ def may_contain_entities(key: bytes) -> bool:
     return key.startswith(_ENTITY_PREFIXES) or (len(key) in (9, 13) and key[-1] == LEGACY_ENTITY_TAG)
 
 
-def scan_entities(db: Any, *, identifiers: frozenset[str] | None = None, other_actor_ids: dict[bytes, int] | None = None) -> EntityScan:
+def scan_entities(
+    db: Any,
+    *,
+    identifiers: frozenset[str] | None = None,
+    other_actor_ids: dict[bytes, int] | None = None,
+    map_roots: dict[bytes, nbt.NamedTag] | None = None,
+    selected_ids: frozenset[str] | None = None,
+) -> EntityScan:
     """Scan a single open database view, retaining only requested entity types.
 
     All actor identities are checked, including creatures outside the filter,
     so a duplicated UniqueID cannot hide behind the villager-only view. The
     caller supplies the world lock, read consistency checks and DB lifetime.
+    A change selection retains complete originals only for its targets. Map
+    projections are never used to build a change selection.
     """
     result = EntityScan()
     references: dict[bytes, list[ChunkReference]] = defaultdict(list)
@@ -209,7 +226,6 @@ def scan_entities(db: Any, *, identifiers: frozenset[str] | None = None, other_a
     seen_keys: set[bytes] = set()
     reference_count = 0
     identifier_bytes = tuple(identifier.encode("utf-8") for identifier in identifiers or ())
-    identity_fields = frozenset((*_IDENTIFIER_FIELDS, "UniqueID"))
     checkpoint("entities", current=0)
 
     def count_entity() -> None:
@@ -217,23 +233,22 @@ def scan_entities(db: Any, *, identifiers: frozenset[str] | None = None, other_a
         if result.scanned_entities > MAX_ENTITY_RECORDS:
             raise ValueError(t("Die Welt enthält zu viele Kreaturdatensätze für einen vollständigen Scan. Es wurde keine unvollständige Liste übernommen."))
 
-    def add_root(key: bytes, value: bytes, root: nbt.NamedTag, storage: str, index: int | None = None, chunk=None) -> None:
+    def add_root(
+        key: bytes, value: bytes, root: nbt.NamedTag, storage: str, record_id: str, index: int | None = None, chunk: tuple[int, int, int] | None = None
+    ) -> None:
         count_entity()
         tag = root.tag
         if not isinstance(tag, nbt.CompoundTag):
             raise nbt.NBTError("Entity root must be a compound")
-        identifier = entity_identifier(tag)
         unique_value = scalar_integer(tag.get("UniqueID"))
         unique_id = str(unique_value) if unique_value is not None else None
-        record_id = entity_id(key, index)
         if unique_id is not None:
             unique_ids[unique_id].append(record_id)
-        # Conflicting identifier fields still surface when any of them names a
-        # requested type; they are never silently turned into a different mob.
-        possible = {str(tag[field].py_data) for field in _IDENTIFIER_FIELDS if isinstance(tag.get(field), nbt.StringTag)}
-        if identifiers is not None and not possible.intersection(identifiers):
+        if selected_ids is not None and record_id not in selected_ids:
             return
-        record = EntityRecord(record_id, key, value, root, storage, identifier, unique_id, legacy_index=index)
+        if identifiers is not None and not matches_entity_type(tag, identifiers):
+            return
+        record = EntityRecord(record_id, key, value, root, storage, entity_identifier(tag), unique_id, legacy_index=index)
         if chunk is not None:
             record.dimension = chunk[2]
             record.references = [ChunkReference(key, *chunk)]
@@ -251,7 +266,7 @@ def scan_entities(db: Any, *, identifiers: frozenset[str] | None = None, other_a
             continue
         is_actor = key.startswith(ACTOR_PREFIX)
         is_index = key.startswith(DIGP_PREFIX)
-        is_village = key.startswith(b"VILLAGE_") and key.endswith((b"_DWELLERS", b"_INFO"))
+        is_village = key.startswith(b"VILLAGE_") and key.endswith((b"_DWELLERS", b"_INFO", b"_POI"))
         legacy_chunk = _chunk_key(key, suffix=b"\x32") if len(key) in (9, 13) and key[-1] == LEGACY_ENTITY_TAG else None
         if not is_actor and not is_index and legacy_chunk is None and not is_village:
             continue
@@ -279,31 +294,34 @@ def scan_entities(db: Any, *, identifiers: frozenset[str] | None = None, other_a
             continue
         if is_actor:
             actor_suffixes.add(key[len(ACTOR_PREFIX) :])
-            # The map may already have validated this non-target actor. It
-            # still counts toward limits, chunk references and duplicate IDs.
-            if identifiers and other_actor_ids and key in other_actor_ids:
+            record_id = entity_id(key)
+            unselected = selected_ids is not None and record_id not in selected_ids
+            # Validated non-target actors still count toward limits, chunk
+            # references and duplicate IDs. Always decode a selected target.
+            if identifiers and other_actor_ids and key in other_actor_ids and (selected_ids is None or unselected):
                 count_entity()
-                unique_ids[str(other_actor_ids[key])].append(entity_id(key))
+                unique_ids[str(other_actor_ids[key])].append(record_id)
                 continue
             try:
-                # The byte prefilter only chooses allocation cost. Membership
-                # and global duplicate IDs still come from fully validated NBT.
-                project = identifiers is not None and not any(marker in value for marker in identifier_bytes)
-                root = nbt.load(value, root_fields=identity_fields if project else None, **LOAD_KWARGS)
-                if (
-                    project
-                    and isinstance(root.tag, nbt.CompoundTag)
-                    and any(isinstance(root.tag.get(field), nbt.StringTag) and root.tag[field].py_data in identifiers for field in _IDENTIFIER_FIELDS)
-                ):
-                    root = nbt.load(value, **LOAD_KWARGS)
-                add_root(key, value, root, "actor")
+                if selected_ids is not None:
+                    root = nbt.load(value, root_fields=_UID_FIELD if unselected else None, **LOAD_KWARGS)
+                elif map_roots and key in map_roots:
+                    root = map_roots[key]
+                else:
+                    # The byte prefilter only chooses allocation cost. All
+                    # skipped fields still undergo structural NBT validation.
+                    project = identifiers is not None and not any(marker in value for marker in identifier_bytes)
+                    root = nbt.load(value, root_fields=_IDENTITY_FIELDS if project else None, **LOAD_KWARGS)
+                    if project and identifiers is not None and isinstance(root.tag, nbt.CompoundTag) and matches_entity_type(root.tag, identifiers):
+                        root = nbt.load(value, **LOAD_KWARGS)
+                add_root(key, value, root, "actor", record_id)
             except (nbt.NBTError, TypeError, OverflowError):
                 result.diagnose(issue("unreadable_actor", "Ein gespeicherter Kreaturdatensatz konnte nicht gelesen werden.", record=key.hex()))
             continue
         result.legacy_records += 1
         try:
             for index, root in enumerate(_legacy_roots(value)):
-                add_root(key, value, root, "legacy", index, legacy_chunk)
+                add_root(key, value, root, "legacy", entity_id(key, index), index, legacy_chunk)
         except (nbt.NBTError, TypeError, OverflowError):
             result.diagnose(
                 issue("unreadable_legacy_entities", "Ein älterer Chunk-Entity-Datensatz konnte nicht vollständig gelesen werden.", record=key.hex())

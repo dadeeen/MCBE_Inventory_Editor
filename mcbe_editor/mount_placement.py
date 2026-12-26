@@ -20,7 +20,17 @@ from .mount_block_probe import (
     support_surface_shape_is_state_dependent,
 )
 from .mount_diagnostics import footprint_issues, placement_issue
-from .mounts import MIN_PLACEMENT_RADIUS, horizontal_block_offset, mount_collision_height, mount_collision_width, normalize_mount_position
+from .mounts import (
+    MIN_PLACEMENT_RADIUS,
+    dimension_allows_create,
+    horizontal_block_offset,
+    mount_collision_height,
+    mount_collision_width,
+    mount_distance_limit,
+    mount_horizontal_distance,
+    normalize_mount_position,
+    require_mount_distance,
+)
 
 PASSABLE_PLACEMENT_SPACE_BLOCKS = frozenset(
     {
@@ -274,9 +284,14 @@ def _probe_footprint_column(
     probed = _candidate_with_probe(column_candidate, probe)
     names = _block_names_from_probe(probed)
     blocks = dict((probe.get("placement_check") or {}).get("blocks") or {})
+    chunk_finalized = probe.get("chunk_finalized")
     for body_offset in range(2, clearance_blocks):
         upper_candidate = {**column_candidate, "y": float(column_candidate["y"]) + body_offset - 1}
         upper_probe = probe_candidate_chunk(db, upper_candidate, dimension_id=dimension_id)
+        # A taller mount can reach another subchunk stored under a different
+        # Overworld key. The lower blocks cannot prove that layer is finalized.
+        if chunk_finalized == CHUNK_FINALIZED_DONE:
+            chunk_finalized = upper_probe.get("chunk_finalized")
         upper_names = (upper_probe.get("placement_check") or {}).get("block_names") or {}
         names[f"body_{body_offset}"] = upper_names.get("head") if isinstance(upper_names, dict) else None
         upper_blocks = (upper_probe.get("placement_check") or {}).get("blocks") or {}
@@ -292,7 +307,7 @@ def _probe_footprint_column(
         "block_check": probed.get("block_check"),
         "warning": probed.get("warning"),
         "chunk_probe": probed.get("chunk_probe"),
-        "chunk_finalized": _dict_or_empty(probed.get("chunk_probe")).get("chunk_finalized"),
+        "chunk_finalized": chunk_finalized,
     }
 
 
@@ -459,6 +474,10 @@ def _candidate_with_footprint_probe(
     issues = footprint_issues(columns) if assessment.get("safe_to_place") is None else []
     if issues:
         assessment = {**assessment, "message": " ".join(issue["message"] for issue in issues)}
+        # A missing chunk may be confirmed by the user. An unaddressable
+        # coordinate cannot contain a verified surface or body space.
+        if any(issue["code"] == "position_out_of_range" for issue in issues):
+            assessment.update(status="unsafe", safe_to_place=False)
     center_column = next((column for column in columns if column.get("center")), columns[0])
     center_probe = _dict_or_empty(center_column.get("chunk_probe"))
     footprint_check = {
@@ -498,7 +517,7 @@ def _candidate_with_footprint_probe(
     }
 
 
-def _candidate_with_horizontal_distance(candidate: dict[str, Any], distance: int) -> dict[str, Any] | None:
+def _candidate_with_horizontal_distance(candidate: dict[str, Any], distance: int, player_position: dict[str, float] | None = None) -> dict[str, Any] | None:
     offset = _dict_or_empty(candidate.get("offset"))
     dx = _finite_float(offset.get("x", 0.0))
     dy = _finite_float(offset.get("y", 0.0))
@@ -512,33 +531,44 @@ def _candidate_with_horizontal_distance(candidate: dict[str, Any], distance: int
         return None
     # Same distance guarantee as the preview candidates: a rounded diagonal must
     # not land inside MIN_PLACEMENT_RADIUS.
-    next_dx, next_dz = horizontal_block_offset(dx, dz, distance)
+    # Older previews only supply an offset. New ones retain the heading so
+    # rounding the endpoint cannot move a nearer candidate by one block.
+    direction_x, direction_z = candidate.get("scan_direction") or (dx, dz)
+    next_dx, next_dz = horizontal_block_offset(direction_x, direction_z, distance)
     if next_dx == 0 and next_dz == 0:
         return None
-    base_x = x - dx
-    base_z = z - dz
+    # Subtracting the old offset from a rounded Float32 candidate loses the
+    # player's original coordinates. Always use the snapshot when available.
+    base = player_position or {"x": x - dx, "z": z - dz}
+    position = normalize_mount_position({"x": base["x"] + next_dx, "y": y, "z": base["z"] + next_dz})
+    actual_distance = mount_horizontal_distance(base, position)
+    if actual_distance < MIN_PLACEMENT_RADIUS:
+        return None
     adjusted = dict(candidate)
     original_id = str(candidate.get("id") or "candidate")
     prefix = original_id.rsplit("_", 1)[0] if "_" in original_id else original_id
     adjusted["id"] = f"{prefix}_{distance}"
-    adjusted["x"] = round(base_x + next_dx, 3)
-    adjusted["z"] = round(base_z + next_dz, 3)
+    adjusted.update(position)
     adjusted["offset"] = {"x": float(next_dx), "y": dy, "z": float(next_dz)}
-    adjusted["distance"] = round(math.hypot(next_dx, next_dz), 3)
+    adjusted["distance"] = actual_distance
     adjusted["radius_distance"] = distance
     return adjusted
 
 
-def _distance_candidates(candidate: dict[str, Any], max_radius: int) -> list[dict[str, Any]]:
+def _distance_candidates(candidate: dict[str, Any], max_radius: int, player_position: dict[str, float] | None = None) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
-    seen: set[tuple[int, int]] = set()
+    seen: set[tuple[float, float]] = set()
     for distance in range(MIN_PLACEMENT_RADIUS, max_radius + 1):
-        adjusted = _candidate_with_horizontal_distance(candidate, distance)
-        if adjusted is None:
+        # The preview already rounded the endpoint from the player's heading.
+        # Rescaling that integer offset can move it to a different block.
+        if distance == max_radius and "distance" in candidate:
+            adjusted: dict[str, Any] | None = {**candidate, "radius_distance": distance}
+        else:
+            adjusted = _candidate_with_horizontal_distance(candidate, distance, player_position)
+        if adjusted is None or adjusted["distance"] > mount_distance_limit(max_radius):
             continue
-        offset = _dict_or_empty(adjusted.get("offset"))
-        key = (int(round(float(offset.get("x", 0.0)))), int(round(float(offset.get("z", 0.0)))))
-        if key == (0, 0) or key in seen:
+        key = (adjusted["x"], adjusted["z"])
+        if key in seen:
             continue
         seen.add(key)
         result.append(adjusted)
@@ -593,6 +623,7 @@ def _try_safe_distance_candidate(
     max_radius: int,
     dimension_id: int | None,
     *,
+    player_position: dict[str, float] | None = None,
     half_width: float = HORSE_FOOTPRINT_HALF_WIDTH_BLOCKS,
     clearance_blocks: int = 2,
 ) -> dict[str, Any]:
@@ -600,7 +631,7 @@ def _try_safe_distance_candidate(
     checked_count = 0
     status_counts = {"safe": 0, "unchecked": 0, "unsafe": 0}
     attempts: list[dict[str, Any]] = []
-    for distance_candidate in _distance_candidates(candidate, max_radius):
+    for distance_candidate in _distance_candidates(candidate, max_radius, player_position):
         checked_count += 1
         probed = _try_safe_vertical_candidate(
             db,
@@ -707,19 +738,31 @@ def _adjust_vertical_placement_candidates(db: Any, preview: dict[str, Any]) -> d
     collision_height = mount_collision_height(mount_type)
     half_width = collision_width / 2
     clearance_blocks = max(1, math.ceil(collision_height))
-    updated = [
-        _try_safe_distance_candidate(
-            db,
-            candidate,
-            max_radius,
-            dimension_id,
-            half_width=half_width,
-            clearance_blocks=clearance_blocks,
-        )
-        if isinstance(candidate, dict)
-        else candidate
-        for candidate in candidates
-    ]
+    preferred = preview.get("selected_candidate_id") == "preferred_offset"
+    updated = []
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            updated.append(candidate)
+        elif preferred:
+            # The user selected this offset in a previous preview. Terrain may
+            # change the verdict, never the chosen direction, distance or level.
+            updated.append(
+                _candidate_with_footprint_probe(
+                    db, _candidate_snapped_to_block_surface(candidate), dimension_id, half_width=half_width, clearance_blocks=clearance_blocks
+                )
+            )
+        else:
+            updated.append(
+                _try_safe_distance_candidate(
+                    db,
+                    candidate,
+                    max_radius,
+                    dimension_id,
+                    player_position=preview.get("player_position"),
+                    half_width=half_width,
+                    clearance_blocks=clearance_blocks,
+                )
+            )
     vertical_adjusted_count = sum(1 for candidate in updated if isinstance(candidate, dict) and candidate.get("vertical_adjustment"))
     radius_adjusted_count = sum(1 for candidate in updated if isinstance(candidate, dict) and candidate.get("radius_scan_adjusted"))
     radius_checked_count = sum(int(candidate.get("radius_scan_checked_count") or 0) for candidate in updated if isinstance(candidate, dict))
@@ -728,15 +771,15 @@ def _adjust_vertical_placement_candidates(db: Any, preview: dict[str, Any]) -> d
         "candidate_positions": updated,
         "placement_search": {
             **placement_search,
-            "vertical_search": "enabled",
-            "vertical_offsets": list(VERTICAL_PLACEMENT_Y_OFFSETS),
+            "vertical_search": "disabled" if preferred else "enabled",
+            "vertical_offsets": [0] if preferred else list(VERTICAL_PLACEMENT_Y_OFFSETS),
             "vertical_adjusted_count": vertical_adjusted_count,
             "footprint_check": "enabled",
             "footprint_half_width": half_width,
             "collision_width": collision_width,
             "collision_height": collision_height,
             "clearance_blocks": clearance_blocks,
-            "radius_scan": "enabled",
+            "radius_scan": "disabled" if preferred else "enabled",
             "radius_scan_min_distance": MIN_PLACEMENT_RADIUS,
             "radius_scan_max_distance": max_radius,
             "radius_scan_adjusted_count": radius_adjusted_count,
@@ -746,9 +789,25 @@ def _adjust_vertical_placement_candidates(db: Any, preview: dict[str, Any]) -> d
     return _sync_selected_position_from_candidates(_recount_candidate_safety(adjusted_preview))
 
 
+def _placement_targets(preview: dict[str, Any]) -> dict[str, Any]:
+    # A failed read in an unrelated direction must never hide the verdict
+    # for the chosen offset. Only initial previews need the direction scan.
+    if preview.get("selected_candidate_id") != "preferred_offset":
+        return preview
+    candidates = [candidate for candidate in preview["candidate_positions"] if candidate.get("id") == "preferred_offset"]
+    return {
+        **preview,
+        "candidate_positions": candidates,
+        "placement_search": {**_dict_or_empty(preview.get("placement_search")), "candidate_count": len(candidates)},
+    }
+
+
 def refine_preview_placement(db: Any, preview: dict[str, Any]) -> dict[str, Any]:
     """Annotate, reassess, and scan mount candidates against world blocks."""
 
+    preview = _placement_targets(preview)
+    if not dimension_allows_create(preview.get("dimension_id")):
+        return _recount_candidate_safety(preview)
     if isinstance(preview.get("candidate_positions"), list):
         candidates = [
             {**candidate, **normalize_mount_position(candidate)} if isinstance(candidate, dict) and _candidate_position(candidate) is not None else candidate
@@ -763,10 +822,11 @@ def refine_preview_placement(db: Any, preview: dict[str, Any]) -> dict[str, Any]
 def mark_preview_probe_failed(preview: dict[str, Any]) -> dict[str, Any]:
     """Keep a usable preview without disguising an I/O failure as missing terrain."""
 
+    preview = _placement_targets(preview)
     issue = placement_issue("probe_failed")
     candidates = [
         {
-            **candidate,
+            **_candidate_snapped_to_block_surface(candidate),
             "safe_to_place": None,
             "block_check": "probe_failed",
             "chunk_probe": None,
@@ -777,12 +837,14 @@ def mark_preview_probe_failed(preview: dict[str, Any]) -> dict[str, Any]:
         else candidate
         for candidate in preview.get("candidate_positions", [])
     ]
-    return _recount_candidate_safety(
-        {
-            **preview,
-            "candidate_positions": candidates,
-            "placement_search": {**_dict_or_empty(preview.get("placement_search")), "block_check": "probe_failed", "footprint_check": "failed"},
-        }
+    return _sync_selected_position_from_candidates(
+        _recount_candidate_safety(
+            {
+                **preview,
+                "candidate_positions": candidates,
+                "placement_search": {**_dict_or_empty(preview.get("placement_search")), "block_check": "probe_failed", "footprint_check": "failed"},
+            }
+        )
     )
 
 
@@ -823,11 +885,16 @@ def validate_selected_placement(db: Any, preview: dict[str, Any], *, allow_unche
     mount_type = str(preview.get("mount_type") or "minecraft:horse")
     selected_id = preview.get("selected_candidate_id") or "selected"
     dimension_id = preview.get("dimension_id")
-    if isinstance(dimension_id, bool) or not isinstance(dimension_id, int):
-        dimension_id = None
+    if not dimension_allows_create(dimension_id):
+        raise ValueError(t("Mounts können nur in der Oberwelt erzeugt werden. Wechsle mit dem Spieler in die Oberwelt und lade ihn erneut."))
+    position = normalize_mount_position(preview.get("selected_position"))
+    if not position["y"].is_integer():
+        raise ValueError(t("Die Standhöhe liegt nicht auf einer Vollblock-Oberfläche. Bitte die Platzierung erneut prüfen."))
+    if isinstance(player_position := preview.get("player_position"), dict):
+        require_mount_distance(mount_horizontal_distance(player_position, position))
     candidate = _candidate_with_footprint_probe(
         db,
-        {"id": selected_id, **normalize_mount_position(preview.get("selected_position"))},
+        {"id": selected_id, **position},
         dimension_id,
         half_width=mount_collision_width(mount_type) / 2,
         clearance_blocks=max(1, math.ceil(mount_collision_height(mount_type))),
