@@ -1134,7 +1134,7 @@ body[data-workflow-view="world"] #selectedWorldBar .selected-world-actions {
     :root[data-layout="studio"] .inventory-section .armor-slots { display: flex; gap: 10px; }
     :root[data-layout="studio"] .inventory-section :is(.armor-slot, .offhand-slot) { width: 48px; }
 }
-@media (max-width: 700px) {
+@media (max-width: 820px) {
     :root[data-layout="studio"] body.app-world-loaded .app-workflow-nav {
         display: grid;
         grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -1151,6 +1151,8 @@ body[data-workflow-view="world"] #selectedWorldBar .selected-world-actions {
     }
     :root[data-layout="studio"] body.app-world-loaded .app-workflow-nav :is([data-workflow-view="storage"], [data-workflow-view="tools"]) { grid-column: span 3; }
     :root[data-layout="studio"] body.app-world-loaded .app-workflow-nav #btnHelp { grid-column: span 2; }
+}
+@media (max-width: 700px) {
     :root[data-layout="studio"] body[data-workflow-view="world"] #worldSection { padding: 12px; gap: 10px; }
     #worldSection .path-card-header { flex-direction: column; gap: 4px; }
     #worldSection .path-card-hint { max-width: 100%; }
