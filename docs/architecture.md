@@ -61,6 +61,12 @@ The important ordering is:
 Code extraction must preserve that visible sequence. A shorter function is not
 an improvement if it hides whether a failure happened before or after commit.
 
+With offline enforcement enabled, the first write check binds the request to
+the shared server guard before probing. Every later check compares that same
+guard. An online observation, including one from diagnostics, changes it across
+workers. Confirming an unknown status cannot override that change. Imports,
+manual backups and restores use the same rule even without a loaded player.
+
 The strict mypy entry points include the complete backup adapter, shared source
 consistency checks, backup settings/result contracts, and `write_transaction.py`.
 The latter owns immutable binary write plans and the attempted/committed boundary
@@ -86,23 +92,33 @@ immutable table identities. A scan is exposed for later browsing only after
 the service validates its world revision before and after reading. Its binding
 includes the world path, revision and locale, within the same LRU limits.
 
-Details use the retained scan bytes without reopening the live database. Older
-scans remain available until eviction, with a shared read-only notice when the
-server runs or the world changes. After eviction, a disk read must still match
-the original world revision; a newer state cannot replace it. Preview and save
-planning always run fresh discovery with global duplicate-ID and chunk-index
-checks.
+The full scan returns its current server observation in `write_gate` separately
+from the scan's edit token. A resumed read keeps its original request order.
+Details use the retained scan bytes without reopening the live database.
+After eviction, a disk read must still match the original world revision.
+Detail and player marker requests include the full scan's `server_guard_token`.
+A missing or changed token marks the snapshot read-only. The browser refreshes
+server status in parallel, sharing any pending check. An online reply can
+invalidate the scan even after the details appear. Preview and save each
+check the server again and run fresh discovery with global duplicate-ID and
+chunk-index checks.
 
 `/api/villagers/map_players` reads saved positions when the map opens, validating
 the current world revision before and after reading. Positions may come from a
 newer revision than the villager list; `snapshot_stale` marks the list read-only
 in that case or while the server runs. Loaded positions remain visible until a
-rescan or a switch to another world. Closing the map, changing worlds or
-rescanning cancels pending requests; late responses cannot replace another
-snapshot. Loading and retry states leave the list usable.
+rescan or a switch to another world. When the world fingerprint is unchanged,
+player markers must match the map revision even if the server guard changed.
+Closing the map, changing worlds or rescanning cancels pending requests.
+Late responses cannot replace another snapshot. Loading and retry states
+leave the list usable.
 Arriving markers update dimension choices and fit an untouched map. Manual zoom
 and pan remain until an explicit fit or a change of world, rows, filters or map
 selection. **Find player** centers the selected player in their saved dimension.
+
+Each map schedules terrain, player positions and optional layers in sequence,
+leaving one of the two read slots available for details. If a cancelled job still holds
+a slot, an explicitly refused item or villager detail read retries once.
 
 ## Frontend composition
 

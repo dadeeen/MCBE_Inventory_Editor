@@ -4097,6 +4097,7 @@
   "Die Kartenantwort ist unvollständig. Bitte erneut laden.": "The map response is incomplete. Please reload.",
   "Die Details dieses Scanstands sind nicht mehr verfügbar. Bitte erneut scannen.": "Details for this scan are no longer available. Please scan again.",
   "Der Serverzustand hat sich seit dem Scan geändert.": "The server state has changed since the scan.",
+  "Der Serverzustand hat sich während des Vorgangs geändert. Bitte Serverstatus prüfen und erneut versuchen.": "The server state changed during this operation. Check the server status and try again.",
   "Die Welt wurde seit dem Scan verändert.": "The world has changed since the scan.",
   "Letzter Scanstand · schreibgeschützt. Zum Bearbeiten Server stoppen und neu scannen.": "Last scan · read-only. Stop the server and scan again to edit.",
   "Veralteter Scanstand · schreibgeschützt. Zum Bearbeiten neu scannen.": "Outdated scan · read-only. Scan again to edit.",

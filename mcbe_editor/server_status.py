@@ -8,8 +8,9 @@ import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field
+from itertools import batched
 from typing import Any
 
 from .config import AppConfig
@@ -18,6 +19,7 @@ RAKNET_MAGIC = bytes.fromhex("00ffff00fefefefefdfdfdfd12345678")
 NETHERNET_JOIN_PATH = "/v1/join"
 _HTTP_STATUS_LINE = re.compile(rb"HTTP/1\.[01] ([1-5][0-9][0-9])[ \r]")
 _MAX_STATUS_LINE_BYTES = 256
+_MAX_RAKNET_PROBES = 8
 _MAX_NETHERNET_CONNECTIONS = 16
 _TRUE_STRING_VALUES = {"1", "true", "yes", "ja", "on", "confirmed"}
 _STATUS_REVISION_LOCK = threading.Lock()
@@ -78,10 +80,9 @@ def _parse_bedrock_pong(response: bytes) -> dict:
 def _bedrock_unconnected_ping(host: str, port: int, timeout: float = 1.5) -> dict:
     """Return Bedrock ping status for IPv4 or IPv6 server addresses.
 
-    A failed address-family lookup must not silently downgrade an online IPv6
-    server to an unknown-but-confirmable state. Try every UDP address returned
-    by getaddrinfo. A timeout remains unknown because a missing UDP response
-    cannot prove that the server is offline.
+    Try distinct addresses concurrently, each with its full timeout. Only
+    a positive reply can finish the check before all addresses have replied
+    or timed out. A missing UDP response cannot prove the server is offline.
     """
 
     try:
@@ -94,44 +95,53 @@ def _bedrock_unconnected_ping(host: str, port: int, timeout: float = 1.5) -> dic
     if not addresses:
         raise ServerStatusProbeError("Serverstatus unbekannt: Serveradresse konnte nicht aufgelöst werden.")
 
+    targets = {}
+    for family, socktype, proto, _canonname, sockaddr in addresses:
+        targets.setdefault(sockaddr, (family, socktype, proto))
     packet = _bedrock_ping_packet()
+
     saw_timeout = False
     last_error: OSError | None = None
-    first_unknown_response: dict | None = None
-    tried_sockaddrs = set()
-
-    for family, socktype, proto, _canonname, sockaddr in addresses:
-        if sockaddr in tried_sockaddrs:
-            continue
-        tried_sockaddrs.add(sockaddr)
-        try:
-            with socket.socket(family, socktype, proto) as sock:
-                sock.settimeout(timeout)
-                sock.sendto(packet, sockaddr)
-                response, _addr = sock.recvfrom(4096)
-        except TimeoutError:
-            saw_timeout = True
-            continue
-        except OSError as exc:
-            last_error = exc
-            continue
-
-        parsed = _parse_bedrock_pong(response)
-        if parsed.get("status") == "online":
-            return parsed
-        if first_unknown_response is None:
-            first_unknown_response = parsed
-
+    first_unknown_response: tuple[int, dict] | None = None
+    # Bound open sockets even for large DNS replies. Give each batch a fresh
+    # deadline so an unresponsive family cannot starve the remaining targets.
+    for batch in batched(enumerate(targets.items()), _MAX_RAKNET_PROBES):
+        with ExitStack() as sockets, selectors.DefaultSelector() as selector:
+            for index, (address, args) in batch:
+                try:
+                    sock = sockets.enter_context(socket.socket(*args))
+                    sock.setblocking(False)
+                    sock.sendto(packet, address)
+                    selector.register(sock, selectors.EVENT_READ, index)
+                except OSError as exc:
+                    last_error = exc
+            deadline = time.monotonic() + timeout
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                ready = selector.select(remaining) if remaining > 0 else []
+                if not ready:
+                    saw_timeout = True
+                    break
+                for key, _ in ready:
+                    try:
+                        response, _addr = key.fileobj.recvfrom(4096)
+                    except (BlockingIOError, InterruptedError):
+                        continue
+                    except OSError as exc:
+                        last_error = exc
+                    else:
+                        parsed = _parse_bedrock_pong(response)
+                        if parsed.get("status") == "online":
+                            return parsed
+                        if first_unknown_response is None or key.data < first_unknown_response[0]:
+                            first_unknown_response = key.data, parsed
+                    selector.unregister(key.fileobj)
     if first_unknown_response is not None:
-        return first_unknown_response
+        return first_unknown_response[1]
     if saw_timeout:
         raise TimeoutError("Keine Antwort vom Server.")
-    if last_error is not None:
-        raise last_error
-    return {
-        "status": "unknown",
-        **_message_fields("Serverstatus unbekannt: keine prüfbare Serveradresse."),
-    }
+    assert last_error is not None
+    raise last_error
 
 
 def _http_authority(host: str, port: int) -> str:
@@ -158,6 +168,7 @@ def _nethernet_status_response(head: bytes | bytearray) -> dict:
 @dataclass
 class _NetherNetConnection:
     address_index: int
+    deadline: float
     sent: int = 0
     head: bytearray = field(default_factory=bytearray)
 
@@ -189,24 +200,22 @@ def _nethernet_join_probe(host: str, port: int, timeout: float = 1.5) -> dict:
     ``server-port`` and answers ``GET /v1/join`` with 2xx while the server runs;
     the itzg image uses the same request as its health check. Any other HTTP
     status, such as a reverse proxy's 502 while the server is down, stays
-    unknown. Concurrent connections share one overall I/O deadline, so a slow
-    valid response remains eligible while other addresses are tried. At most
-    sixteen sockets are active; further DNS records are queued until a socket
-    completes. All sockets close before returning, including on early success.
+    unknown. Up to sixteen connections run concurrently. Each address gets
+    its full timeout once a slot opens, even if all earlier attempts stalled.
+    All sockets close before returning, including on early success.
     """
 
     addresses = list(dict.fromkeys(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
     if not addresses:
         raise ServerStatusProbeError("Serverstatus unbekannt: Serveradresse konnte nicht aufgelöst werden.")
     request = f"GET {NETHERNET_JOIN_PATH} HTTP/1.1\r\nHost: {_http_authority(host, port)}\r\nConnection: close\r\n\r\n".encode("ascii", errors="replace")
-    deadline = time.monotonic() + timeout
     first_unknown_response: tuple[int, dict] | None = None
     last_error: OSError | None = None
     pending = iter(enumerate(addresses))
     with selectors.DefaultSelector() as selector:
         try:
             while True:
-                while len(selector.get_map()) < _MAX_NETHERNET_CONNECTIONS and time.monotonic() < deadline:
+                while len(selector.get_map()) < _MAX_NETHERNET_CONNECTIONS:
                     next_address = next(pending, None)
                     if next_address is None:
                         break
@@ -217,7 +226,7 @@ def _nethernet_join_probe(host: str, port: int, timeout: float = 1.5) -> dict:
                         conn.setblocking(False)
                         with suppress(BlockingIOError, InterruptedError):
                             conn.connect(sockaddr)
-                        selector.register(conn, selectors.EVENT_WRITE, _NetherNetConnection(index))
+                        selector.register(conn, selectors.EVENT_WRITE, _NetherNetConnection(index, time.monotonic() + timeout))
                     except OSError as exc:
                         if conn is not None:
                             conn.close()
@@ -228,10 +237,13 @@ def _nethernet_join_probe(host: str, port: int, timeout: float = 1.5) -> dict:
                         raise
                 if not selector.get_map():
                     break
-                remaining = deadline - time.monotonic()
+                earliest = min(selector.get_map().values(), key=lambda key: key.data.deadline)
+                remaining = earliest.data.deadline - time.monotonic()
                 if remaining <= 0:
+                    selector.unregister(earliest.fileobj)
+                    earliest.fileobj.close()
                     last_error = TimeoutError("Keine Antwort vom Server.")
-                    break
+                    continue
                 for key, events in selector.select(remaining):
                     conn, state = key.fileobj, key.data
                     try:

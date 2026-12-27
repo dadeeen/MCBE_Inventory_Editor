@@ -72,9 +72,14 @@ def test_storage_scan_in_viewer_preserves_the_world_and_uses_existing_regions(cl
     assert _snapshot(world) == before
 
 
-def test_storage_item_reads_only_selected_physical_slot_and_rejects_stale_revisions(client, world):
+def test_storage_item_reads_only_selected_physical_slot_and_rejects_stale_revisions(client, world, monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "world_db_access_gate", lambda: pytest.fail("Storage browsing must not probe the server"))
     before = _snapshot(world)
     scan = client.post("/api/storage/scan", json={"world_path": str(world)}).get_json()
+    layer = client.post("/api/storage/scan", json={"world_path": str(world), "map_only": True}).get_json()
+    assert layer["points"] and layer["map_revision"] == scan["map_revision"]
     chest = next(r for r in scan["containers"] if r["pair"])
     args = {
         "world_path": str(world),

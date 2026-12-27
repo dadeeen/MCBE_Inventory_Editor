@@ -17,7 +17,6 @@
         const cursor = el("villagerMapCursor");
         let keyboardPoint = null;
         let gesture = null, cameraAdjusted = false, selecting = false, selectionStart = null, selectionEnd = null;
-        const terrain = window.MCBEMapTerrain.create(map, loadTerrain);
         const revision = () => state.staleReason || state.scanning || state.saving ? "" : state.worldRevision;
         const layers = window.MCBEMapLayers.create(map, loadLayer, ({ toggled }) => {
             renderVersion++;
@@ -28,6 +27,7 @@
             updateSites();
             layout();
         });
+        const terrain = window.MCBEMapTerrain.create(map, loadTerrain, layers.scheduleRead);
         const sites = [
             { key: "workstation", button: el("villagerMapJobs"), label: t("Arbeitsplatz") },
             { key: "bed", button: el("villagerMapBeds"), label: t("Bett") },
@@ -36,7 +36,7 @@
         function updateSites() {
             // Put residents first so they anchor a shared marker. Sites have
             // their own count and use the exact center of the assigned block.
-            const extra = layers.points(state.worldPath, revision(), Number(state.mapDimension), state.mapRevision);
+            const extra = layers.points(state.worldPath, revision(), Number(state.mapDimension), state.mapRevision, state.mapPlayersLoading);
             if (hasStorage && !extra.length && choices.open) choices.close();
             const residents = layers.enabled("Villagers");
             el("villagerMapSelectArea").disabled = !residents || state.busy || state.scanning || !rows.length;
@@ -599,7 +599,7 @@
             if (selecting) map.focus({ preventScroll: true });
         });
         if (typeof ResizeObserver !== "undefined") new ResizeObserver(layout).observe(map);
-        return { render, focusPlayer, deactivate };
+        return { render, focusPlayer, deactivate, scheduleRead: layers.scheduleRead };
     }
 
     window.MCBEVillagerMap = { createVillagerMap };

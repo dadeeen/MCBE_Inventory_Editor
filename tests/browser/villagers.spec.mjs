@@ -743,16 +743,18 @@ test("a manual villager rescan refreshes players and refuses a storage layer fro
     await expect(page.locator("#villagerMapTerrain")).toBeEnabled();
 });
 
-test("a player response from another database cannot add markers to an unchanged world fingerprint", async ({ page }) => {
-    const h = await openVillagerFixture(page, { withPlayer: true });
-    await page.route("**/api/villagers/map_players", route => route.fulfill({ json: {
-        success: true, world_revision: "world-1", map_revision: "different", map_players: h.mapPlayers,
-    } }));
-    await page.locator("#villagerMapToggle").click();
-    await expect(page.locator("#villagerStale")).toBeVisible();
-    await expect(page.locator(".villager-map-player")).toHaveCount(0);
-    await expect(page.locator("#villagerMapTerrain")).toBeDisabled();
-});
+for (const stale of [false, true]) {
+    test(`another database cannot add markers to an unchanged world fingerprint (stale guard: ${stale})`, async ({ page }) => {
+        const h = await openVillagerFixture(page, { withPlayer: true });
+        await page.route("**/api/villagers/map_players", route => route.fulfill({ json: {
+            success: true, world_revision: "world-1", map_revision: "different", snapshot_stale: stale, map_players: h.mapPlayers,
+        } }));
+        await page.locator("#villagerMapToggle").click();
+        await expect(page.locator("#villagerStale")).toBeVisible();
+        await expect(page.locator(".villager-map-player")).toHaveCount(0);
+        await expect(page.locator("#villagerMapTerrain")).toBeDisabled();
+    });
+}
 
 test("terrain survives cancelling an area and is discarded when a pan detects a stale villager scan", async ({ page }) => {
     const calls = [];
@@ -876,11 +878,72 @@ test("wide terrain covers both distant residents and toggling it keeps the overv
     await expect(key).toBeHidden();
 });
 
-async function setVillagerServerOnline(page) {
-    const status = { success: true, server_status: { status: "online" },
+function onlineVillagerStatus() {
+    return { success: true, server_status: { status: "online" },
         write_gate: { allowed: false, read_allowed: true, server_status: { status: "online" },
             server_guard_token: "online-guard", server_guard_epoch: 2 },
         server_guard_token: "online-guard", server_guard_epoch: 2 };
+}
+
+test("the villager scan immediately blocks an online snapshot and one fresh scan after stopping permits edits", async ({ page }) => {
+    const h = await openVillagerFixture(page);
+    const online = onlineVillagerStatus().write_gate;
+    let response = { server_guard_token: "villager-guard", server_guard_epoch: 1, write_gate: online };
+    await page.route("**/api/villagers/scan", route => route.fulfill({ json: {
+        success: true, world_revision: "world-1", villagers: h.rows, ...response,
+    } }));
+    await page.locator("#villagerScan").click();
+    await expect(page.locator("#villagerStale")).toBeVisible();
+    expect(await page.evaluate(() => currentWriteGate.server_status.status)).toBe("online");
+    const guard = { server_guard_token: "online-guard", server_guard_epoch: 2 };
+    response = { ...guard, write_gate: { ...guard, allowed: false, requires_unknown_server_confirmation: true,
+        server_status: { status: "unknown" } } };
+    await page.locator("#villagerScan").click();
+    await expect(page.locator("#villagerStale")).toBeHidden();
+    await page.locator('.villager-name[data-id="actor:a"]').click();
+    await expect(page.locator("#villagerDetailCurrent")).toBeEnabled();
+    expect(h.details.at(-1).server_guard_token).toBe("online-guard");
+    expect(await page.evaluate(() => currentWriteGate.requires_unknown_server_confirmation)).toBe(true);
+});
+
+test("a delayed villager scan cannot lift a more recent online block", async ({ page }) => {
+    const h = await openVillagerFixture(page);
+    let pending;
+    await page.route("**/api/villagers/scan", route => { pending = route; });
+    await page.locator("#villagerScan").click();
+    await expect.poll(() => Boolean(pending)).toBe(true);
+    await setVillagerServerOnline(page);
+    const guard = { server_guard_token: "villager-guard", server_guard_epoch: 1 };
+    await pending.fulfill({ json: { success: true, world_revision: "world-1", villagers: h.rows, ...guard,
+        write_gate: { ...guard, allowed: true, server_status: { status: "offline" } } } });
+    await expect(page.locator("#villagerScan")).toBeEnabled();
+    await expect(page.locator("#villagerStale")).toBeVisible();
+    expect(await page.evaluate(() => currentWriteGate.server_status.status)).toBe("online");
+});
+
+test("villager details and markers share a pending status check and react to a late online reply", async ({ page }) => {
+    const h = await openVillagerFixture(page);
+    await page.evaluate(() => { appConfig.server_host = "bedrock.invalid"; });
+    const checks = [];
+    await page.route("**/api/server_status", route => { checks.push(route); });
+    await page.locator('.villager-name[data-id="actor:a"]').click();
+    await expect(page.locator("#villagerDetailTitle")).toHaveText("Bücherwart");
+    await expect.poll(() => checks.length).toBe(1);
+    expect(h.details.at(-1).server_guard_token).toBe("villager-guard");
+    const players = page.waitForRequest("**/api/villagers/map_players");
+    await page.locator("#villagerMapToggle").click();
+    expect((await players).postDataJSON().server_guard_token).toBe("villager-guard");
+    await expect(page.locator("#villagerDetailCurrent")).toBeEnabled();
+    expect(checks).toHaveLength(1);
+    await checks[0].fulfill({ json: onlineVillagerStatus() });
+    await expect(page.locator("#villagerStale")).toBeVisible();
+    await expect(page.locator("#villagerDetailCurrent")).toBeDisabled();
+    await expect(page.locator("#villagerDetailCurrent")).toHaveValue("12");
+    expect(h.writes).toHaveLength(0);
+});
+
+async function setVillagerServerOnline(page) {
+    const status = onlineVillagerStatus();
     await page.route("**/api/server_status", route => route.fulfill({ json: status }));
     await page.evaluate(status => renderServerStatus(status), status);
 }
@@ -954,6 +1017,27 @@ for (const [width, locale] of [[1440, "de"], [390, "de"], [1440, "en"], [390, "e
         expect(errors).toEqual([]);
     });
 }
+
+test("retrying player positions leaves room for a detail read during a slow terrain request", async ({ page }) => {
+    const h = await openVillagerFixture(page);
+    let terrain, players = 0;
+    await page.route("**/api/map/terrain", route => { terrain = route; });
+    await page.route("**/api/villagers/map_players", route => {
+        players++;
+        return route.fulfill({ json: players === 1 ? { success: false, error: "Testfehler" }
+            : { success: true, map_players: [], world_revision: "world-1" } });
+    });
+    await page.locator("#villagerMapToggle").click();
+    await expect.poll(() => Boolean(terrain)).toBe(true);
+    await page.locator("#villagerMapPlayersRetry").click();
+    await page.locator('.villager-name[data-id="actor:a"]').click();
+    await expect(page.locator("#villagerDetailCurrent")).toHaveValue("12");
+    expect(h.details).toHaveLength(1);
+    expect(players).toBe(1);
+    await terrain.fulfill({ json: { success: true, world_revision: "world-1", image: null } });
+    await expect.poll(() => players).toBe(2);
+    await expect(page.locator("#villagerMapPlayerStatus")).toBeHidden();
+});
 
 for (const width of [390, 1440]) {
     test(`map loads player positions on demand and offers retry at ${width}px`, async ({ page }) => {

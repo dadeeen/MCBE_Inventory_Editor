@@ -640,6 +640,7 @@ _RATE_LOCK = threading.RLock()
 _RATE_CONFIG: dict[str, tuple[int, float]] = {
     "mutate": (30, 60.0),  # 30 requests / 60s for mutating operations
     "read": (120, 60.0),  # 120 requests / 60s for reads
+    "server_status": (120, 60.0),  # background checks must not crowd out world reads
     "read_progress": (300, 60.0),  # two active loads must not consume ordinary read capacity
     "presence": (300, 60.0),  # lightweight browser-session presence pings
     "scan": (10, 60.0),  # 10 requests / 60s for expensive scans
@@ -1170,26 +1171,36 @@ def _request_write_gate() -> dict:
     return write_gate(APP_CONFIG, unknown_status_confirmed=_request_unknown_status_confirmed())
 
 
-def require_world_write_allowed():
+def _checked_write_gate() -> dict:
+    # Bind even operations without a client snapshot (import, backup, restore).
+    # Another request can observe a server start while our first ping is pending.
+    expected = ""
+    if APP_CONFIG.require_server_offline and has_request_context():
+        expected = getattr(g, "expected_server_guard_token", "") or server_guard_token()
+        g.expected_server_guard_token = expected
     gate = with_server_guard_epoch(_request_write_gate())
+    if gate["allowed"] and expected and not secrets.compare_digest(expected, gate["server_guard_token"]):
+        return {
+            **gate,
+            "allowed": False,
+            "override_active": False,
+            "reason": "Der Serverzustand hat sich während des Vorgangs geändert. Bitte Serverstatus prüfen und erneut versuchen.",
+            "blocked_operation": "server_guard",
+        }
+    return gate
+
+
+def require_world_write_allowed():
+    gate = _checked_write_gate()
     if not gate["allowed"]:
         return write_block_response(gate)
     return None
 
 
 def require_final_world_write_allowed(action_label: str):
-    gate = with_server_guard_epoch(_request_write_gate())
-    expected_guard_token = str(getattr(g, "expected_server_guard_token", "") or "") if has_request_context() else ""
-    current_guard_token = str(gate.get("server_guard_token") or "")
-    if gate["allowed"] and (not expected_guard_token or secrets.compare_digest(expected_guard_token, current_guard_token)):
-        return
+    gate = _checked_write_gate()
     if gate["allowed"]:
-        gate = {
-            **gate,
-            "allowed": False,
-            "reason": "Speichern abgelehnt: Der Bedrock-Serverzustand hat sich seit dem Laden dieses Spielers geändert. Bitte Spieler neu laden.",
-            "blocked_operation": "server_guard",
-        }
+        return
     LOGGER.warning(
         "final_write_gate blocked operation=%s reason=%s server_online=%s",
         action_label,
@@ -1233,7 +1244,8 @@ def require_server_guard_current(data: dict):
         client_token = json_string(data, "server_guard_token")
     except ValueError as exc:
         return api_error(exc, 400)
-    if client_token and client_token.isascii() and secrets.compare_digest(client_token, current_token):
+    expected = getattr(g, "expected_server_guard_token", current_token) if has_request_context() else current_token
+    if client_token and client_token.isascii() and secrets.compare_digest(client_token, current_token) and secrets.compare_digest(client_token, expected):
         if has_request_context():
             g.expected_server_guard_token = client_token
         return None
@@ -1919,7 +1931,7 @@ def runtime_route_deps() -> runtime_api_routes.RuntimeRouteDeps:
 
 
 @app.route("/api/server_status", methods=["GET"])
-@rate_limit("read")
+@rate_limit("server_status")
 def server_status_route():
     return runtime_api_routes.server_status(runtime_route_deps())
 
@@ -2035,6 +2047,8 @@ def villager_route_deps() -> villager_api_routes.VillagerRouteDeps:
         log_api_exception=log_api_exception,
         json_string=json_string,
         world_db_access_gate=world_db_access_gate,
+        public_write_gate=_localized_public_write_gate,
+        server_guard_token=server_guard_token,
         db_access_block_response=db_access_block_response,
         require_world_write_allowed=require_world_write_allowed,
         require_server_guard_current=require_server_guard_current,

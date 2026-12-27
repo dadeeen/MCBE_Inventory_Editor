@@ -20,8 +20,8 @@
         let markers = new Map(), lastSpan, lastAspect;
         const aspect = () => map.clientWidth / map.clientHeight;
         let worldPath, revision, mapRevision, containers = [], playerRows = [], hasExtra = false;
-        const terrain = window.MCBEMapTerrain.create(map, loadTerrain);
         const layers = window.MCBEMapLayers.create(map, loadLayer, updatePoints);
+        const terrain = window.MCBEMapTerrain.create(map, loadTerrain, layers.scheduleRead);
         function describe(row) {
             if (row.extra) {
                 const { name, description } = window.MCBEMapLayers.describe(row);

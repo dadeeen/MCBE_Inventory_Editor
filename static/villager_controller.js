@@ -20,6 +20,7 @@
 
     function createVillagerController({ doc = document, api, view = window.MCBEVillagerView.createVillagerView({ doc, loadTerrain: api?.loadTerrain, loadLayer: api?.loadLayer }),
         getWorldPath = () => "", getWorldLabel = () => "", getWriteGate = () => ({}), getServerGuard = () => ({}),
+        refreshServerStatus = () => {}, beginServerStatusRequest = () => null,
         getReadOnly = () => false, getIsBusy = () => false, getSessionId = () => "", getActiveView = () => "villagers",
         getSelectedPlayerKey = () => "", getPlayerLabels = () => null, createScanCatalog, mapPreference,
         showToast = () => {}, showConfirmDialog = async () => false, buildErrorMessage = data => data?.error || t("Fehler"),
@@ -288,12 +289,19 @@
             updateInventoryDirty();
         }
 
+        function snapshotRead() {
+            // Share the status poll already in flight. Its result can invalidate
+            // the scan through updateContext even after the read has finished.
+            void refreshServerStatus();
+            return { world_path: state.worldPath, world_revision: state.worldRevision, server_guard_token: state.guardToken };
+        }
+
         async function refreshOpenDetail(request, retainedDraft, row) {
             const previousId = state.activeId;
             if (!previousId) return;
             if (!row) throw new Error(t("Der geöffnete Dorfbewohner ist im neuen Weltstand nicht mehr vorhanden. Deine offenen Eingaben bleiben erhalten; bitte erneut scannen."));
             const id = row.id;
-            const data = await api.detail({ world_path: state.worldPath, id, revision: row.revision, world_revision: state.worldRevision }, { signal: request.controller.signal });
+            const data = await api.detail({ ...snapshotRead(), id, revision: row.revision }, { signal: request.controller.signal });
             if (!current(request, scanRequest) || request.controller.signal.aborted || state.activeId !== previousId) return;
             requireSuccess(data, t("Dorfbewohnerdetails konnten nicht geladen werden."));
             if (data.villager?.id !== id || data.villager?.revision !== row.revision) throw new Error(t("Die Detailantwort gehört nicht zum geladenen Dorfbewohner."));
@@ -453,7 +461,10 @@
             scanRequest = request;
             render(); onDraftChanged();
             try {
+                let requestOrder = beginServerStatusRequest();
                 const data = await api.scan(worldPath, { refresh, signal: request.controller.signal,
+                    operationContext: requestOrder,
+                    onOperation: originalOrder => { requestOrder = originalOrder; },
                     onProgress: progress => {
                         if (!current(request, scanRequest)) return;
                         state.progress = t("Gespeicherte Kreaturen werden gelesen … {count} Datensätze geprüft", { count: Number(progress.current) || 0 });
@@ -463,6 +474,7 @@
                 if (!current(request, scanRequest) || request.controller.signal.aborted) return false;
                 requireSuccess(data, t("Dorfbewohner konnten nicht geladen werden."));
                 if (!Array.isArray(data.villagers) || typeof data.world_revision !== "string" || !data.world_revision) throw new Error(t("Die Scan-Antwort ist unvollständig. Bitte erneut scannen."));
+                if (data.write_gate) onWriteGate(data.write_gate, { requestOrder });
                 // Retain the previous markers as long as the previous resident
                 // snapshot is still shown, including a cancelled rescan.
                 state.mapPlayers = []; state.mapPlayersLoaded = false; state.mapPlayersError = "";
@@ -522,6 +534,9 @@
                     if (!current(request, scanRequest) || request.controller.signal.aborted) return false;
                     state.staleReason = detailStale ? t("Die Welt wurde seit dem Scan verändert.") : "";
                 }
+                // A newer status request can supersede the header update,
+                // but cannot make a scan taken while online safe for editing.
+                if (data.write_gate?.server_status?.status === "online") invalidate(t("Der Serverzustand hat sich seit dem Scan geändert."));
                 return true;
             } catch (error) {
                 if (current(request, scanRequest)) {
@@ -553,12 +568,16 @@
             mapPlayersRequest = request;
             state.mapPlayersLoading = true; state.mapPlayersError = ""; render();
             try {
-                const data = await api.mapPlayers({ world_path: request.worldPath, world_revision: request.worldRevision }, { signal: request.controller.signal });
+                const { signal } = request.controller;
+                const payload = snapshotRead();
+                const data = await view.scheduleMapRead(signal, () => api.mapPlayers(payload, { signal }));
                 if (!current(request, mapPlayersRequest) || request.worldRevision !== state.worldRevision || request.controller.signal.aborted) return;
                 requireSuccess(data, t("Spielerpositionen konnten nicht geladen werden."));
                 if (!Array.isArray(data.map_players) || typeof data.world_revision !== "string" || !data.world_revision
                     || (data.world_revision !== request.worldRevision && data.snapshot_stale !== true)) throw new Error(t("Die Kartenantwort ist unvollständig. Bitte erneut laden."));
-                if (data.map_revision !== state.mapRevision && !data.snapshot_stale) {
+                // A changed server token also marks a scan stale. Only a
+                // genuinely newer world snapshot may supply newer positions.
+                if (data.map_revision !== state.mapRevision && data.world_revision === request.worldRevision) {
                     invalidate(t("Die Welt wurde seit dem Scan verändert."), { mapChanged: true });
                     return;
                 }
@@ -620,7 +639,7 @@
                 if (fromMap || fromDiagnostics || doc.defaultView?.innerWidth <= 1100) el("villagerDetail")?.scrollIntoView({ behavior: "auto", block: "start" });
             }
             try {
-                const data = await api.detail({ world_path: worldPath, id, revision: row.revision, world_revision: state.worldRevision }, { signal: request.controller.signal });
+                const data = await api.detail({ ...snapshotRead(), id, revision: row.revision }, { signal: request.controller.signal });
                 if (!current(request, detailRequest) || state.activeId !== id || request.controller.signal.aborted) return;
                 requireSuccess(data, t("Dorfbewohnerdetails konnten nicht geladen werden."));
                 if (data.villager?.id !== id || data.villager?.revision !== row.revision) throw new Error(t("Die Detailantwort gehört nicht zum geladenen Dorfbewohner."));

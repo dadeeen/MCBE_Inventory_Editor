@@ -183,6 +183,7 @@ function getVillagerController() {
                 .map(p => [p.player_key, window.MCBEPlayerViewModels.playerLabel(p)])),
             getWriteGate: () => currentWriteGate,
             getServerGuard: () => ({ epoch: currentServerGuardEpoch, token: currentServerGuardToken }),
+            refreshServerStatus: () => { if (appConfig.server_host) void refreshServerStatus(); },
             getReadOnly: () => appConfig.read_only === true,
             getIsBusy: () => Boolean(saveAppController?.isSaving() || playerLoadApp?.isLoading()),
             getSessionId: getWorldPresenceSessionId,
@@ -192,7 +193,9 @@ function getVillagerController() {
             onDraftChanged: () => scheduleWorldPresenceUpdate(),
             onPendingChanged: () => setDirty(buildChangeSummary({ limit: 1, includeSections: true }).total > 0),
             onReviewRequested: () => setWorkflowView("save", { user: true }),
-            onWriteGate: writeGate => renderServerStatus({ write_gate: writeGate, server_status: writeGate.server_status }, { authoritativeBlock: true }),
+            beginServerStatusRequest,
+            onWriteGate: (writeGate, options = { authoritativeBlock: true }) =>
+                renderServerStatus({ write_gate: writeGate, server_status: writeGate.server_status }, options),
             onWorldWritten: result => {
                 recordAction(t("Änderungen an {count} Dorfbewohnern gespeichert.", { count: result.changed_count || 0 }), "save");
                 loadBackupsList();
@@ -209,7 +212,7 @@ function renderStoragePanel() {
         storageController = window.MCBEStorage.create({
             mapPreference: window.MCBEMapLayers.viewPreference(browserStorageKeys.storageView),
             scan: (path, options) => api.readWorld("/api/storage/scan", { world_path: path, refresh: options?.refresh || undefined }, options),
-            loadItem: (payload, options) => api.readWorld("/api/storage/item", payload, options),
+            loadItem: (payload, options) => api.readWorld("/api/storage/item", payload, { ...options, retryBusy: true }),
             inspector: slotInspectorController,
             loadTerrain: (payload, options) => api.readWorld("/api/map/terrain", payload, options),
             loadLayer: (path, options) => api.readWorld("/api/villagers/scan", { world_path: path, map_only: true }, options),

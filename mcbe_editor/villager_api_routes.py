@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -39,6 +40,8 @@ class VillagerRouteDeps:
     log_api_exception: Callable[[str, Exception], None]
     json_string: Callable[..., str]
     world_db_access_gate: Callable[[], dict]
+    public_write_gate: Callable[[dict], dict]
+    server_guard_token: Callable[[], str]
     db_access_block_response: Callable[[dict], Any]
     require_world_write_allowed: Callable[[], Any]
     require_server_guard_current: Callable[[dict], Any]
@@ -89,6 +92,13 @@ def _guard_from_gate(gate: dict) -> dict[str, Any]:
         "server_guard_epoch": max(0, epoch - 1) if stale else epoch,
         "server_guard_token": str((gate.get("_server_guard_previous_token") or "") if stale else (gate.get("server_guard_token") or "")),
     }
+
+
+def _scan_guard_changed(data: dict, deps: VillagerRouteDeps) -> bool:
+    # The browser refreshes server status in parallel. Compare with the
+    # original scan, even if an observed server has since stopped again.
+    token = deps.json_string(data, "server_guard_token")
+    return not token or not token.isascii() or not secrets.compare_digest(token, deps.server_guard_token())
 
 
 def _audit(deps: VillagerRouteDeps, action: str, outcome: str, **kwargs: Any) -> None:
@@ -145,11 +155,16 @@ def _run(action: str, data: dict, deps: VillagerRouteDeps, work: Callable[[], An
 
 def scan_villagers(data: dict, deps: VillagerRouteDeps) -> Any:
     def work():
-        gate, blocked = _read_gate(deps)
-        if blocked is not None:
-            return blocked
         world_path = deps.json_string(data, "world_path")
         map_only = data.get("map_only") is True
+        guard = {}
+        if not map_only:
+            gate, blocked = _read_gate(deps)
+            if blocked is not None:
+                return blocked
+            # The scan keeps its original edit guard. The header needs the
+            # actual observation, including the new token on an online reply.
+            guard = {**_guard_from_gate(gate), "write_gate": deps.public_write_gate(gate)}
         result = villager_service.scan(deps.service, world_path, refresh=data.get("refresh") is True and not map_only)
         if map_only:
             fields = ("dimension", "position", "name", "bed", "workstation")
@@ -160,7 +175,7 @@ def scan_villagers(data: dict, deps: VillagerRouteDeps) -> Any:
                     continue
                 points.append({key: row[key] for key in fields if key in row})
             return deps.jsonify({"success": True, "world_revision": result["world_revision"], "map_revision": result["map_revision"], "points": points})
-        result.update(success=True, preferences=deps.preferences.read(world_path), **_guard_from_gate(gate))
+        result.update(success=True, preferences=deps.preferences.read(world_path), **guard)
         return deps.jsonify(result)
 
     return _run("villagers.scan", data, deps, work)
@@ -168,15 +183,12 @@ def scan_villagers(data: dict, deps: VillagerRouteDeps) -> Any:
 
 def villager_map_players(data: dict, deps: VillagerRouteDeps) -> Any:
     def work():
-        gate, blocked = _read_gate(deps)
-        if blocked is not None:
-            return blocked
         world_path = deps.json_string(data, "world_path")
         revision = deps.json_string(data, "world_revision")
         if not revision:
             raise ValueError(t("Bitte die Dorfbewohner vor dem Öffnen der Details scannen."))
         result = villager_service.map_players(deps.service, world_path, revision)
-        result["snapshot_stale"] = result["snapshot_stale"] or (gate.get("server_status") or {}).get("status") == "online"
+        result["snapshot_stale"] = result["snapshot_stale"] or _scan_guard_changed(data, deps)
         return deps.jsonify({"success": True, **result})
 
     return _run("villagers.map_players", data, deps, work)
@@ -184,9 +196,6 @@ def villager_map_players(data: dict, deps: VillagerRouteDeps) -> Any:
 
 def villager_detail(data: dict, deps: VillagerRouteDeps) -> Any:
     def work():
-        gate, blocked = _read_gate(deps)
-        if blocked is not None:
-            return blocked
         world_path = deps.json_string(data, "world_path")
         identifier = deps.json_string(data, "id")
         revision = deps.json_string(data, "revision")
@@ -194,7 +203,7 @@ def villager_detail(data: dict, deps: VillagerRouteDeps) -> Any:
         if not revision or not world_revision:
             raise ValueError(t("Bitte die Dorfbewohner vor dem Öffnen der Details scannen."))
         result = villager_service.detail(deps.service, world_path, identifier, revision, world_revision)
-        stale = (gate.get("server_status") or {}).get("status") == "online" or not villager_service.snapshot_is_current(world_path, world_revision)
+        stale = not villager_service.snapshot_is_current(world_path, world_revision) or _scan_guard_changed(data, deps)
         return deps.jsonify({"success": True, "villager": result, "snapshot_stale": stale})
 
     return _run("villagers.detail", data, deps, work)

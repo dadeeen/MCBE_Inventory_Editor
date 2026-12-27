@@ -465,7 +465,9 @@
                 && gate?.requires_unknown_server_confirmation !== true
             );
             if (incomingRequestOrder < appliedServerStatusRequestOrder && !hardAuthoritativeBlock) return false;
-            appliedServerStatusRequestOrder = Math.max(appliedServerStatusRequestOrder, incomingRequestOrder);
+            // A failed HTTP call adds no observation. A still pending scan
+            // can supply one, unless a newer real observation won already.
+            if (!gate?.status_check_failed) appliedServerStatusRequestOrder = Math.max(appliedServerStatusRequestOrder, incomingRequestOrder);
             const status = localizedPayload.server_status || gate.server_status || {};
             const incomingRevision = serverStatusRevision(localizedPayload, gate, status);
             const incomingGuardToken = serverGuardToken(localizedPayload, gate, status);
@@ -545,8 +547,7 @@
             serverStatusRefreshInFlight = true;
             const requestOrder = beginServerStatusRequest();
             try {
-                const res = await fetch("/api/server_status");
-                const data = await parseJsonResponse(res);
+                const data = await window.MCBEApiClient.readJson("/api/server_status", {}, { parseJsonResponse });
                 if (data.success) {
                     return renderServerStatus(data, { requestOrder });
                 }

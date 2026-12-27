@@ -1,4 +1,6 @@
 import socket
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -89,137 +91,93 @@ def test_confirmed_online_server_status_still_blocks_write():
     assert "Server läuft noch" in gate["reason"]
 
 
+@contextmanager
+def _udp_listener(family=socket.AF_INET):
+    with ExitStack() as stack:
+        try:
+            sock = stack.enter_context(socket.socket(family, socket.SOCK_DGRAM))
+            sock.bind(("::1" if family == socket.AF_INET6 else "127.0.0.1", 0))
+        except OSError as exc:
+            if family == socket.AF_INET6:
+                pytest.skip(f"IPv6 loopback is unavailable: {exc}")
+            raise
+        sock.settimeout(3)
+        yield sock
+
+
 @pytest.mark.usefixtures("no_nethernet")
-def test_server_status_detects_ipv6_bedrock_pong(monkeypatch):
+def test_server_status_detects_ipv6_bedrock_pong_after_ipv4_socket_error(monkeypatch):
     from mcbe_editor.server_status import check_server_status
 
     import main
 
-    calls = []
-    pong = b"\x1c" + b"\x00" * 40
+    with _udp_listener(socket.AF_INET6) as server, ThreadPoolExecutor(1) as pool:
+        config = replace(main.APP_CONFIG, server_host="bedrock.example", server_port=server.getsockname()[1])
+        addresses = [
+            (socket.AF_INET, socket.SOCK_DGRAM, 17, "", ("127.0.0.1", config.server_port)),
+            (socket.AF_INET6, socket.SOCK_DGRAM, 17, "", server.getsockname()),
+        ]
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_kwargs: addresses)
+        real_socket = socket.socket
 
-    class FakeSocket:
-        def __init__(self, family, socktype, proto):
-            self.family = family
-            self.socktype = socktype
-            self.proto = proto
+        def ipv6_only(family, *args):
+            if family == socket.AF_INET:
+                raise OSError("IPv4 unavailable")
+            return real_socket(family, *args)
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return None
-
-        def settimeout(self, timeout):
-            calls.append(("timeout", timeout))
-
-        def sendto(self, packet, sockaddr):
-            calls.append(("sendto", self.family, sockaddr, packet[:1]))
-
-        def recvfrom(self, _size):
-            return pong, ("::1", 19132, 0, 0)
-
-    monkeypatch.setattr(
-        socket,
-        "getaddrinfo",
-        lambda host, port, type=None: [(socket.AF_INET6, socket.SOCK_DGRAM, 17, "", ("::1", port, 0, 0))],
-    )
-    monkeypatch.setattr(socket, "socket", FakeSocket)
-
-    config = replace(main.APP_CONFIG, server_host="::1", server_port=19132)
-    status = check_server_status(config)
-
-    assert status["status"] == "online"
-    assert any(call[0] == "sendto" and call[1] == socket.AF_INET6 for call in calls)
+        monkeypatch.setattr(socket, "socket", ipv6_only)
+        result = pool.submit(check_server_status, config)
+        packet, peer = server.recvfrom(4096)
+        assert packet[:1] == b"\x01"
+        server.sendto(b"\x1c" + bytes(40), peer)
+        assert result.result(timeout=3)["status"] == "online"
 
 
 @pytest.mark.usefixtures("no_nethernet")
-def test_server_status_tries_next_address_family_before_unknown(monkeypatch):
-    from mcbe_editor.server_status import check_server_status
+@pytest.mark.parametrize("first_reply", [None, b"?"])
+def test_server_status_probes_distinct_families_concurrently_before_unknown(monkeypatch, first_reply):
+    from mcbe_editor.server_status import check_server_status, write_gate
 
     import main
 
-    attempts = []
-    pong = b"\x1c" + b"\x00" * 40
-
-    class FakeSocket:
-        def __init__(self, family, _socktype, _proto):
-            self.family = family
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return None
-
-        def settimeout(self, _timeout):
-            pass
-
-        def sendto(self, _packet, sockaddr):
-            attempts.append((self.family, sockaddr))
-            if self.family == socket.AF_INET:
-                raise OSError("IPv4 unreachable")
-
-        def recvfrom(self, _size):
-            return pong, ("::1", 19132, 0, 0)
-
-    monkeypatch.setattr(
-        socket,
-        "getaddrinfo",
-        lambda host, port, type=None: [
-            (socket.AF_INET, socket.SOCK_DGRAM, 17, "", ("192.0.2.10", port)),
-            (socket.AF_INET6, socket.SOCK_DGRAM, 17, "", ("2001:db8::10", port, 0, 0)),
-        ],
-    )
-    monkeypatch.setattr(socket, "socket", FakeSocket)
-
-    config = replace(main.APP_CONFIG, server_host="bedrock.example", server_port=19132)
-    status = check_server_status(config)
-
-    assert status["status"] == "online"
-    assert [family for family, _sockaddr in attempts] == [socket.AF_INET, socket.AF_INET6]
+    with _udp_listener() as first, _udp_listener(socket.AF_INET6) as second, ThreadPoolExecutor(1) as pool:
+        addresses = [(sock.family, socket.SOCK_DGRAM, 17, "", sock.getsockname()) for sock in (first, first, second)]
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_kwargs: addresses)
+        config = replace(main.APP_CONFIG, server_host="bedrock.example", server_port=19132, read_only=False, require_server_offline=True)
+        result = pool.submit(check_server_status, config)
+        _, peer = first.recvfrom(4096)
+        # Both packets must arrive before the first address times out (1.5 s).
+        second.settimeout(1)
+        _, other = second.recvfrom(4096)
+        if first_reply:
+            first.sendto(first_reply, peer)
+        second.sendto(b"\x1c" + bytes(40), other)
+        status = result.result(timeout=3)
+        assert status["status"] == "online"
+        assert not write_gate(config, status, unknown_status_confirmed=True)["allowed"]
+        first.setblocking(False)
+        with pytest.raises(BlockingIOError):
+            first.recvfrom(4096)
 
 
 @pytest.mark.usefixtures("no_nethernet")
 def test_server_status_keeps_timeout_unknown_after_all_addresses_timeout(monkeypatch):
-    from mcbe_editor.server_status import check_server_status
+    from mcbe_editor import server_status
 
     import main
 
-    class FakeSocket:
-        def __init__(self, *_args):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return None
-
-        def settimeout(self, _timeout):
-            pass
-
-        def sendto(self, _packet, _sockaddr):
-            pass
-
-        def recvfrom(self, _size):
-            raise TimeoutError("timeout")
-
-    monkeypatch.setattr(
-        socket,
-        "getaddrinfo",
-        lambda host, port, type=None: [
-            (socket.AF_INET, socket.SOCK_DGRAM, 17, "", ("192.0.2.10", port)),
-            (socket.AF_INET6, socket.SOCK_DGRAM, 17, "", ("2001:db8::10", port, 0, 0)),
-        ],
-    )
-    monkeypatch.setattr(socket, "socket", FakeSocket)
-
-    config = replace(main.APP_CONFIG, server_host="bedrock.example", server_port=19132)
-    status = check_server_status(config)
-
-    assert status["status"] == "unknown"
-    assert "Keine Antwort" in status["message"]
+    # Last address must still be tried when earlier batches time out.
+    monkeypatch.setattr(server_status, "_MAX_RAKNET_PROBES", 1)
+    ping = server_status._bedrock_unconnected_ping
+    monkeypatch.setattr(server_status, "_bedrock_unconnected_ping", lambda host, port: ping(host, port, timeout=0.05))
+    with _udp_listener() as first, _udp_listener() as second:
+        addresses = [(s.family, socket.SOCK_DGRAM, 17, "", s.getsockname()) for s in (first, second)]
+        monkeypatch.setattr(socket, "getaddrinfo", lambda *_args, **_kwargs: addresses)
+        config = replace(main.APP_CONFIG, server_host="bedrock.example", server_port=19132)
+        status = server_status.check_server_status(config)
+        assert first.recvfrom(4096)[0] == second.recvfrom(4096)[0]
+        assert status["status"] == "unknown"
+        assert "Keine Antwort" in status["message"]
 
 
 @pytest.mark.usefixtures("no_nethernet")

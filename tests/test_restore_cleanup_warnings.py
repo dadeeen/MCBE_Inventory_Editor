@@ -98,7 +98,8 @@ def test_failed_restore_exposes_created_pre_restore_backup(tmp_path: Path) -> No
     assert (backup_path.parent / pre_restore_name).is_file()
 
 
-def test_failed_restore_still_applies_separate_recovery_retention(tmp_path: Path) -> None:
+@pytest.mark.parametrize("restore_recovery", [False, True])
+def test_failed_restore_still_applies_separate_recovery_retention(tmp_path: Path, restore_recovery: bool) -> None:
     world = _world(tmp_path)
     with patch.dict(
         os.environ,
@@ -116,7 +117,7 @@ def test_failed_restore_still_applies_separate_recovery_retention(tmp_path: Path
                 restore_source="older.zip",
             )
         )
-        source = Path(create_backup(str(world), prune_after=False))
+        source = old_recovery if restore_recovery else Path(create_backup(str(world), prune_after=False))
         preview = preview_backup(str(world), source.name)
         service = BedrockEditorService(ITEMS, ENCHANTMENTS)
 
@@ -133,4 +134,5 @@ def test_failed_restore_still_applies_separate_recovery_retention(tmp_path: Path
 
         new_recovery = source.parent / error.value.pre_restore_backup
         assert new_recovery.is_file()
-        assert not old_recovery.exists()
+        assert source.is_file()
+        assert old_recovery.exists() is restore_recovery

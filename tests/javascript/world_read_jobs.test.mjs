@@ -7,7 +7,7 @@ function harness(fetchFn, extra = {}) {
     let now = 0, serial = 0;
     const timers = new Map();
     const context = {
-        window: {}, AbortController, AbortSignal, console: { error() {} }, Date: { now: () => now },
+        window: {}, fetch: fetchFn, AbortController, AbortSignal, console: { error() {} }, Date: { now: () => now },
         setTimeout(fn, ms) { const id = ++serial; timers.set(id, { fn, at: now + ms }); return id; },
         clearTimeout(id) { timers.delete(id); },
     };
@@ -31,6 +31,88 @@ function harness(fetchFn, extra = {}) {
     };
     return { api, context, timers, advance, flush, id, now: () => now };
 }
+
+for (const stage of ["headers", "body"]) {
+    test(`a status timeout at ${stage} releases the poll and a later online reply blocks edits`, async () => {
+        const signals = [];
+        let release, current = { allowed: true };
+        const hanging = new Promise(resolve => { release = resolve; });
+        const h = harness(async (url, { signal }) => {
+            assert.equal(url, "/api/server_status");
+            signals.push(signal);
+            if (signals.length === 1) return stage === "headers" ? hanging : { json: () => hanging };
+            const online = { status: "online" };
+            return { json: () => ({ success: true, server_status: online, write_gate: { allowed: false, server_status: online } }) };
+        });
+        const gate = h.context.window.MCBEWriteStatusView.createWriteGateController({
+            appConfig: { require_server_offline: true },
+            getCurrentWriteGate: () => current, setCurrentWriteGate: value => { current = value; },
+        });
+        const pending = gate.refreshServerStatus();
+        assert.equal(await gate.refreshServerStatus(), false);
+        await h.advance();
+        await pending;
+        assert.equal(signals.length, 1);
+        assert.ok(signals[0].aborted);
+        assert.ok(current.status_check_failed);
+        await gate.refreshServerStatus();
+        assert.equal(signals.length, 2);
+        const late = { success: true, write_gate: { allowed: true } };
+        release(stage === "headers" ? { json: () => late } : late);
+        await h.flush();
+        assert.equal(current.server_status.status, "online");
+        assert.equal(gate.writeBlocked(), true);
+        assert.equal(h.timers.size, 0);
+    });
+}
+
+test("a failed follow-up poll does not outrank a real scan observation", () => {
+    const h = harness(async () => {});
+    let current = { allowed: true };
+    const gate = h.context.window.MCBEWriteStatusView.createWriteGateController({
+        getCurrentWriteGate: () => current, setCurrentWriteGate: value => { current = value; },
+    });
+    const scan = gate.beginServerStatusRequest();
+    const poll = gate.beginServerStatusRequest();
+    gate.renderServerStatusFailure("timeout", { requestOrder: poll });
+    assert.ok(current.status_check_failed);
+    const online = { allowed: false, server_status: { status: "online" } };
+    assert.equal(gate.renderServerStatus({ write_gate: online }, { requestOrder: scan }), true);
+    assert.equal(current.server_status.status, "online");
+    assert.equal(gate.writeBlocked(), true);
+});
+
+for (const result of ["success", "busy", "abort"]) {
+    test(`an explicitly refused detail read can retry once after map cancellation: ${result}`, async () => {
+        const calls = [];
+        const h = harness(async (_, options) => {
+            calls.push(options);
+            return result === "success" && calls.length === 2 ? { success: true } : { success: false, code: "read_jobs_busy" };
+        });
+        const controller = new AbortController();
+        const pending = h.api.readWorld("/api/storage/item", {}, { signal: controller.signal, retryBusy: true });
+        await h.flush();
+        assert.equal(calls.length, 1);
+        if (result === "abort") {
+            controller.abort();
+            await assert.rejects(pending, { name: "AbortError" });
+            assert.deepEqual(calls.map(call => call.method), ["POST", "DELETE"]);
+        } else {
+            await h.advance();
+            assert.equal((await pending).success, result === "success");
+            assert.equal(calls.length, 2);
+            assert.equal(calls[0].headers["X-MCBE-Read-ID"], calls[1].headers["X-MCBE-Read-ID"]);
+        }
+        assert.equal(h.timers.size, 0);
+    });
+}
+
+test("a rate limit and unrelated busy reads do not trigger retries", async () => {
+    const h = harness(async url => ({ success: false, code: url.endsWith("item") ? "rate_limited" : "read_jobs_busy" }));
+    assert.equal((await h.api.readWorld("/api/storage/item", {}, { retryBusy: true })).code, "rate_limited");
+    assert.equal((await h.api.listPlayers("world")).code, "read_jobs_busy");
+    assert.equal(h.timers.size, 0);
+});
 
 test("quick reads request an inline result without a timer or follow-up request", async () => {
     const calls = [];

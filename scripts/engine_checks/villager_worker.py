@@ -369,6 +369,8 @@ def _exercise_workspace(world, cases, state, service, groups, prepare):
         secret_key=secrets.token_bytes(32),
         session_identity=lambda: "isolated-engine-worker",
         world_db_access_gate=lambda: {"allowed": True, "read_allowed": True},
+        public_write_gate=dict,
+        server_guard_token=lambda: "isolated-engine-worker",
         db_access_block_response=lambda gate: ({"error": str(gate)}, 409),
     )
     mounts = mount_api_routes.MountRouteDeps(**common, require_world_db_access_allowed=nothing, server_online_epoch=lambda: 0)

@@ -10,7 +10,7 @@ from __future__ import annotations
 import socket
 import threading
 import time
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import replace
 
 import pytest
@@ -334,6 +334,21 @@ def test_nethernet_queues_addresses_without_exceeding_connection_limit(monkeypat
         assert peak == [2]
         assert all(conn.fileno() == -1 for conn in clients)
     assert third_requests
+
+
+def test_nethernet_reaches_queued_server_after_all_active_connections_time_out(monkeypatch):
+    with ExitStack() as listeners, _signaling_server(b"HTTP/1.1 200 OK\r\n\r\n") as (port, requests):
+        # TCP can connect to each listening socket, but none answers the request.
+        limit = server_status._MAX_NETHERNET_CONNECTIONS
+        silent = [listeners.enter_context(socket.create_server(("127.0.0.1", 0))) for _ in range(limit)]
+        _resolve_loopback_ports(monkeypatch, *(s.getsockname()[1] for s in silent), port)
+        clients, peak = _track_probe_sockets(monkeypatch)
+        status = server_status._nethernet_join_probe("bedrock.example", port, timeout=0.4)
+        assert requests and status["status"] == "online"
+        assert len(clients) == limit + 1
+        assert peak == [limit]
+        assert all(conn.fileno() == -1 for conn in clients)
+        assert not server_status.write_gate(_config(port), status, unknown_status_confirmed=True)["allowed"]
 
 
 def test_nethernet_closes_client_sockets_if_selector_fails(monkeypatch):

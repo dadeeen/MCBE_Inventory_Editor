@@ -42,7 +42,7 @@ test("panning across chunk boundaries never changes the zoom level", () => {
     }
 });
 
-function harness() {
+function harness(scheduleRead) {
     const element = () => ({ style: {}, hidden: true, setAttribute() {}, removeAttribute() {} });
     const calls = [], timers = [];
     const legend = element(), button = element();
@@ -53,13 +53,79 @@ function harness() {
         clearTimeout: fn => { if (timers.includes(fn)) timers.splice(timers.indexOf(fn), 1); } });
     const map = { id: "testMap", clientWidth: 500, clientHeight: 500, prepend(img) { this.img = img; }, append(status) { this.status = status; },
         dispatchEvent(event) { this.event = event.type; this.mapChanged = event.detail.mapChanged; } };
-    const terrain = window.MCBEMapTerrain.create(map, (area, { signal }) => new Promise(resolve => calls.push({ area, signal, resolve })));
+    const terrain = window.MCBEMapTerrain.create(map, (area, { signal }) => new Promise(resolve => calls.push({ area, signal, resolve })), scheduleRead);
     const move = (x, span = 4096, path = "world", revision = "A") => terrain.draw({ x, z: 0, span }, 0, path, revision);
     const finish = async data => {
         calls.at(-1).resolve({ success: true, world_revision: "A", ...data });
         await new Promise(resolve => setImmediate(resolve));
     };
     return { calls, timers, map, terrain, move, finish, legend, button };
+}
+
+function layeredMap(id) {
+    const window = { t: value => value }, controls = new Map(), scans = [];
+    const document = { getElementById(key) {
+        if (!controls.has(key)) controls.set(key, {
+            getAttribute(name) { return this[name]; }, setAttribute(name, value) { this[name] = value; },
+        });
+        return controls.get(key);
+    } };
+    vm.runInNewContext(readFileSync("static/map_layers.js", "utf8"), { window, document, AbortController, CustomEvent });
+    const points = loading => layers.points("world", "A", 0, undefined, loading);
+    const layers = window.MCBEMapLayers.create({ id }, () => new Promise(resolve => scans.push(resolve)), () => points());
+    const toggle = document.getElementById(id + (id === "storageMap" ? "Villagers" : "Storage")).onclick;
+    return { ...harness(layers.scheduleRead), scans, toggle, points };
+}
+
+test("a villager rescan reserves the map read slot for player positions before the storage layer", async () => {
+    const { toggle, scans, points } = layeredMap("villagerMap");
+    toggle();
+    points(true);
+    await new Promise(setImmediate);
+    assert.equal(scans.length, 0);
+    points(false);
+    await new Promise(setImmediate);
+    assert.equal(scans.length, 1);
+    scans[0]({ success: true, world_revision: "A", points: [] });
+});
+
+for (const id of ["storageMap", "villagerMap"]) {
+    test(id + " leaves a detail slot free and skips layers toggled off during a terrain read", async () => {
+        const { move, timers, finish, calls, toggle, scans } = layeredMap(id);
+        move(0);
+        timers.shift()();
+        await new Promise(setImmediate);
+        assert.equal(calls.length, 1);
+        toggle(); toggle(); toggle();
+        await new Promise(setImmediate);
+        assert.equal(scans.length, 0);
+        await finish({ success: false });
+        assert.equal(scans.length, 1);
+        scans[0]({ success: true, world_revision: "A", points: [] });
+        await new Promise(setImmediate);
+        toggle(); toggle();
+        await new Promise(setImmediate);
+        assert.equal(scans.length, 1, "the layer stays cached");
+    });
+
+    test(id + " waits for the extra layer, then loads only the latest viewport even on layer failure", async () => {
+        const { move, timers, scans, calls, finish, map, toggle } = layeredMap(id);
+        toggle();
+        for (const x of [0, 1000, 2000]) {
+            move(x, 64);
+            timers.shift()();
+        }
+        await new Promise(setImmediate);
+        assert.equal(scans.length, 1);
+        assert.equal(calls.length, 0);
+        scans[0]({ success: false });
+        await new Promise(setImmediate);
+        assert.equal(calls.length, 1);
+        const { chunk_x, width } = calls[0].area;
+        assert.equal((chunk_x + width / 2) * 16, 2000);
+        await finish({ image: "latest" });
+        assert.equal(map.img.src, "latest");
+    });
 }
 
 test("a confirmed map-only conflict allows the other map to catch up without another invalidation", async () => {

@@ -1818,12 +1818,12 @@ class BedrockEditorService:
                             operation_error.source_snapshot_path = restore_source_snapshot
                         LOGGER.exception("Restore-Snapshot konnte nach fehlgeschlagenem Restore nicht entfernt werden: %s", restore_source_snapshot)
                 if pre_restore_backup:
-                    # Recovery backups stay bounded even after a blocked or
-                    # failed restore. The newest safety copy is always protected.
+                    # Preserve the selected source for a retry if the restore
+                    # was blocked. It can itself be an older recovery backup.
                     try:
                         prune_backups(
                             world_path,
-                            keep_paths=[pre_restore_backup],
+                            keep_paths=[pre_restore_backup] if restore_succeeded else [pre_restore_backup, selected_backup],
                             retention_classes=[RETENTION_RECOVERY],
                         )
                     except Exception as exc:

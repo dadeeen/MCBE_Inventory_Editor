@@ -11,7 +11,7 @@
         }));
         return {
             scan: (worldPath, scanOptions) => reads.readWorld("/api/villagers/scan", { world_path: worldPath, refresh: scanOptions?.refresh || undefined }, scanOptions),
-            detail: (payload, readOptions) => reads.readWorld("/api/villagers/detail", payload, readOptions),
+            detail: (payload, readOptions) => reads.readWorld("/api/villagers/detail", payload, { ...readOptions, retryBusy: true }),
             mapPlayers: (payload, readOptions) => reads.readWorld("/api/villagers/map_players", payload, readOptions),
             loadTerrain: (payload, readOptions) => reads.readWorld("/api/map/terrain", payload, readOptions),
             loadLayer: (path, readOptions) => reads.readWorld("/api/storage/scan", { world_path: path, map_only: true }, readOptions),

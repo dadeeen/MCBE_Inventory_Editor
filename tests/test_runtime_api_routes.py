@@ -171,16 +171,12 @@ def test_leave_delegates_session_id():
 
 
 @pytest.mark.parametrize("player", [None, "player"])
-def test_compatibility_only_reads_player_after_gate(player):
+def test_compatibility_report_does_not_probe_the_server(player):
     deps = _deps(require_world_db_access_allowed=Mock(return_value=({"error": "online"}, 409)))
     result = routes.world_compatibility({"world_path": "world", "player_key": player}, deps)
-    if player:
-        assert result[1] == 409
-        deps.service.compatibility_report.assert_not_called()
-    else:
-        assert result["success"] is True
-        deps.require_world_db_access_allowed.assert_not_called()
-        deps.service.compatibility_report.assert_called_once_with("world", None)
+    assert result["success"] is True
+    deps.require_world_db_access_allowed.assert_not_called()
+    deps.service.compatibility_report.assert_called_once_with("world", player)
 
 
 @pytest.mark.parametrize("read_only", [None, False, True])
@@ -200,6 +196,36 @@ def test_diagnostics_preserves_effective_configuration_and_snapshots(read_only, 
     assert result["distribution"] == {"kind": "source"}
     deps.data_root_snapshot.assert_called_once_with("private-data")
     deps.log_api_exception.assert_not_called()
+
+
+def test_diagnostics_registers_an_online_observation_without_a_second_probe(monkeypatch):
+    import main
+
+    monkeypatch.setenv("MCBE_NATIVE_SCAN", "0")
+    before = main.server_guard_token()
+    deps = _deps(note_server_status=main.note_server_status)
+    deps.write_gate.return_value = {"allowed": False, "server_status": {"status": "online"}}
+    result = routes.diagnostics_status(deps)
+    assert result["write_gate"]["server_status"]["status"] == "online"
+    assert "_server_guard_previous_token" not in result["write_gate"]
+    assert before != main.server_guard_token()
+    deps.write_gate.assert_called_once_with(deps.app_config)
+    deps.check_server_status.assert_not_called()
+
+
+def test_status_polls_and_world_reads_have_independent_limits(monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "check_server_status", lambda _: {"status": "unknown"})
+    monkeypatch.setitem(main._RATE_CONFIG, "server_status", (1, 60.0))
+    monkeypatch.setitem(main._RATE_CONFIG, "read", (1, 60.0))
+    monkeypatch.setattr(main, "_run_world_read", lambda *_: {"success": True})
+    client = main.app.test_client()
+    assert client.get("/api/server_status").status_code == 200
+    assert client.get("/api/server_status").status_code == 429
+    for status in (200, 429):
+        response = client.post("/api/villagers/detail", json={}, headers={"X-CSRF-Token": main.CSRF_TOKEN})
+        assert response.status_code == status
 
 
 @pytest.mark.parametrize("stage", ["write_gate_setup_status", "worlds_root_status", "write_gate", "data_root_snapshot", "distribution_snapshot"])

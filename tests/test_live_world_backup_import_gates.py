@@ -1,4 +1,7 @@
+from dataclasses import replace
 from unittest.mock import Mock, patch
+
+import pytest
 
 
 def _online_gate():
@@ -27,6 +30,72 @@ def _client():
     client = app.test_client()
     client.testing = True
     return client
+
+
+@pytest.mark.parametrize("operation", ["import", "restore", "backup"])
+def test_parallel_online_observation_cancels_confirmed_operation(monkeypatch, operation):
+    import main
+    from mcbe_editor import backup_api_routes, server_status
+
+    monkeypatch.setattr(main, "APP_CONFIG", replace(main.APP_CONFIG, require_server_offline=True))
+    monkeypatch.setattr(main, "CSRF_TOKEN", "gate-token")
+    monkeypatch.setattr(server_status, "check_server_status", lambda _: {"status": "unknown"})
+    monkeypatch.setattr(backup_api_routes, "ensure_valid_world_path", Mock())
+    monkeypatch.setattr(backup_api_routes, "_source_snapshot", Mock(return_value=()))
+    cleanup = Mock()
+    monkeypatch.setattr(main.editor_service, "delete_backup", cleanup)
+    payload = {"world_path": "world", "confirm_unknown_server_status": True}
+
+    def finish(*args, **kwargs):
+        main.note_server_status({"status": "online"})
+        if operation == "backup":
+            return {"backup_file": "new.zip"}
+        kwargs["pre_restore_check" if operation == "restore" else "write_gate_check"]()
+        pytest.fail("A previously confirmed timeout must not authorize the write after a server start")
+
+    if operation == "import":
+        path, method = "/api/player/import", "import_player"
+        payload.update(target_player_key="local_player", export_zip="test.mcbe-player.zip", import_token={}, base_revision="a" * 64)
+    elif operation == "restore":
+        path, method = "/api/restore_backup", "restore_backup"
+        payload.update(backup_file="old.zip", backup_token={})
+    else:
+        path, method = "/api/backup/create", "create_manual_backup"
+    service = Mock(side_effect=finish)
+    monkeypatch.setattr(main.editor_service, method, service)
+    response = _client().post(path, json=payload, headers={"X-CSRF-Token": "gate-token"})
+    service.assert_called_once()
+    assert response.status_code == 409
+    result = response.get_json()
+    assert result["code"] == "final_write_gate_blocked"
+    assert result["write_gate"]["override_active"] is False
+    if operation == "backup":
+        cleanup.assert_called_once_with("world", "new.zip")
+
+
+@pytest.mark.parametrize("observed_at", [1, 2])
+def test_server_start_during_write_probe_cannot_rebind_request(monkeypatch, observed_at):
+    import main
+    from mcbe_editor import server_status
+
+    monkeypatch.setattr(main, "APP_CONFIG", replace(main.APP_CONFIG, require_server_offline=True))
+    calls = 0
+
+    def probe(_):
+        nonlocal calls
+        calls += 1
+        if calls == observed_at:
+            main.note_server_status({"status": "online"})
+        return {"status": "unknown"}
+
+    monkeypatch.setattr(server_status, "check_server_status", probe)
+    with main.app.test_request_context("/", json={"confirm_unknown_server_status": True}):
+        if observed_at == 2:
+            assert main.require_world_write_allowed() is None
+        assert main.require_world_write_allowed()[1] == 409
+        assert main.require_server_guard_current(main.server_guard_snapshot())[1] == 409
+    with main.app.test_request_context("/", json={"confirm_unknown_server_status": True}):
+        assert main.require_world_write_allowed() is None
 
 
 @patch("main.CSRF_TOKEN", "gate-token")

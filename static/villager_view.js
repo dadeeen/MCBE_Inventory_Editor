@@ -647,7 +647,11 @@
             }).join(""));
             notice("villagerPreviewNotice", state.previewNotice || "");
         }
-        return { render, renderDetail, renderPreview, notice, element: el, focusMapPlayer: () => mapView?.focusPlayer(), deactivateMap: () => mapView?.deactivate() };
+        return {
+            render, renderDetail, renderPreview, notice, element: el,
+            focusMapPlayer: () => mapView?.focusPlayer(), deactivateMap: () => mapView?.deactivate(),
+            scheduleMapRead: (signal, read) => mapView ? mapView.scheduleRead(signal, read) : read(),
+        };
     }
 
     window.MCBEVillagerView = { createVillagerView, nbtTree, itemText };

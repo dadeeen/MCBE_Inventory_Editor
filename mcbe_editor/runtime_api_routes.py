@@ -157,6 +157,7 @@ def diagnostics_status(deps: RuntimeRouteDeps):
         gate_setup = deps.write_gate_setup_status(deps.app_config)
         mount_status = deps.worlds_root_status(deps.app_config)
         gate = _localized_write_gate(deps.write_gate(deps.app_config))
+        deps.note_server_status(gate["server_status"])
         return deps.jsonify(
             {
                 "success": True,
@@ -206,10 +207,6 @@ def world_compatibility(data: dict, deps: RuntimeRouteDeps):
         player_key = data.get("player_key")
         if player_key is not None:
             player_key = str(player_key).strip() or None
-        if player_key:
-            blocked = deps.require_world_db_access_allowed()
-            if blocked:
-                return blocked
         return deps.jsonify(deps.service.compatibility_report(world_path, player_key))
     except ValueError as exc:
         return deps.api_error(exc)

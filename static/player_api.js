@@ -77,7 +77,14 @@
             options.signal?.addEventListener("abort", cancel, { once: true });
             try {
                 options.onOperation?.(entry.context);
-                let data = await read(url, body, options, { "X-MCBE-Read-ID": id, "X-MCBE-Read-Wait": "short" });
+                const headers = { "X-MCBE-Read-ID": id, "X-MCBE-Read-Wait": "short" };
+                let data = await read(url, body, options, headers);
+                // A cancelled map read can still occupy a slot until its next
+                // checkpoint. Retry a refused detail read only once.
+                if (options.retryBusy && data.code === "read_jobs_busy") {
+                    await waitForPoll(300, options.signal);
+                    data = await read(url, body, options, headers);
+                }
                 // Give a just-finished read a short path back to the UI, then
                 // return to one poll per second for longer scans.
                 let pollDelay = 125;

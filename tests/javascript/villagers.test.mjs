@@ -541,7 +541,7 @@ for (const [filter, control, value, label] of [
     });
 }
 
-function harness({ rows = [row("a"), row("b")], readOnly = false, createScanCatalog } = {}) {
+function harness({ rows = [row("a"), row("b")], readOnly = false, createScanCatalog, beginServerStatusRequest, onWriteGate } = {}) {
     let now = 100;
     const nodes = new Map();
     const doc = { activeElement: null, defaultView: { innerWidth: 1440, getSelection: () => ({ toString: () => "" }) } };
@@ -613,6 +613,7 @@ function harness({ rows = [row("a"), row("b")], readOnly = false, createScanCata
         savePreferences: async payload => { calls.preferences.push(payload); return { success: true, preferences: { ...payload, revision: "p2" } }; },
     };
     const view = { element: node, render: state => model.pageRows(model.filterRows(state.rows, state.filters, state.preferences), state.page, state.pageSize),
+        scheduleMapRead: (_signal, read) => read(),
         renderDetail: (row, state, options = {}) => {
             calls.detailRenders.push(row);
             if (options.error) calls.detailErrors.push(options.error);
@@ -627,7 +628,7 @@ function harness({ rows = [row("a"), row("b")], readOnly = false, createScanCata
     const ctx = { window: { MCBEVillagerModel: model }, AbortController, Date: { now: () => now }, setTimeout, clearTimeout };
     load(ctx, "villager_controller");
     let confirmation = true;
-    const controller = ctx.window.MCBEVillagerController.createVillagerController({ doc, api, view, createScanCatalog, getWorldPath: () => world.path,
+    const controller = ctx.window.MCBEVillagerController.createVillagerController({ doc, api, view, createScanCatalog, beginServerStatusRequest, onWriteGate, getWorldPath: () => world.path,
         getWorldLabel: () => world.path, getActiveView: () => world.view, getWriteGate: () => world.gate, getServerGuard: () => world.guard, getReadOnly: () => readOnly,
         getSessionId: () => "session-1", showConfirmDialog: async (...args) => { calls.confirmations.push(args); return confirmation; }, confirmPresenceConflict: async () => confirmation,
         showToast: (...args) => calls.toasts.push(args), onBusyChanged: () => calls.busy.push(controller.isSaving()),
@@ -761,7 +762,8 @@ test("map players load only on opening, reuse the revision and retry errors", as
     h.node("villagerMapPlayersRetry").dispatch("click");
     await new Promise(setImmediate);
     assert.equal(h.controller.getState().mapPlayersLoaded, true);
-    assert.deepEqual(plain(requests[1]), { world_path: "A", world_revision: "v1" });
+    assert.deepEqual(plain(requests[1]), { world_path: "A", world_revision: "v1", server_guard_token: "guard-1" });
+    assert.equal(h.calls.details[0][0].server_guard_token, "guard-1");
     h.node("villagerMapToggle").dispatch("click");
     h.node("villagerMapToggle").dispatch("click");
     assert.equal(requests.length, 2);
@@ -810,6 +812,46 @@ test("late map responses cannot cross worlds or repopulate a closed loading map"
     await new Promise(setImmediate);
     assert.equal(h.controller.getState().mapPlayers.length, 0);
     assert.equal(h.controller.getState().mapPlayersLoaded, false);
+});
+
+test("resuming a lost scan preserves its original status order across an intervening online reply", async () => {
+    const ctx = { window: {}, AbortController, setTimeout, clearTimeout };
+    for (const name of ["api_client", "player_api", "villager_api", "write_status_view"]) load(ctx, name);
+    const gate = ctx.window.MCBEWriteStatusView.createWriteGateController({
+        getCurrentWriteGate: () => h.world.gate,
+        setCurrentWriteGate: value => { h.world.gate = value; },
+        setCurrentServerGuardToken: value => { h.world.guard.token = value; },
+    });
+    const h = harness({
+        beginServerStatusRequest: gate.beginServerStatusRequest,
+        onWriteGate: (write_gate, options) => gate.renderServerStatus({ write_gate }, options),
+    });
+    let serial = 0;
+    const ids = [];
+    h.api.scan = ctx.window.MCBEVillagerApi.createVillagerApiClient({
+        createReadId: () => String(++serial).padStart(32, "0"),
+        fetchFn: async (_, options) => {
+            ids.push(options.headers["X-MCBE-Read-ID"]);
+            if (ids.length === 1) throw new Error("lost response");
+            return { json: () => ({ ...h.response(), write_gate: { allowed: true, server_status: { status: "offline" }, server_guard_token: "guard-1" } }) };
+        },
+    }).scan;
+    assert.equal(await h.controller.scan(), false);
+    gate.renderServerStatus({ write_gate: { allowed: false, server_status: { status: "online" }, server_guard_token: "guard-2" } });
+    assert.equal(await h.controller.scan(), true);
+    assert.equal(ids.length, 2);
+    assert.equal(ids[0], ids[1]);
+    assert.equal(h.world.gate.server_status.status, "online");
+    assert.equal(h.controller.hasScan(), false);
+});
+
+test("an online scan stays read-only even when a newer failed status poll superseded its header update", async () => {
+    const h = harness({ onWriteGate: () => false });
+    h.world.gate = { allowed: false, requires_unknown_server_confirmation: true, status_check_failed: true };
+    h.api.scan = async () => ({ ...h.response(), write_gate: { allowed: false, server_status: { status: "online" }, server_guard_token: "guard-2" } });
+    assert.equal(await h.controller.scan(), true);
+    assert.equal(h.controller.hasScan(), false);
+    assert.match(h.controller.getState().staleReason, /Serverzustand/);
 });
 
 test("map revision conflicts invalidate the villager snapshot", async () => {
@@ -1599,7 +1641,8 @@ test("all villager reads use shared cancellable jobs, while save transport is no
     const options = { signal: new AbortController().signal };
     await api.scan("A", options); await api.detail({ world_path: "A", id: "a" }, options); await api.preview({ world_path: "A" }, options);
     assert.deepEqual(calls.map(call => call[0]), ["/api/villagers/scan", "/api/villagers/detail", "/api/villagers/preview"]);
-    assert.ok(calls.every(call => call[2] === options));
+    assert.ok(calls.every(call => call[2].signal === options.signal));
+    assert.deepEqual(calls.map(call => Boolean(call[2].retryBusy)), [false, true, false]);
     await assert.rejects(api.save({ preview_token: "one" }), /offline/);
 });
 

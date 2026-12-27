@@ -49,7 +49,7 @@ def test_normal_editor_allows_read_gate_when_server_status_unknown():
 
 
 @patch("main.CSRF_TOKEN", "read-token")
-def test_normal_read_endpoint_stays_available_with_online_server_gate():
+def test_listing_players_does_not_wait_for_the_server_gate():
     import main
 
     gate_payload = {
@@ -77,7 +77,7 @@ def test_normal_read_endpoint_stays_available_with_online_server_gate():
 
     assert resp.status_code == 200
     assert resp.get_json()["success"] is True
-    write_gate_mock.assert_called()
+    write_gate_mock.assert_not_called()
     list_players.assert_called_once()
 
 

@@ -121,9 +121,8 @@ def _validated_player_export_zip_path(export_zip: str, world_path: str, deps: Pl
 
 
 def list_players(data: dict, deps: PlayerRouteDeps):
-    blocked = deps.require_world_db_access_allowed()
-    if blocked:
-        return blocked
+    # Discovery grants no write access. Loading an editable player takes its
+    # own fresh server observation and binds it to the player snapshot.
     try:
         world_path = deps.json_string(data, "world_path")
         with collect_player_scan() as scan:
@@ -167,9 +166,6 @@ def map_terrain(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
 
 
 def storage_item(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
-    blocked = deps.require_world_db_access_allowed()
-    if blocked:
-        return blocked
     try:
         result = deps.service.storage_item(
             deps.json_string(data, "world_path"), deps.json_string(data, "world_revision"), deps.json_string(data, "map_revision"), data
@@ -187,9 +183,6 @@ def storage_item(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
 
 
 def scan_storage(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
-    blocked = deps.require_world_db_access_allowed()
-    if blocked:
-        return blocked
     try:
         world_path = deps.json_string(data, "world_path")
         map_only = data.get("map_only") is True

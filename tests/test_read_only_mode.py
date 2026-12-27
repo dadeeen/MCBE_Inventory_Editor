@@ -190,7 +190,7 @@ def test_read_endpoint_stays_available_in_read_only_mode_with_online_server():
 
     assert resp.status_code == 200
     assert resp.get_json()["success"] is True
-    write_gate_mock.assert_called()
+    write_gate_mock.assert_not_called()
     list_players.assert_called_once()
 
 

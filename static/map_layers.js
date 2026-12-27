@@ -36,7 +36,17 @@
         const enabled = key => el(key).getAttribute("aria-pressed") === "true";
         const storage = map.id === "storageMap";
         const extra = storage ? ["Villagers", "Jobs", "Beds"] : ["Storage"];
-        let path, revision, mapRevision, request, records;
+        let path, revision, mapRevision, request, records, waitingForPlayers;
+
+        // Terrain, player positions and optional layers share one server slot.
+        // Keep the other free for details. A pan or toggle can supersede a
+        // waiting read before it has sent anything to the server.
+        let lastRead = Promise.resolve();
+        function scheduleRead(signal, read) {
+            const start = () => signal.aborted ? undefined : read();
+            lastRead = lastRead.then(start, start);
+            return lastRead;
+        }
 
         function status(message) {
             el("LayerStatus").textContent = message;
@@ -48,7 +58,8 @@
             status("");
         }
         async function fetchPoints(controller) {
-            status(t("Ebene wird geladen …"));
+            // A rescan can render once before it starts loading player positions.
+            if (waitingForPlayers) return stop();
             try {
                 const data = await load(path, { signal: controller.signal });
                 if (controller.signal.aborted) return;
@@ -70,7 +81,8 @@
                 if (request === controller) request = null;
             }
         }
-        function points(world, current, dimension, nextMapRevision) {
+        function points(world, current, dimension, nextMapRevision, playersLoading = false) {
+            waitingForPlayers = playersLoading;
             if (world !== path || current !== revision || nextMapRevision !== mapRevision) {
                 stop();
                 records = null;
@@ -85,9 +97,11 @@
             for (const key of extra) el(key).disabled = !path || !revision;
             if (!path || !revision || !extra.some(enabled)) { stop(); return []; }
             if (!records) {
-                if (!request) {
-                    request = new AbortController();
-                    fetchPoints(request);
+                if (!request && !waitingForPlayers) {
+                    const controller = new AbortController();
+                    request = controller;
+                    status(t("Ebene wird geladen …"));
+                    scheduleRead(controller.signal, () => fetchPoints(controller));
                 }
                 return [];
             }
@@ -119,7 +133,7 @@
                 refresh({ toggled: true });
             };
         }
-        return { enabled, points, stop };
+        return { enabled, points, stop, scheduleRead };
     }
 
     function counts(node, storage, residents, sites) {

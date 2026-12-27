@@ -717,8 +717,10 @@ def test_frontend_write_status_refresh_renders_json_api_failure() -> None:
             (async () => {
                 const context = {
                     fetch: async () => ({ ok: false }),
+                    AbortController, setTimeout, clearTimeout,
                     window: {},
                 };
+                vm.runInNewContext(fs.readFileSync("static/api_client.js", "utf8"), context);
                 vm.runInNewContext(
                     fs.readFileSync("static/write_status_view.js", "utf8"),
                     context,

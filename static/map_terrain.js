@@ -50,7 +50,7 @@
             && outer.chunk_z + outer.height >= inner.chunk_z + inner.height;
     }
 
-    function create(map, load) {
+    function create(map, load, scheduleRead = (_signal, read) => read()) {
         const button = document.getElementById(map.id + "Terrain");
         const legend = document.getElementById(map.id + "TerrainLegend");
         const image = document.createElement("img");
@@ -164,14 +164,15 @@
             // loads player positions. Their arrival may refit the view anyway.
             if (defer) return;
             const controller = new AbortController();
-            pending = { controller, box: withMargin(box) };
+            const job = { controller, box: withMargin(box) };
+            pending = job;
             // Let a synchronous player refit cancel the first draw. Only
             // debounce movement after a read for this view actually started.
             const first = !sameSnapshot(lastRequest);
-            timer = setTimeout(() => {
+            timer = setTimeout(() => scheduleRead(controller.signal, () => {
                 if (image.hidden) message(t("Gelände wird geladen …"));
-                request(pending);
-            }, first ? 0 : 200);
+                return request(job);
+            }), first ? 0 : 200);
         }
         button.onclick = () => {
             enabled = !enabled;

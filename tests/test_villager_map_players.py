@@ -167,7 +167,7 @@ def test_scan_never_discovers_players_and_map_route_keeps_scan_context_and_csrf(
     monkeypatch.setattr(main.editor_service, "_scan_players", players)
     scan = villager_client.post("/api/villagers/scan", json={"world_path": world}).get_json()
     players.assert_not_called()
-    body = {"world_path": world, "world_revision": scan["world_revision"]}
+    body = {"world_path": world, "world_revision": scan["world_revision"], "server_guard_token": scan["server_guard_token"]}
     response = villager_client.post("/api/villagers/map_players", json=body)
     assert response.status_code == 200 and response.get_json()["map_players"] == []
     assert players.call_count == 1
@@ -204,7 +204,9 @@ def test_map_loads_after_a_world_change_and_preserves_write_guards(villager_clie
     before = {path.name: path.read_bytes() for path in (Path(world) / "db").iterdir()}
     entity_scan = Mock(side_effect=AssertionError("Loading player markers must not scan villagers"))
     monkeypatch.setattr(main.editor_service._villager_directory, "snapshot", entity_scan)
-    response = villager_client.post("/api/villagers/map_players", json={"world_path": world, "world_revision": scan["world_revision"]})
+    response = villager_client.post(
+        "/api/villagers/map_players", json={"world_path": world, "world_revision": scan["world_revision"], "server_guard_token": scan["server_guard_token"]}
+    )
     assert response.status_code == 200, response.get_json()
     result = response.get_json()
     assert result["snapshot_stale"] is True

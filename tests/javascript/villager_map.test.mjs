@@ -197,6 +197,7 @@ function controllerHarness() {
         doc: {}, api,
         view: {
             element: id => controls[id],
+            scheduleMapRead: (_signal, read) => read(),
             render(state) {
                 renders.push({ open: state.mapOpen, loading: state.mapPlayersLoading, mode: state.mapPlayerMode });
                 return { page: 1 };
