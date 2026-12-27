@@ -56,6 +56,11 @@
         }
         function sourceFor(container) { return container === "ender_chest" ? getEnderChestInventory() : getInventory(); }
         function hide() {
+            if (session?.storage) {
+                session.storage.onClose();
+                byId("inspectorOverview").replaceChildren();
+                byId("storageInspectorIcon").replaceChildren();
+            }
             if (panel?.open) panel.close();
             session = null; nodes = []; nodeMap.clear(); matches = []; expanded.clear();
             // Restore focus synchronously; the queued close event must not
@@ -65,7 +70,8 @@
         }
         function isCurrent() {
             if (!session) return false;
-            const valid = session.player === getCurrentPlayerKey() && session.world === getWorldPath()
+            const valid = session.storage ? session.world === getWorldPath()
+                : session.player === getCurrentPlayerKey() && session.world === getWorldPath()
                 && session.snapshot === getCleanSnapshot()
                 && session.item === (sourceFor(session.container)?.[session.slot] || null);
             if (!valid) hide();
@@ -98,6 +104,15 @@
         }
         function renderOverview() {
             const target = byId("inspectorOverview"); target.replaceChildren();
+            if (session.storage) {
+                session.storage.render(target);
+                if (["banner", "fireworks", "firework_star"].includes(session.item.special_item?.kind)) {
+                    const list = el("dl", "", "inspector-properties");
+                    target.append(list);
+                    renderSpecial(target, list, session.item);
+                }
+                return;
+            }
             if (session.protectedKnown) {
                 target.append(el("h3", t("Slot bleibt geschützt")), el("p", t("Dieser NBT-Eintrag kann nicht verlustfrei als normales Item dargestellt werden. Der Editor überschreibt ihn nicht."))); return;
             }
@@ -307,15 +322,37 @@
             const snapshot = getCleanSnapshot();
             const original = protectedKnown ? null : model.resolveOriginal({ item, containerName, cleanSnapshot: snapshot, worldPath: getWorldPath(), playerKey: getCurrentPlayerKey() });
             session = { slot: Number(slotId), container: containerName, item, original, protectedKnown, snapshot, world: getWorldPath(), player: getCurrentPlayerKey() };
+            display();
+        }
+        function showStorage(item, storage) {
+            if (!panel || doc.querySelector("dialog[open]:not(#slotInspectorPanel)") || (panel.open && !session?.storage)) return;
+            returnFocus = storage.trigger;
+            session = { item, original: { item }, storage, world: getWorldPath() };
+            display();
+        }
+        function display() {
+            const { item, original, protectedKnown, storage } = session;
+            const focusedStep = storage && panel.open && ["storageItemPrevious", "storageItemNext"].includes(doc.activeElement?.id)
+                ? doc.activeElement : null;
+            panel.classList.toggle("storage-inspector", !!storage);
+            copyButton.hidden = !!storage;
+            const icon = byId("storageInspectorIcon");
+            icon.hidden = !storage;
+            icon.replaceChildren(...(storage ? [storage.icon] : []));
+            for (const [id, delta] of [["storageItemPrevious", -1], ["storageItemNext", 1]]) {
+                const button = byId(id);
+                button.hidden = !storage;
+                button.disabled = !storage?.canStep(delta);
+            }
             byId("itemInspectorCopyFallback").hidden = true; byId("itemInspectorCopyText").value = "";
             byId("itemInspectorCopyStatus").textContent = "";
             nodes = original ? model.flattenTree(original.item.nbt_view) : [];
             nodeMap = new Map(nodes.map(node => [node.id, node])); expanded = new Set(["$"]); matches = []; matchIndex = -1; query = "";
-            title.textContent = protectedKnown ? t("Slot geschützt") : itemLabel(item);
-            byId("itemInspectorLocation").textContent = slotDisplayName(Number(slotId), containerName);
+            title.textContent = storage ? storage.title : protectedKnown ? t("Slot geschützt") : itemLabel(item);
+            byId("itemInspectorLocation").textContent = storage ? storage.location : slotDisplayName(session.slot, session.container);
             const partial = original && model.hasPartial(original.item.nbt_view);
             const sourceText = original
-                ? t("Geladener Originalstand · {slot}. Änderungen des Entwurfs sind hier nicht enthalten.", { slot: slotDisplayName(original.slotId, original.containerName) })
+                ? (storage ? storage.location : t("Geladener Originalstand · {slot}. Änderungen des Entwurfs sind hier nicht enthalten.", { slot: slotDisplayName(original.slotId, original.containerName) }))
                     + (partial ? " " + t("Auszug: Große oder tiefe Inhalte sind gekürzt. Suche und Kopieren beziehen sich auf die verfügbaren Auszüge.") : "")
                 : t("Keine geladenen Originaldaten verfügbar.");
             panel.querySelectorAll(".inspector-source").forEach(node => { node.textContent = sourceText; });
@@ -325,7 +362,8 @@
             byId("itemInspectorSearch").value = ""; byId("itemInspectorSearch").disabled = !nodes.length;
             byId("itemInspectorCollapse").disabled = !nodes.length;
             selectNode(nodes[0]?.id || ""); renderTree(); updateSearchStatus(); renderOverview(); selectTab("overview");
-            if (!panel.open) panel.showModal(); closeButton.focus();
+            if (!panel.open) panel.showModal();
+            if (!focusedStep || focusedStep.disabled) closeButton.focus();
         }
         function wire() {
             if (!panel || wired) return; wired = true;
@@ -335,10 +373,17 @@
                 resize.observe(byId("itemInspectorTree"));
             }
             closeButton.addEventListener("click", hide);
+            byId("storageItemPrevious").addEventListener("click", () => session?.storage?.step(-1));
+            byId("storageItemNext").addEventListener("click", () => session?.storage?.step(1));
             panel.addEventListener("cancel", event => { event.preventDefault(); hide(); });
             panel.addEventListener("keydown", event => {
                 if (!isCurrent()) return;
                 event.stopPropagation();
+                if (session.storage && !event.target.closest('[role="tab"], textarea, input') && !byId("inspectorOverview").hidden
+                    && !event.ctrlKey && !event.metaKey && !event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+                    event.preventDefault();
+                    session.storage.step(event.key === "ArrowRight" ? 1 : -1);
+                }
                 if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();
             });
             ["click", "keydown", "input"].forEach(name => panel.addEventListener(name, event => {
@@ -379,7 +424,8 @@
         function showProtectedMessage(slotId, containerName) {
             showToast(t("Dieser Slot ist geschützt. Die Analyse erklärt den Grund."), "warning", 4500); show(slotId, containerName, "protected_known_slot");
         }
-        return { show, hide, wire, showProtectedMessage, itemHasInspectableNbt: item => itemHasInspectableNbt(item, { visible: itemIsVisiblePresent(item) }) };
+        function hideStorage() { if (session?.storage) hide(); }
+        return { show, showStorage, hideStorage, hide, wire, showProtectedMessage, itemHasInspectableNbt: item => itemHasInspectableNbt(item, { visible: itemIsVisiblePresent(item) }) };
     }
     function collectSlotInspectorElements(doc = document) {
         return { panel: doc.getElementById("slotInspectorPanel"), title: doc.getElementById("slotInspectorTitle"), closeButton: doc.getElementById("btnCloseSlotInspector"), copyButton: doc.getElementById("btnCopySlotInspector") };

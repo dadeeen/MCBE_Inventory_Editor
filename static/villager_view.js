@@ -165,7 +165,7 @@
                     tiers: [...new Map(state.rows.map(row => [model.tierFilterValue(row), t(row.trade_tier_label || "Unbekannt")]))].sort((a, b) => model.compareText(a[0], b[0])),
                     dimensions: labels(new Map(state.rows.map(row => [String(row.dimension ?? "unknown"), model.dimensionLabel(row.dimension)]))),
                     mapPlayers: null, knownDimensions: null,
-                    filterKey: "", filtered: [], filteredIds: new Set(), regionCounts: null,
+                    filterKey: "", filtered: [], sorted: [], filteredIds: new Set(), regionCounts: null,
                 };
             }
             if (!data.knownDimensions || data.mapPlayers !== state.mapPlayers) {
@@ -176,7 +176,9 @@
             }
             const key = JSON.stringify([state.filters, state.sort, state.direction]);
             if (data.filterKey !== key) {
-                data.filtered = model.sortedRows(model.filterRows(state.rows, state.filters, state.preferences), state.sort, state.direction, state.preferences);
+                // Map anchors follow scan order, independently of the table sort.
+                data.filtered = model.filterRows(state.rows, state.filters, state.preferences);
+                data.sorted = model.sortedRows(data.filtered, state.sort, state.direction, state.preferences);
                 data.filteredIds = new Set(data.filtered.map(row => row.id));
                 data.filterKey = key;
             }
@@ -360,6 +362,31 @@
             for (const button of list?.querySelectorAll("button") || []) button.disabled = state.busy || state.scanning || state.saving;
         }
         el("villagerDiagnostics")?.addEventListener("toggle", renderDiagnostics);
+        function renderExperience(career, profession) {
+            const value = el("villagerCareerTier")?.value;
+            const tier = career?.tiers?.find(option => String(option.value) === value);
+            const before = career?.trade_experience;
+            const after = profession === career?.profession ? tier?.target_experience : tier?.minimum_experience;
+            const reset = profession === "unemployed";
+            const visible = Number.isInteger(before) && Number.isInteger(after) && (!reset || profession !== career.profession);
+            show("villagerCareerExperience", visible);
+            if (!visible) return;
+            text("villagerCareerValue", before === after ? `${after} XP` : `${before} → ${after} XP`);
+            // Protected worlds can keep the vanilla tier options for display
+            // even when a behavior pack changes their actual XP thresholds.
+            const progress = !reset && career.editable !== false && !career.reason;
+            show("villagerCareerProgress", progress);
+            show("villagerCareerNext", progress);
+            if (!progress) return;
+            const next = career.tiers.find(option => option.value === tier.value + 1);
+            const limit = next?.minimum_experience;
+            const label = next ? t("{tier} ab {xp} XP", { tier: t(next.label), xp: limit }) : t("Höchste Stufe");
+            text("villagerCareerNext", label);
+            const bar = el("villagerCareerProgress");
+            bar.max = limit || Math.max(1, after);
+            bar.value = after;
+            bar.setAttribute("aria-valuetext", `${after} XP · ${label}`);
+        }
         function renderCareer(state, blocked) {
             const career = state.detail?.career;
             const profession = el("villagerCareerProfession")?.value ?? career?.profession;
@@ -377,6 +404,7 @@
                 }
                 options("villagerCareerTier", tiers, current);
             }
+            renderExperience(career, profession);
             disable("villagerCareerProfession", blocked || !career?.profession_editable);
             disable("villagerCareerTier", blocked || !tierEditable);
             disable("villagerCareerPreview", blocked || !state.careerDirty);
@@ -414,7 +442,7 @@
                 ? t("Letzter Scanstand · schreibgeschützt. Zum Bearbeiten Server stoppen und neu scannen.")
                 : t("Veralteter Scanstand · schreibgeschützt. Zum Bearbeiten neu scannen.") : "", "warning");
             notice("villagerWriteGate", state.staleReason ? "" : state.blockedReason, "warning");
-            const info = collection(state), page = model.pageRows(info.filtered, state.page, state.pageSize);
+            const info = collection(state), page = model.pageRows(info.sorted, state.page, state.pageSize);
             text("villagerInjured", `(${info.injured})`);
             renderFilters(state, info);
             const total = `<span id="villagerTotal">${esc(model.healthNumber(state.rows.length))}</span>`;
@@ -558,7 +586,12 @@
                 <legend class="visually-hidden">${esc(t("Beruf und Handelsstufe bearbeiten"))}</legend>
                 <label>${esc(t("Beruf"))}<select id="villagerCareerProfession" aria-describedby="villagerCareerReason villagerCareerImpact villagerCareerJobSite"${!career.profession_editable ? " disabled" : ""}>${professions.map(option => `<option value="${esc(option.id)}"${option.id === (career.profession || "") ? " selected" : ""}>${esc(t(option.label))}</option>`).join("")}</select></label>
                 <label>${esc(t("Handelsstufe"))}<select id="villagerCareerTier" aria-describedby="villagerCareerReason villagerCareerImpact"${!career.tier_editable ? " disabled" : ""}>${tiers.map(option => `<option value="${esc(option.value)}"${option.value === (career.trade_tier ?? "") ? " selected" : ""}>${esc(t(option.label))}</option>`).join("")}</select></label>
-                </fieldset><p id="villagerCareerReason" class="hint-text" hidden></p><p id="villagerCareerImpact" class="hint-text" role="status" aria-live="polite" hidden></p><p id="villagerCareerJobSite" class="hint-text" hidden></p>
+                </fieldset>
+                <div id="villagerCareerExperience" role="status" hidden>
+                    <label for="villagerCareerProgress">${esc(t("Handelserfahrung"))}</label><strong id="villagerCareerValue"></strong>
+                    <progress id="villagerCareerProgress"></progress><small id="villagerCareerNext"></small>
+                </div>
+                <p id="villagerCareerReason" class="hint-text" hidden></p><p id="villagerCareerImpact" class="hint-text" role="status" aria-live="polite" hidden></p><p id="villagerCareerJobSite" class="hint-text" hidden></p>
                 <div class="villager-detail-form-actions"><button type="submit" id="villagerCareerPreview" class="btn btn-primary btn-sm" disabled>${esc(t("Änderung prüfen"))}</button><button type="button" id="villagerCareerReset" class="btn-text" hidden>${esc(t("Verwerfen"))}</button><span id="villagerCareerDirty" class="villager-draft-status" hidden>${esc(t("Ungespeichert"))}</span></div></form></details>
                 <details id="villagerAliasDetails" class="villager-disclosure"><summary><span id="villagerDetailAliasSummary">${esc(t("Weitere Einstellungen"))}</span><span id="villagerAliasDraftMark" class="villager-draft-dot" hidden>•</span></summary>
                 <p class="hint-text">${esc(t("Nur im Editor sichtbar. Der Minecraft-Name bleibt erhalten."))}</p>

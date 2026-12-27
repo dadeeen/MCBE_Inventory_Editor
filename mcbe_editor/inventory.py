@@ -82,6 +82,7 @@ if _TYPE_CHECKING:
 _apply_entity_variant_edit = _core._apply_entity_variant_edit
 _build_item_compound = _core._build_item_compound
 _check_item_enchantment_compatibility = _core._check_item_enchantment_compatibility
+_enchantment_integer = _core._enchantment_integer
 _is_compound_tag = _core._is_compound_tag
 _is_list_tag = _core._is_list_tag
 _item_control_field_type_issues = _core._item_control_field_type_issues

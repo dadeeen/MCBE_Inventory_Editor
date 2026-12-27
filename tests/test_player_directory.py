@@ -228,7 +228,11 @@ def test_compact_discovery_retains_full_records_and_detaches_positions(world, se
     assert scans.call_count == 1
 
 
-def test_repeated_normal_saves_reuse_complete_directory_and_match_fresh_scan(world, service, scans):
+@pytest.mark.parametrize("after_rescan", [False, True])
+def test_repeated_normal_saves_reuse_complete_directory_and_match_fresh_scan(world, service, scans, after_rescan):
+    if after_rescan:
+        (world / "level.dat").write_bytes(b"fixture")
+        service.scan_storage(str(world), refresh=True)
     listed = service.list_players(str(world))
     assert len(listed["players"]) == 3
     # Returned nested data never belongs to the retained directory.

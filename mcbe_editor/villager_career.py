@@ -178,6 +178,13 @@ def _offers_state(tag: nbt.CompoundTag) -> tuple[int, bool, str | None]:
     return len(recipes), bool(valid_requirements and tiers == set(range(5))), None
 
 
+def _tier_experience(state: dict[str, Any], tier: int) -> int:
+    # A traded villager needs one XP to stay in the profession as a novice.
+    if tier == state["trade_tier"]:
+        return state["trade_experience"]
+    return 1 if tier == 0 and state["traded"] else TIER_EXPERIENCE[tier]
+
+
 def career_state(tag: nbt.CompoundTag, *, blocked_reason: str | None = None, is_baby: bool | None = None, include_options: bool = False) -> dict[str, Any]:
     variant = _int_value(tag, "Variant", 0)
     profession = PROFESSIONS[variant][0] if variant is not None and 0 <= variant < len(PROFESSIONS) else "nitwit" if variant == 14 else "unknown"
@@ -241,7 +248,15 @@ def career_state(tag: nbt.CompoundTag, *, blocked_reason: str | None = None, is_
     }
     if include_options:
         result["professions"] = [{"id": identity, "label": t(label), "job_site": t(site)} for identity, label, site, _table in PROFESSIONS]
-        result["tiers"] = [{"value": value, "label": t(label), "minimum_experience": TIER_EXPERIENCE[value]} for value, label in enumerate(TIER_LABELS)]
+        result["tiers"] = [
+            {
+                "value": value,
+                "label": t(label),
+                "minimum_experience": TIER_EXPERIENCE[value],
+                "target_experience": _tier_experience(result, value) if reason is None else None,
+            }
+            for value, label in enumerate(TIER_LABELS)
+        ]
     return result
 
 
@@ -308,9 +323,7 @@ def patch_career(tag: nbt.CompoundTag, changes: dict[str, Any], state: dict[str,
         else:
             warnings.append(t("Den bisherigen Arbeitsplatz im Spiel entfernen."))
     else:
-        experience = state["trade_experience"]
-        if experience < TIER_EXPERIENCE[tier] or (tier < 4 and experience >= TIER_EXPERIENCE[tier + 1]):
-            experience = max(TIER_EXPERIENCE[tier], 1 if tier == 0 and state["traded"] else 0)
+        experience = _tier_experience(state, tier)
         warnings.append(t("Die vorhandenen Handelsangebote bleiben erhalten."))
     tag["TradeTier"] = nbt.IntTag(tier)
     tag["TradeExperience"] = nbt.IntTag(experience)

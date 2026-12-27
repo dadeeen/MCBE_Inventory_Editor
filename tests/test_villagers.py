@@ -116,6 +116,31 @@ def test_detail_preserves_source_and_exposes_trades_equipment_and_safe_typed_nbt
     assert db.records == original
 
 
+@pytest.mark.parametrize("name,en", [("minecraft:granite", "Granite"), ("diorite", "Diorite"), ("minecraft:item.wheat", "Wheat")])
+def test_trade_names_prefer_the_saved_material_before_falling_back_to_an_alias(name, en):
+    db, key = populated_db()
+    tag = nbt.load(db.records[key], **LOAD_KWARGS).tag
+    tag["Offers"]["Recipes"][0]["buyA"]["Name"] = nbt.StringTag(name)
+    db.records[key] = tag.save_to(**SAVE_KWARGS)
+    row = scan_villagers(db)["villagers"][0]
+    detail = load_villager_detail(db, row["id"], row["revision"])
+    for villager in (row, detail):
+        assert villager["trades"]["offers"][0]["buy_a"]["names"][1] == en
+
+
+def test_trade_scan_and_detail_preserve_ominous_banner_type():
+    db, key = populated_db()
+    tag = nbt.load(db.records[key], **LOAD_KWARGS).tag
+    cost = tag["Offers"]["Recipes"][0]["buyA"]
+    cost["Name"] = nbt.StringTag("minecraft:banner")
+    cost["Damage"] = nbt.ShortTag(15)
+    cost["tag"] = nbt.CompoundTag({"Type": nbt.IntTag(1)})
+    db.records[key] = tag.save_to(**SAVE_KWARGS)
+    row = scan_villagers(db)["villagers"][0]
+    for villager in (row, load_villager_detail(db, row["id"], row["revision"])):
+        assert villager["trades"]["offers"][0]["buy_a"]["banner_type"] == 1
+
+
 @pytest.mark.parametrize("name", [None, "", "air", "minecraft:air"])
 def test_trade_details_do_not_display_an_empty_secondary_cost(name):
     db, key = populated_db()

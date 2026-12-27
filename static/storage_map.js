@@ -1,7 +1,7 @@
 (function () {
     "use strict";
 
-    const { fitCamera, zoomCamera, groupsInView, groupCamera } = window.MCBEMapGeometry;
+    const { fitCamera, zoomCamera, markerSpacing, groupsInView, groupCamera, sameMembers } = window.MCBEMapGeometry;
     const t = window.t;
 
     // Blocks occupy [x, x + 1) and [z, z + 1). Players already have precise
@@ -17,8 +17,9 @@
         const map = el(""), layer = el("Markers"), dialog = el("Choices"), list = el("List"), more = el("More");
         const pointers = new Map();
         let camera, fitted, points = [], selected, dimension, frame = 0, dragged = false, adjusted = false;
+        let markers = new Map(), lastSpan, lastAspect;
         const aspect = () => map.clientWidth / map.clientHeight;
-        let worldPath, revision, containers = [], playerRows = [], hasExtra = false;
+        let worldPath, revision, mapRevision, containers = [], playerRows = [], hasExtra = false;
         const terrain = window.MCBEMapTerrain.create(map, loadTerrain);
         const layers = window.MCBEMapLayers.create(map, loadLayer, updatePoints);
         function describe(row) {
@@ -68,66 +69,90 @@
             frame = 0;
             const width = map.clientWidth, height = map.clientHeight;
             if (!width || !height || !camera) return;
-            terrain.draw(camera, dimension, worldPath, revision);
+            terrain.draw(camera, dimension, worldPath, revision, false, mapRevision);
             const scale = height / camera.span, step = Math.max(1, 2 ** Math.round(Math.log2(52 / scale)));
             const style = map.parentElement.style;
             style.backgroundSize = `${step * scale}px ${step * scale}px`;
-            style.backgroundPosition = `${map.offsetLeft + width / 2 - camera.x % step * scale}px ${height / 2 - camera.z % step * scale}px`;
+            style.backgroundPosition = `${width / 2 - camera.x % step * scale}px ${height / 2 - camera.z % step * scale}px`;
             el("Scale").textContent = t("Raster: {blocks} Blöcke", { blocks: step });
             el("ZoomIn").disabled = camera.span <= 4;
             el("ZoomOut").disabled = camera.span >= fitted.span * 16;
-            const buttons = groupsInView(points, camera, width, height, markerPosition, hasExtra ? 54 : 36).map(group => {
-                const { x, y, rows } = group;
-                const node = document.createElement("button"), first = rows[0];
-                const closer = rows.length > 1 && groupCamera(group, camera, width / height, markerPosition);
-                node.type = "button";
-                node.tabIndex = -1;
-                node.style.left = x + "px";
-                node.style.top = y + "px";
-                if (rows.length > 1) {
-                    node.className = "storage-cluster";
-                    let players = 0, residents = 0, sites = 0;
-                    for (const row of rows) {
-                        if (row.kind === "player") players++;
-                        else if (row.kind === "villager") residents++;
-                        else if (row.extra) sites++;
-                    }
-                    const count = rows.length - players - residents - sites;
-                    if (!residents && !sites) node.textContent = String(count || players);
-                    if (players) node.classList.add("has-player");
-                    node.title = [
-                        residents || sites ? window.MCBEMapLayers.counts(node, count, residents, sites)
-                            : count && (count === 1 ? t("1 Lager") : t("{count} Lager", { count })),
-                        players && (players === 1 ? t("Spieler") : t("{count} Spieler", { count: players })),
-                        closer ? t("Vergrößern") : t("Punkt auswählen"),
-                    ].filter(Boolean).join(" · ");
-                } else {
-                    node.dataset.kind = first.kind;
-                    if (first.kind !== "player" && !first.extra) node.dataset.id = first.id;
-                    node.title = describe(first);
-                }
-                if (selected && rows.some(row => row.id === selected)) {
-                    node.classList.add("active");
-                    node.title += " · " + t("Ausgewählt");
-                }
-                node.setAttribute("aria-label", node.title);
-                node.onclick = event => {
-                    if (dragged && event.detail) return;
-                    if (!closer) return choose(rows);
-                    adjusted = true;
-                    camera = closer;
-                    redraw();
-                };
-                return node;
-            });
             if (layer.contains(document.activeElement)) map.focus({ preventScroll: true });
-            layer.replaceChildren(...buttons);
+            const ratio = width / height;
+            // A pan preserves the label and click target only for the exact same group.
+            const reuse = lastSpan === camera.span && lastAspect === ratio;
+            const next = new Map();
+            const spacing = markerSpacing(points.length, hasExtra ? 3 : 1);
+            for (const group of groupsInView(points, camera, width, height, markerPosition, spacing)) {
+                const { x, y, rows } = group, first = rows[0];
+                const old = reuse && markers.get(first);
+                const marker = old && sameMembers(old.rows, rows) ? old : { rows, node: createMarker(group, ratio) };
+                marker.node.style.left = x + "px";
+                marker.node.style.top = y + "px";
+                next.set(first, marker);
+            }
+            for (const [first, marker] of markers) {
+                if (next.get(first) !== marker) marker.node.remove();
+            }
+            // Keep PageUp/PageDown in the same order as the visible groups.
+            let before = layer.firstChild;
+            for (const { node } of next.values()) {
+                if (node === before) before = before.nextSibling;
+                else layer.insertBefore(node, before);
+            }
+            markers = next;
+            lastSpan = camera.span;
+            lastAspect = ratio;
+        }
+        function createMarker(group, ratio) {
+            const { rows } = group;
+            const node = document.createElement("button"), first = rows[0];
+            const closer = rows.length > 1 && groupCamera(group, camera, ratio, markerPosition);
+            node.type = "button";
+            node.tabIndex = -1;
+            if (rows.length > 1) {
+                node.className = "storage-cluster";
+                let players = 0, residents = 0, sites = 0;
+                for (const row of rows) {
+                    if (row.kind === "player") players++;
+                    else if (row.kind === "villager") residents++;
+                    else if (row.extra) sites++;
+                }
+                const count = rows.length - players - residents - sites;
+                if (!residents && !sites) node.textContent = String(count || players);
+                if (players) node.classList.add("has-player");
+                node.title = [
+                    residents || sites ? window.MCBEMapLayers.counts(node, count, residents, sites)
+                        : count && (count === 1 ? t("1 Lager") : t("{count} Lager", { count })),
+                    players && (players === 1 ? t("Spieler") : t("{count} Spieler", { count: players })),
+                    closer ? t("Vergrößern") : t("Punkt auswählen"),
+                ].filter(Boolean).join(" · ");
+            } else {
+                node.dataset.kind = first.kind;
+                if (first.kind !== "player" && !first.extra) node.dataset.id = first.id;
+                node.title = describe(first);
+            }
+            if (selected && rows.some(row => row.id === selected)) {
+                node.classList.add("active");
+                node.title += " · " + t("Ausgewählt");
+            }
+            node.setAttribute("aria-label", node.title);
+            node.onclick = event => {
+                if (dragged && event.detail) return;
+                if (!closer) return choose(rows);
+                adjusted = true;
+                camera = closer;
+                redraw();
+            };
+            return node;
         }
         function redraw() { if (!frame) frame = requestAnimationFrame(draw); }
         function layout() {
             if (!map.clientWidth || !map.clientHeight) return;
-            fitted = fitCamera(points.length ? points : containers, aspect(), markerPosition);
-            if (!adjusted) camera = fitted;
+            if (!adjusted) {
+                fitted = fitCamera(points.length ? points : containers, aspect(), markerPosition);
+                camera = fitted;
+            }
             redraw();
         }
         function fit() { adjusted = false; layout(); }
@@ -214,11 +239,14 @@
             cancelAnimationFrame(frame);
             frame = 0;
             points = containers = playerRows = [];
+            markers.clear();
             layer.replaceChildren();
         }
-        function updatePoints({ loaded } = {}) {
+        function updatePoints({ loaded, toggled } = {}) {
+            if (toggled && camera) adjusted = true;
+            lastSpan = null;
             if (dialog.open && !loaded) dialog.close();
-            const extra = layers.points(worldPath, revision, dimension);
+            const extra = layers.points(worldPath, revision, dimension, mapRevision);
             hasExtra = extra.length > 0;
             // A mixed group stays anchored to the player's precise world position.
             points = layers.enabled("Players") ? playerRows.slice() : [];
@@ -226,8 +254,8 @@
             if (hasExtra) points = points.concat(extra);
             layout();
         }
-        function render({ rows, players = [], activeId, dimension: next, reset, worldPath: path, revision: current }) {
-            if (worldPath !== path || dimension !== next || revision !== current) {
+        function render({ rows, players = [], activeId, dimension: next, reset, worldPath: path, revision: current, mapRevision: nextMapRevision }) {
+            if (worldPath !== path || dimension !== next || revision !== current || mapRevision !== nextMapRevision) {
                 deactivate();
                 adjusted = false;
             } else if (reset) {
@@ -239,14 +267,11 @@
             }
             worldPath = path;
             revision = current;
+            mapRevision = nextMapRevision;
             dimension = next;
             containers = rows;
             playerRows = players.map(row => ({ ...row, kind: "player" }));
             el("Players").disabled = !players.length;
-            if (adjusted && activeId && selected !== activeId && layers.enabled("Storage")) {
-                const row = rows.find(row => row.id === activeId);
-                if (row) camera = { ...camera, ...markerPosition(row) };
-            }
             selected = activeId;
             updatePoints();
         }

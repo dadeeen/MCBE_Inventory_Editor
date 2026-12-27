@@ -18,6 +18,7 @@ from .i18n import t
 from .inventory import ITEM_ID_RE, nbt_view_value
 from .leveldb_readonly import ReadonlyLevelDbAdapter, WorldChangedWhileReadingError
 from .read_operation import checkpoint
+from .special_items import is_ominous_banner
 from .villager_career import career_state, career_summary, normalize_career_changes, patch_career
 from .villager_inventory import inventory_editable, inventory_state, normalize_inventory_changes, patch_inventory
 from .villager_sites import VillageSites
@@ -259,12 +260,14 @@ def _trade_item(item: Any, *, optional: bool = False) -> dict[str, Any] | None:
         stack["count"] = None
     catalog = item_data.catalog_values()
     name = stack["name"]
-    if name:
-        item_id = item_data.canonical_item_id(name if ":" in name else f"minecraft:{name}")
-        if names := catalog["ITEMS"].get(item_id):
-            stack["names"] = list(names)
-
     tag = item.get("tag")
+    if name:
+        item_id = (name if ":" in name else f"minecraft:{name}").strip().lower()
+        if names := catalog["ITEMS"].get(item_id) or catalog["ITEMS"].get(item_data.canonical_item_id(item_id)):
+            stack["names"] = list(names)
+        if isinstance(tag, nbt.CompoundTag) and is_ominous_banner(item_id, tag):
+            stack["banner_type"] = 1
+
     ench = tag.get("ench") if isinstance(tag, nbt.CompoundTag) else None
     if isinstance(ench, nbt.ListTag):
         for entry in ench[:MAX_DETAIL_ITEMS]:

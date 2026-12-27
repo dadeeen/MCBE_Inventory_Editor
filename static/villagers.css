@@ -58,8 +58,7 @@
 .villager-sort-controls select { width: 130px; min-height: 34px; padding: 6px 8px; font-size: .78rem; }
 .villager-sort-controls button { width: 30px; }
 .villager-tool-panel { padding: 16px; margin: 4px 0 16px; background: var(--surface-soft, var(--slot-bg)); border: 1px solid var(--card-border); border-radius: 8px; }
-/* Map and list share the filters. Leave room inside the grid for the zoom
-   controls without placing any selectable points behind them. */
+/* Map and list share the filters. Zoom controls sit above the map. */
 .villagers-panel #villagerMapToggle {
     display: inline-flex;
     align-items: center;
@@ -96,7 +95,6 @@
 .villager-map-select[aria-pressed="true"] { color: var(--primary); border-color: var(--primary); background: var(--bg-main); }
 .villager-map-canvas {
     position: relative;
-    padding-left: 72px;
     border-radius: 12px;
     border: 1px solid var(--card-border);
     background-color: var(--bg-main);
@@ -112,23 +110,10 @@
     user-select: none;
     cursor: grab;
 }
-.villager-map-canvas .villager-map-close { display: none; }
-.villager-map-zoom {
-    position: absolute;
-    top: 12px;
-    left: 12px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 3px;
-    border: 1px solid var(--card-border);
-    border-radius: 10px;
-    background: var(--floating-card-bg, var(--slot-bg));
-    box-shadow: 0 3px 12px #0002;
-}
+.villager-map-zoom .villager-map-close { display: none; }
+.villager-map-zoom { display: flex; align-items: center; gap: 5px; }
 .villager-map-zoom .btn { width: 44px; height: 44px; padding: 0; font-size: 1.25rem; }
-.villager-map-zoom output { max-width: 46px; font-size: .73rem; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }
+.villager-map-zoom output { width: 5.5rem; font-size: .79rem; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }
 .villager-map-footer, .villager-map-legend, .villager-map-legend span {
     display: flex;
     align-items: center;
@@ -291,7 +276,16 @@
 .villager-detail-form-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .villager-detail-form-actions .btn-primary { flex: 1; min-height: 40px; }
 :root .villager-detail .btn:hover:not(:disabled) { transform: none; }
+#villagerCareerForm .villager-health-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr)); }
 .villager-detail #villagerCareerForm > .hint-text { margin-top: 10px; overflow-wrap: anywhere; }
+#villagerCareerExperience:not([hidden]) {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px 10px;
+    margin-top: 12px; font-size: .82rem; font-variant-numeric: tabular-nums;
+}
+#villagerCareerExperience label { margin: 0; color: var(--text-secondary); }
+#villagerCareerValue { color: var(--text-primary); }
+#villagerCareerProgress { width: 100%; height: 8px; accent-color: var(--primary); }
+#villagerCareerNext { color: var(--text-secondary); font-size: .75rem; }
 .villager-detail .villager-field-note { font-size: .75rem; color: var(--text-secondary); line-height: 1.6; margin: 0 0 12px; }
 .villager-detail .villager-alias-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: flex-end; padding: 4px 0 8px; }
 .villager-alias-form > .villager-draft-status { grid-column: 1 / -1; }
@@ -391,22 +385,7 @@ html:has(.villager-preview-dialog:modal), body:has(.villager-preview-dialog:moda
     .villager-map-select { min-width: 44px; }
     .villager-map-select .map-select-short { display: inline; }
     .villager-map-jumps { gap: 6px; }
-    .villager-map-canvas { padding: 62px 0 0; }
-    .villager-map-zoom { top: 7px; left: 8px; flex-direction: row; }
-    .villager-map-zoom output { min-width: 48px; }
-    .villager-map-canvas .villager-map-close {
-        position: absolute;
-        top: 10px;
-        right: 8px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 44px;
-        height: 44px;
-        padding: 0;
-        font-size: 1.3rem;
-        background: var(--floating-card-bg, var(--slot-bg));
-    }
+    .villager-map-zoom { width: 100%; }
     .villager-map { height: clamp(270px, 40svh, 400px); }
     .villager-map-legend { order: 1; flex-basis: 100%; gap: 6px 12px; }
     #villagerMapTerrainLegend { order: 2; }
@@ -465,12 +444,12 @@ html:has(.villager-preview-dialog:modal), body:has(.villager-preview-dialog:moda
     .villager-map-select .map-select-short { display: none; }
 }
 
-/* Short screens keep the zoom controls and close button outside the marker layer. */
+@media (max-width: 640px), (max-height: 610px) {
+    .villager-map-zoom .villager-map-close { display: inline-flex; margin-left: auto; }
+}
 @media (max-height: 610px) and (min-width: 641px) {
     .villager-map { height: clamp(190px, calc(100svh - 208px - env(safe-area-inset-bottom)), 350px); }
-    .villager-map-zoom { top: 6px; left: 10px; gap: 2px; }
     .villager-map-zoom .btn { height: 40px; }
-    .villager-map-canvas .villager-map-close { position: absolute; display: inline-flex; align-items: center; justify-content: center; bottom: 6px; left: 14px; width: 44px; height: 44px; padding: 0; font-size: 1.3rem; background: var(--floating-card-bg, var(--slot-bg)); }
 }
 @media (max-height: 610px) and (max-width: 640px) {
     .villager-map { height: clamp(120px, calc(100svh - 292px - env(safe-area-inset-bottom)), 270px); }

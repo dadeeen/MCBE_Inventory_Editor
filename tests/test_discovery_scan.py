@@ -23,6 +23,40 @@ def fast(monkeypatch):
     monkeypatch.setattr(discovery_scan, "_pool_factory", futures.ThreadPoolExecutor)
 
 
+def test_read_ahead_keeps_group_boundaries_and_validates_each_buffered_block(tmp_path, monkeypatch):
+    raw = _table([[(_key(bytes([i]), i), bytes(64))] for i in range(5)], 0)
+    path = tmp_path / "table.ldb"
+    path.write_bytes(raw)
+    monkeypatch.setattr(discovery_scan, "_GROUP_BLOCKS", 1)
+    with closing(db._Table(str(path))) as table:
+        index = table._load_index()
+        # Two complete groups and a prefix of the next one per read.
+        monkeypatch.setattr(discovery_scan, "_READ_AHEAD_BYTES", index[2][1] + 1)
+        reads = []
+        read = table._read_at
+
+        def track(offset, size):
+            reads.append(offset)
+            return read(offset, size)
+
+        monkeypatch.setattr(table, "_read_at", track)
+        assert list(discovery_scan._groups(table)) == [(raw[pos : pos + size + 5],) for _, pos, size in index]
+        assert reads == [pos for _, pos, _ in index[::2]]
+        groups = discovery_scan._groups(table)
+        next(groups)
+    with pytest.raises(RuntimeError, match="geschlossen"):
+        next(groups)
+
+    bad = bytearray(raw)
+    bad[index[1][1]] ^= 1
+    path.write_bytes(bad)
+    with closing(db._Table(str(path))) as table:
+        groups = discovery_scan._groups(table)
+        next(groups)
+        with pytest.raises(db.CorruptDatabaseError, match="CRC"):
+            next(groups)
+
+
 def _world(tmp_path, compression=4):
     player = _player_bytes()
     first = [

@@ -221,7 +221,7 @@
                     const describe = value => row.kind === "inventory"
                         ? (value?.slots || []).map(slot => `${t("Slot")} ${slot.slot + 1}: ${slot.item ? `${slot.item.count} × ${entry.itemLabels?.[slot.item.name] || itemDisplayName(slot.item)}` : t("Leer")}`).join(", ")
                         : row.kind === "name" ? value?.name || t("Ohne Namen")
-                            : row.kind === "career" ? window.MCBEVillagerModel.careerText(value) : window.MCBEVillagerModel.healthText(value);
+                            : row.kind === "career" ? window.MCBEVillagerModel.careerText(value, { includeExperience: true }) : window.MCBEVillagerModel.healthText(value);
                     const section = row.kind === "inventory" ? t("Vorräte") : row.kind === "name" ? t("Name in Minecraft")
                         : row.kind === "career" ? t("Beruf und Handelsstufe") : t("Gesundheit");
                     const impact = row.kind === "career" && row.warnings?.length ? row.warnings[0] : "";

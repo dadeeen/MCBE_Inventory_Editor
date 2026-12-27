@@ -207,6 +207,22 @@ def test_native_dialog_adapter_bypasses_python_cli(monkeypatch):
         "a.mcbe-player.zip",
         "A.MCBE-PLAYER.ZIP",
         "a.mcbe-player-bundle.zip",
+        "_internal/static/cache/terrain.bin",
+        "_internal/static/world/level.dat",
+        "_internal/static/world/db/000001.LDB",
+        "_internal/templates/AGENTS.override.md",
+        "_internal/static/AGENTS.md",
+        "_internal/static/Settings.json",
+        "_internal/static/world/World_Icon.jpeg",
+        "_internal/static/db/MANIFEST-000002",
+        "_internal/static/world_backup.ZIP",
+        "_internal/static/base_library.zip",
+        "_internal/static/Release_Manifest.json",
+        "_internal/static/diagnose.JSONL.2",
+        "_internal/templates/server.Log.1",
+        "_internal/static/.world_RESTORING_123/a.bin",
+        "_internal/static/world_backups/a.bin",
+        "_internal/static/level.dat~",
     ],
 )
 def test_desktop_bundle_rejects_private_or_unrelated_files(tmp_path, extra):
@@ -218,7 +234,21 @@ def test_desktop_bundle_rejects_private_or_unrelated_files(tmp_path, extra):
 
 
 def test_desktop_bundle_requires_embedded_python_and_assets(tmp_path):
+    (tmp_path / "_internal").mkdir()
+    (tmp_path / "_internal" / "base_library.zip").touch()
     with pytest.raises(ValueError, match="Missing"):
+        verify_bundle(tmp_path)
+
+
+def test_desktop_bundle_requires_offline_icons_and_screenshots(tmp_path):
+    for name in ("MCBEInventoryEditor.exe", "_internal/python312.dll", "_internal/templates/index.html", "_internal/static/app.js"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    with pytest.raises(ValueError, match="item-icons.png"):
+        verify_bundle(tmp_path)
+    (tmp_path / "_internal/static/item-icons.png").touch()
+    with pytest.raises(ValueError, match="docs/assets/"):
         verify_bundle(tmp_path)
 
 

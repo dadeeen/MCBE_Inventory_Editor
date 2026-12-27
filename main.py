@@ -69,6 +69,7 @@ ICON_SETTINGS_PATH = str(Path(APP_CONFIG.data_root or "data") / "icon_sources.js
 RUNTIME_BIND_HOST = APP_CONFIG.host
 RUNTIME_BIND_PORT = APP_CONFIG.port
 WORLD_READ_JOBS = WorldReadJobs(Path(APP_CONFIG.data_root or "data") / "cache" / "world_reads")
+TERRAIN_CACHE_PATH = Path(APP_CONFIG.data_root or "data") / "cache" / "terrain.bin"
 VILLAGER_PREFERENCES = VillagerPreferences(Path(APP_CONFIG.data_root or "data") / "villagers")
 
 
@@ -404,6 +405,7 @@ editor_service = BedrockEditorService(
     db_factory=_web_db_factory,
     item_catalog=item_data_module.current_item_catalog(),
     player_directory=_PLAYER_DIRECTORY,
+    terrain_cache_path=TERRAIN_CACHE_PATH,
 )
 _ITEM_DB_RUNTIME_SIGNATURE = _item_db_file_signature()
 _ITEM_DB_RELOAD_FAILURE = None
@@ -1447,6 +1449,7 @@ def reload_item_db_after_update() -> dict:
             db_factory=_web_db_factory,
             item_catalog=catalog,
             player_directory=_PLAYER_DIRECTORY,
+            terrain_cache_path=TERRAIN_CACHE_PATH,
         )
         status = status_snapshots.item_db_status_snapshot(APP_CONFIG, SimpleNamespace(**catalog), APP_ROOT)
         if _item_db_file_signature() != signature:
@@ -2205,6 +2208,13 @@ def map_terrain():
 @require_csrf
 def storage_scan():
     return _run_world_read(player_api_routes.scan_storage)
+
+
+@app.route("/api/storage/item", methods=["POST"])
+@rate_limit("read")
+@require_csrf
+def storage_item():
+    return _run_world_read(player_api_routes.storage_item)
 
 
 @app.route("/api/villagers/scan", methods=["POST"])

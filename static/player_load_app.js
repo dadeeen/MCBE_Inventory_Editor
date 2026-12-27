@@ -82,6 +82,7 @@
             setWorkflowView: actions.setWorkflowView,
             getActiveWorkflowView: actions.getActiveWorkflowView,
             loadLocalIconIndex: actions.loadLocalIconIndex,
+            renderIconHints: actions.renderIconHints,
             renderStatsForm: actions.renderStatsForm,
             clearTouchedStatsFields: ui.clearTouchedStatsFields,
             setStatsProtectionUI: actions.setStatsProtectionUI,

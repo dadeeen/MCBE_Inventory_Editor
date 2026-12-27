@@ -158,7 +158,7 @@ def _texture_item_aliases() -> dict[str, tuple[str, ...]]:
         "minecraft:deny": ("minecraft:build_deny",),
         "minecraft:brown_mushroom_block": ("minecraft:mushroom_block_skin_brown",),
         # Die berindeten Varianten der neueren Hölzer haben keinen gleichnamigen
-        # Texture-Key; ohne Alias bliebe nur das Emoji-Fallback.
+        # Texture-Key und benötigen deshalb einen Alias.
         "minecraft:cherry_wood": ("minecraft:cherry_log_side",),
         "minecraft:mangrove_wood": ("minecraft:mangrove_log_side",),
         "minecraft:pale_oak_wood": ("minecraft:pale_oak_log_side",),
@@ -231,8 +231,7 @@ def _texture_item_aliases() -> dict[str, tuple[str, ...]]:
         "minecraft:waxed_oxidized_copper_chest": ("minecraft:oxidized_copper_chest_inventory_front",),
         "minecraft:waxed_weathered_copper_chest": ("minecraft:weathered_copper_chest_inventory_front",),
         "minecraft:wooden_pressure_plate": ("minecraft:planks_oak",),
-        # Banner sind entity-gerendert und haben kein Item-Sprite; sie fallen
-        # bewusst auf das Emoji-Fallback zurück (siehe EMOJI_MAP im Frontend).
+        # Banner werden im Frontend aus ihren Mustern zusammengesetzt.
     }
     for damage, suffix in _POTION_DAMAGE_TEXTURE_SUFFIXES.items():
         aliases[f"minecraft:potion#{damage}"] = (f"minecraft:potion_bottle_{suffix}",)

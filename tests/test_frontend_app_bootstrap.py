@@ -83,18 +83,19 @@ def test_frontend_app_bootstrap_icon_error_fallback_replaces_failed_images() -> 
             const context = { window: {} };
             vm.runInNewContext(code, context, { filename: "static/app_bootstrap.js" });
 
+            vm.runInNewContext(fs.readFileSync("static/html_utils.js", "utf8"), context);
             const listeners = [];
             const replaced = [];
             function fakeImg({ tagName = "IMG", fallback = null } = {}) {
                 return {
                     tagName,
                     getAttribute(name) { return name === "data-icon-fallback" ? fallback : null; },
-                    replaceWith(node) { replaced.push(node.textContent); },
+                    replaceWith(node) { replaced.push([node.className, node.style.backgroundPosition]); },
                 };
             }
             const doc = {
                 addEventListener(type, handler, capture) { listeners.push({ type, handler, capture }); },
-                createElement() { return { textContent: "" }; },
+                createElement() { return { style: {}, setAttribute() {} }; },
             };
 
             const bootstrap = context.window.MCBEAppBootstrap;
@@ -107,11 +108,11 @@ def test_frontend_app_bootstrap_icon_error_fallback_replaces_failed_images() -> 
 
             const handler = listeners[0].handler;
             // Icon-Bild mit Fallback wird ersetzt.
-            handler({ target: fakeImg({ fallback: "🗡️" }) });
-            assert.deepStrictEqual(replaced, ["🗡️"]);
+            handler({ target: fakeImg({ fallback: "15" }) });
+            assert.deepStrictEqual(replaced, [["item-pixel", "100% 0%"]]);
             // Leerer Fallback nutzt den generischen Platzhalter.
             handler({ target: fakeImg({ fallback: "" }) });
-            assert.deepStrictEqual(replaced, ["🗡️", "□"]);
+            assert.deepStrictEqual(replaced, [["item-pixel", "100% 0%"], ["item-pixel", "0% 0%"]]);
             // Bilder ohne data-icon-fallback und Nicht-Bilder bleiben unberührt.
             handler({ target: fakeImg({ fallback: null }) });
             handler({ target: { tagName: "DIV", getAttribute: () => "x" } });

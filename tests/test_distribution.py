@@ -179,8 +179,8 @@ def test_release_builder_uses_stable_root_and_excludes_coverage_artifacts(tmp_pa
     assert should_include(ROOT / "docs" / "development.md") is False
     assert should_include(ROOT / "docs" / "save_contract.md") is False
     assert should_include(ROOT / "docs" / "experimental_mount_creation_status.md") is False
-    assert should_include(ROOT / "docs" / "assets" / "editor-overview.png") is True
-    assert should_include(ROOT / "docs" / "assets" / "editor-inventory.png") is True
+    for view in ("inventory", "storage", "overview", "villagers"):
+        assert should_include(ROOT / "docs" / "assets" / f"editor-{view}.png") is True
     assert should_include(ROOT / "scripts" / "make_release_zip.py") is False
     assert should_include(ROOT / "item_db.json") is False
     assert should_include(ROOT / "main.py") is True

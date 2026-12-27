@@ -12,7 +12,10 @@ const fs = require('node:fs');
 global.window = global;
 global.MCBEI18n = {t: (text, args) => text.replace(/\{(\w+)\}/g, (match, key) => args?.[key] ?? match)};
 global.MCBEBannerPreview = {createRenderer: () => ({})};
-for (const file of ['item_catalog','slot_detail_logic','enchantment_editor_logic','enchantments_view','special_item_logic','special_item_editor']) {
+for (const file of [
+    'html_utils', 'item_catalog', 'slot_detail_logic', 'enchantment_editor_logic',
+    'enchantments_view', 'special_item_logic', 'special_item_editor',
+]) {
     require('./static/' + file + '.js');
 }
 const db = JSON.parse(fs.readFileSync('mcbe_editor/resources/item_db.json', 'utf8'));

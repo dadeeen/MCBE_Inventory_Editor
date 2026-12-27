@@ -185,6 +185,10 @@ test("icon setup and missing-source previews remain usable on narrow screens", a
     await page.locator('.app-workflow-nav [data-workflow-view="tools"]').click();
     await page.locator('[data-tab-dash="dashIcons"]').click();
     const panel = page.locator("#dashIcons");
+    const samples = panel.locator(".icon-preview-thumb .item-pixel");
+    await expect(samples).toHaveCount(8);
+    await expect(samples.first()).not.toHaveCSS("background-position", "0% 0%");
+    await expect(samples.last()).toHaveCSS("background-position", "0% 0%");
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       await page.locator("#iconManagerPanel [data-icon-details]").evaluate(el => { el.open = true; });

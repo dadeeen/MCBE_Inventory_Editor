@@ -15,6 +15,22 @@
         return escapeHtml(value);
     }
 
+    // 16 columns by 10 rows. Background percentages refer to the free
+    // space after scaling, so the last column and row are at 100%.
+    function itemIconPosition(index) {
+        if (!Number.isInteger(index) || index < 0 || index > 150) index = 0;
+        return `${(index % 16) * 100 / 15}% ${Math.floor(index / 16) * 100 / 9}%`;
+    }
+
+    function itemIconHtml({ iconUrl = "", fallbackIcon = 0, iconTint = "", lazy = false } = {}) {
+        if (!iconUrl) {
+            return `<span class="item-pixel" aria-hidden="true" style="background-position:${itemIconPosition(fallbackIcon)}"></span>`;
+        }
+        const tint = iconTint ? ` data-icon-tint="${escapeAttr(iconTint)}"` : "";
+        const loading = lazy ? ' loading="lazy"' : "";
+        return `<img src="${escapeAttr(iconUrl)}" alt="" draggable="false"${loading} data-icon-fallback="${escapeAttr(fallbackIcon)}"${tint}>`;
+    }
+
     // Backend-Zeitstempel kommen als ISO-UTC-Wert. Formatiert wird erst an der
     // Anzeigegrenze, in der aktiven Seitensprache und der Zeitzone des Browsers
     // -- so wie die Oberfläche Serverzeitstempel auch sonst schon darstellt.
@@ -44,6 +60,8 @@
         escapeAttr,
         escapeHtml,
         formatTimestamp,
+        itemIconHtml,
+        itemIconPosition,
     };
 }());
 

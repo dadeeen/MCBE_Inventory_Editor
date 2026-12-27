@@ -12,6 +12,8 @@
         storageSchema: "mcbe-inventory-editor:storageSchema",
         slotNumbers: "mcbe-inventory-editor:slotNumbers",
         enderCollapsed: "mcbe-inventory-editor:enderCollapsed",
+        storageView: "mcbe-inventory-editor:storageView",
+        villagerView: "mcbe-inventory-editor:villagerView",
     });
 
     const CONSTANTS = Object.freeze({
@@ -62,15 +64,16 @@
         doc.__mcbeIconErrorFallbackInstalled = true;
         // CSP (script-src 'self') verbietet Inline-onerror-Handler; error-Events
         // bubbeln nicht, daher ein delegierter Capture-Listener. Fehlgeschlagene
-        // Icon-Bilder (z. B. 429/404) werden durch das Emoji-Fallback ersetzt,
-        // statt als leere Iconfläche zu erscheinen.
+        // Icon-Bilder (z. B. 429/404) durch das lokale Symbol ersetzen.
         doc.addEventListener("error", (event) => {
             const img = event.target;
             if (!img || String(img.tagName || "").toLowerCase() !== "img") return;
             const fallback = img.getAttribute?.("data-icon-fallback");
             if (fallback === null || fallback === undefined) return;
             const span = doc.createElement("span");
-            span.textContent = fallback || "□";
+            span.className = "item-pixel";
+            span.setAttribute("aria-hidden", "true");
+            span.style.backgroundPosition = window.MCBEHtmlUtils.itemIconPosition(Number(fallback));
             if (typeof img.replaceWith === "function") img.replaceWith(span);
         }, true);
         return true;

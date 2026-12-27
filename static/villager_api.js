@@ -10,7 +10,7 @@
             method: "POST", headers: withCsrf(), body: JSON.stringify(body),
         }));
         return {
-            scan: (worldPath, scanOptions) => reads.readWorld("/api/villagers/scan", { world_path: worldPath }, scanOptions),
+            scan: (worldPath, scanOptions) => reads.readWorld("/api/villagers/scan", { world_path: worldPath, refresh: scanOptions?.refresh || undefined }, scanOptions),
             detail: (payload, readOptions) => reads.readWorld("/api/villagers/detail", payload, readOptions),
             mapPlayers: (payload, readOptions) => reads.readWorld("/api/villagers/map_players", payload, readOptions),
             loadTerrain: (payload, readOptions) => reads.readWorld("/api/map/terrain", payload, readOptions),

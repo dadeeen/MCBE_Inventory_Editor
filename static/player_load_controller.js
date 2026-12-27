@@ -90,6 +90,7 @@
             setWorkflowView = () => {},
             getActiveWorkflowView = () => "world",
             loadLocalIconIndex = () => {},
+            renderIconHints = () => {},
             renderStatsForm = () => {},
             clearTouchedStatsFields = () => {},
             setStatsProtectionUI = () => {},
@@ -643,6 +644,7 @@
                 saveWorkspace({ player_key: playerKey, player_label: playerLabel(data.player) || playerKey, world_path: state.worldPath, world_name: worldNameElement?.textContent || state.worldPath });
                 updateProtectedKnownSlotsFromMeta(nextHiddenUnknownSlots);
                 if (options.refreshIcons !== false) loadLocalIconIndex({ rescan: false });
+                else renderIconHints(); // The world's icon request may have finished before automatic player selection.
                 if (inventoryContainer) inventoryContainer.style.display = "flex";
                 if (btnExportPlayer) btnExportPlayer.disabled = !data.player?.exportable || exportBlocked();
                 updateImportControls();
@@ -774,6 +776,8 @@
                 // new world, including when the following player read fails.
                 resetLoadedPlayerState({ showEmptyState: false });
                 setState({ worldPath: nextWorldPath, players: nextPlayers, playerScan: data.player_scan || "" });
+                // Storage can open before (or without) a player selection.
+                loadLocalIconIndex({ rescan: false });
                 // Invalidate the old world's actions immediately. A hidden
                 // backup scan would compete with player reads for the world lock.
                 loadBackupsList({ deferIfHidden: true });
@@ -793,7 +797,9 @@
 
                 const editablePlayers = nextPlayers.filter(player => player.editable);
                 if (editablePlayers.length === 1) {
-                    const playerLoaded = await loadPlayer(editablePlayers[0].player_key, true, { showLoadingOverlay: false, worldLoadOverlay: true });
+                    const playerLoaded = await loadPlayer(editablePlayers[0].player_key, true, {
+                        showLoadingOverlay: false, worldLoadOverlay: true, refreshIcons: false,
+                    });
                     if (requestId !== worldLoadRequestId) return false;
                     if (!playerLoaded) return false;
                 } else {

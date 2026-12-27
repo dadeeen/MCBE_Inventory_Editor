@@ -47,6 +47,101 @@ def test_storage_reads_concatenated_roots_and_distinguishes_dimensions():
     assert result["summary"] == {"total": 4, "scanned_records": 4, "block_entity_records": 3, "partial": 0, "loot": 1, "unreadable": 0, "native": False}
 
 
+def test_storage_distinguishes_ominous_banners_without_exposing_raw_item_data():
+    def banner(slot, banner_type):
+        tag = nbt.CompoundTag({"Type": banner_type, "other": nbt.StringTag("unrelated")})
+        return _stack(slot, "minecraft:banner", 1, Damage=nbt.ShortTag(15), tag=tag)
+
+    items = [banner(0, nbt.IntTag(1)), banner(1, nbt.IntTag(0)), banner(2, nbt.ByteTag(1))]
+    (row,) = _scan((_chunk(), _root(items=items)))["containers"]
+    assert row["items"][0] == {"name": "minecraft:banner", "slot": 0, "count": 1, "damage": 15, "banner_type": 1}
+    assert all("banner_type" not in item for item in row["items"][1:])
+
+
+def test_storage_uses_tool_wear_without_reinterpreting_variant_data():
+    tag = nbt.CompoundTag(
+        {
+            "Damage": nbt.IntTag(277),
+            "ench": nbt.ListTag([nbt.CompoundTag({"id": nbt.ShortTag(15), "lvl": nbt.ShortTag(5)})]),
+            "enchantments": nbt.ListTag([nbt.CompoundTag({"id": nbt.ShortTag(1234), "lvl": nbt.ShortTag(7)})]),
+            "display": nbt.CompoundTag({"Lore": nbt.ListTag([nbt.StringTag("Details only")])}),
+        }
+    )
+    items = [
+        _stack(0, "minecraft:diamond_pickaxe", 1, Damage=nbt.ShortTag(0), tag=tag),
+        _stack(1, "minecraft:diamond_pickaxe", 1, Damage=nbt.ShortTag(40)),
+        _stack(2, "minecraft:wool", 1, Damage=nbt.ShortTag(7)),
+        _stack(3, "minecraft:diamond_pickaxe", 1, tag=nbt.CompoundTag({"Damage": nbt.IntTag(-1)})),
+    ]
+    result = _scan((_chunk(), _root(items=items)))
+    tool, older, wool, invalid = result["containers"][0]["items"]
+    assert tool["durability"] == {"max": 1561, "remaining": 1284}
+    assert older["durability"]["remaining"] == 1521
+    assert tool["enchantments"] == [{"id": 15, "level": 5}, {"id": 1234, "level": 7}]
+    assert "durability" not in wool and wool["damage"] == 7
+    assert "durability" not in invalid
+    assert "Details only" not in repr(result)
+
+
+def test_storage_enchantments_read_legacy_numbers_without_rounding_or_guessing():
+    def enchantment(identity, level):
+        return nbt.CompoundTag({"id": identity, "lvl": level})
+
+    entries = [
+        enchantment(nbt.StringTag("15"), nbt.FloatTag(5.0)),
+        enchantment(nbt.ShortTag(17), nbt.StringTag("3")),
+        enchantment(nbt.ShortTag(18), nbt.FloatTag(1.5)),
+        enchantment(nbt.ShortTag(26), nbt.ShortTag(0)),
+        enchantment(nbt.ShortTag(-1), nbt.ShortTag(4)),
+        enchantment(nbt.LongTag(2**53 + 1), nbt.ShortTag(1)),
+        enchantment(nbt.ShortTag(88), nbt.LongTag(2**53 + 1)),
+    ]
+    tag = nbt.CompoundTag({"ench": nbt.ListTag(entries)})
+    (item,) = _scan((_chunk(), _root(items=[_stack(tag=tag)])))["containers"][0]["items"]
+    assert item["enchantments_incomplete"]
+    assert item["enchantments"] == [
+        {"id": 15, "level": 5},
+        {"id": 17, "level": 3},
+        {"id": 18, "level": None},
+        {"id": 26, "level": None},
+        {"id": 88, "level": None},
+    ]
+
+
+def test_storage_detail_uses_the_full_item_name_and_marks_truncated_descriptions():
+    name = "Langer Name " * 22
+    display = nbt.CompoundTag({"Name": nbt.StringTag(name), "Lore": nbt.ListTag([nbt.StringTag("a" * 513)])})
+    chest = _root(items=[_stack(tag=nbt.CompoundTag({"display": display}))])
+    (item,) = _scan((_chunk(), chest))["containers"][0]["items"]
+    assert item["custom_name"] == name[:128]
+    detail = storage.item_detail({_chunk(): chest}, {"x": 1, "y": 64, "z": 2, "dimension": 0, "slot": 0})["item"]
+    assert detail["display_name"] == name
+    assert detail["lore"] == ["a" * 512]
+    assert detail["text_incomplete"]
+
+
+@pytest.mark.parametrize("display", [nbt.IntTag(5), nbt.CompoundTag({"Name": nbt.IntTag(5)}), nbt.CompoundTag({"Lore": nbt.IntTag(5)})])
+def test_storage_detail_flags_unreadable_display_data_without_losing_the_original(display):
+    chest = _root(items=[_stack(tag=nbt.CompoundTag({"display": display}))])
+    item = storage.item_detail({_chunk(): chest}, {"x": 1, "y": 64, "z": 2, "dimension": 0, "slot": 0})["item"]
+    assert item["text_incomplete"] and not item["display_name"] and not item["lore"]
+    assert "display" in item["nbt_view"]["value"]["tag"]["value"]
+
+
+def test_read_only_storage_inspector_accepts_uneditable_stacks_and_rejects_ambiguous_locations():
+    position = {"x": 1, "y": 64, "z": 2, "dimension": 0, "slot": 3}
+    tag = nbt.CompoundTag({"ench": nbt.ListTag([nbt.CompoundTag({"id": nbt.ShortTag(77)})])})
+    stack = _stack(3, Damage=nbt.StringTag("opaque"), tag=tag)
+    chest = _root(items=[stack])
+    item = _scan((_chunk(), chest))["containers"][0]["items"][0]
+    assert item["enchantments_incomplete"] and item["enchantments"] == [{"id": 77, "level": None}]
+    detail = storage.item_detail({_chunk(): chest}, position)["item"]
+    assert detail["nbt_view"]["value"]["Damage"]["value"] == "opaque"
+    for ambiguous in (chest + chest, _root(items=[stack, stack]), _root(items=[_stack(3, count=0)])):
+        with pytest.raises(ValueError):
+            storage.item_detail({_chunk(): ambiguous}, position)
+
+
 @pytest.mark.parametrize("reverse", [True, False])
 def test_double_chest_uses_lead_for_slot_order_across_chunks(reverse):
     rows = [
@@ -255,6 +350,20 @@ def test_native_scan_matches_python_and_keeps_database_untouched(tmp_path, monke
         assert native["summary"].pop("native") and not python["summary"].pop("native")
         assert native == python
     assert _snapshot(root) == before
+
+
+def test_changed_database_token_during_storage_detail_rejects_the_item(tmp_path, monkeypatch):
+    with closing(ReadonlyLevelDbAdapter(str(_world_db(tmp_path)))) as reader:
+        token = reader.content_token()
+        chest = _root(items=[_stack()])
+
+        def get(key):
+            monkeypatch.setattr(reader, "content_token", lambda: (*token, "changed"))
+            return chest if key == _chunk() else None
+
+        monkeypatch.setattr(reader, "get", get)
+        with pytest.raises(WorldChangedWhileReadingError):
+            storage.item_detail(reader, {"x": 1, "y": 64, "z": 2, "dimension": 0, "slot": 0})
 
 
 def test_changed_database_token_rejects_the_snapshot(tmp_path, monkeypatch):

@@ -1,7 +1,70 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { captureBrowserEvidence, collectBrowserErrors, openAppWithSmokeWorldScan, NORMAL_BASE_URL, VIEWER_BASE_URL } from "./fixtures/app.mjs";
+import { captureBrowserEvidence, collectBrowserErrors, expectTerrainToFillFrame, openAppWithSmokeWorldScan, NORMAL_BASE_URL, VIEWER_BASE_URL } from "./fixtures/app.mjs";
+
+for (const [width, locale] of [[1440, "de"], [390, "en"], [320, "de"]]) {
+    test(`career XP preview follows the selected tier and profession at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        const dictionary = JSON.parse(await fs.readFile(path.resolve("static/i18n/en.json"), "utf8"));
+        const t = key => locale === "en" ? dictionary[key] || key : key;
+        const resident = { ...manyVillagers(1, locale)[0], trade_tier: 2, trade_tier_label: t("Geselle"), trade_experience: 130,
+            career: { editable: true, profession: "librarian", trade_tier: 2, trade_experience: 130,
+                profession_editable: true, tier_editable: true, can_set_tier_on_profession_change: true,
+                professions: [{ id: "librarian", label: t("Bibliothekar") }, { id: "farmer", label: t("Farmer") }, { id: "unemployed", label: t("Arbeitslos") }],
+                tiers: ["Neuling", "Lehrling", "Geselle", "Experte", "Meister"].map((label, value) => ({
+                    value, label: t(label), minimum_experience: [0, 10, 70, 150, 250][value], target_experience: [1, 10, 130, 150, 250][value],
+                })) } };
+        await openVillagerFixture(page, { rows: [resident], locale });
+        if (width === 320) await page.addStyleTag({ content: ":root { font-size: 20px; }" });
+        await page.locator("#villagerRows .villager-name").click();
+        await page.locator("#villagerCareerDetails > summary").click();
+        const value = page.locator("#villagerCareerValue"), next = page.locator("#villagerCareerNext");
+        const tier = page.locator("#villagerCareerTier"), profession = page.locator("#villagerCareerProfession");
+        const progress = page.locator("#villagerCareerProgress");
+        await expect(value).toHaveText("130 XP");
+        await tier.selectOption("3");
+        await expect(value).toHaveText("130 → 150 XP");
+        await expect(next).toHaveText(locale === "de" ? "Meister ab 250 XP" : "Master at 250 XP");
+        await expect(progress).toHaveJSProperty("value", 150);
+        await expect(progress).toHaveJSProperty("max", 250);
+        await captureBrowserEvidence(page, "career-xp-" + width, "#villagerCareerDetails");
+        const label = await page.locator("#villagerCareerExperience label").boundingBox();
+        const xp = await value.boundingBox();
+        expect(xp.y >= label.y + label.height || xp.x >= label.x + label.width + 8).toBe(true);
+        expect(xp.x + xp.width).toBeLessThanOrEqual(width);
+        if (width === 320) expect((await tier.boundingBox()).y).toBeGreaterThan((await profession.boundingBox()).y);
+        await tier.selectOption("4");
+        await expect(next).toHaveText(t("Höchste Stufe"));
+        await expect(progress).toHaveJSProperty("position", 1);
+        await tier.selectOption("0");
+        await expect(value).toHaveText("130 → 1 XP");
+        await profession.selectOption("farmer");
+        await expect(value).toHaveText("130 → 0 XP");
+        await tier.selectOption("2");
+        await expect(value).toHaveText("130 → 70 XP");
+        await profession.selectOption("unemployed");
+        await expect(value).toHaveText("130 → 0 XP");
+        await expect(progress).toBeHidden();
+        await profession.selectOption("librarian");
+        await expect(value).toHaveText("130 XP");
+    });
+}
+
+test("career XP shows only saved values for worlds with unverified trading rules", async ({ page }) => {
+    const resident = { ...manyVillagers(1)[0], trade_tier: 2, trade_tier_label: "Geselle", trade_experience: 130,
+        career: { editable: false, reason: "Behavior-Pack", profession: "librarian", trade_tier: 2, trade_experience: 130,
+            profession_editable: false, tier_editable: false, professions: [{ id: "librarian", label: "Bibliothekar" }],
+            tiers: [{ value: 2, label: "Geselle", minimum_experience: 70, target_experience: 130 },
+                { value: 3, label: "Experte", minimum_experience: 150, target_experience: 150 }] } };
+    await openVillagerFixture(page, { rows: [resident] });
+    await page.locator("#villagerRows .villager-name").click();
+    await page.locator("#villagerCareerDetails > summary").click();
+    await expect(page.locator("#villagerCareerTier")).toBeDisabled();
+    await expect(page.locator("#villagerCareerValue")).toHaveText("130 XP");
+    await expect(page.locator("#villagerCareerProgress")).toBeHidden();
+    await expect(page.locator("#villagerCareerNext")).toBeHidden();
+});
 
 function manyVillagers(count, locale = "de") {
     return Array.from({ length: count }, (_, index) => ({
@@ -64,7 +127,7 @@ function orphanVillagerFixture(index) {
     };
 }
 
-async function openVillagerFixture(page, { readOnly = false, rows: suppliedRows, locale = "de", preferences: suppliedPreferences, withPlayer = false, withSecondPlayer = false, playerAlias = "", mapPlayers: suppliedMapPlayers = [], equipment: suppliedEquipment, diagnostics = [], diagnosticSummary = {} } = {}) {
+async function openVillagerFixture(page, { readOnly = false, rows: suppliedRows, locale = "de", preferences: suppliedPreferences, withPlayer = false, withSecondPlayer = false, playerAlias = "", mapPlayers: suppliedMapPlayers = [], equipment: suppliedEquipment, diagnostics = [], diagnosticSummary = {}, startInList = true } = {}) {
     const rows = structuredClone(suppliedRows || [
         { id: "actor:a", unique_id: "-9007199254740993", revision: "a".repeat(64), identifier: "minecraft:villager_v2", name: "Bücherwart",
             profession: { id: "librarian", label: "Bibliothekar" }, trade_tier: 4, trade_tier_label: "Meister", trade_experience: 250,
@@ -213,6 +276,7 @@ async function openVillagerFixture(page, { readOnly = false, rows: suppliedRows,
         return route.fulfill({ json: { success: true, preferences } });
     });
     await openAppWithSmokeWorldScan(page, baseURL);
+    if (startInList) await page.evaluate(() => localStorage.setItem("mcbe-inventory-editor:villagerView", "list"));
     await page.locator(".world-card").click();
     await page.locator("#btnLoad").click();
     if (withSecondPlayer) await page.locator('.player-row[data-player-key="villager-test-player"]').click();
@@ -221,6 +285,60 @@ async function openVillagerFixture(page, { readOnly = false, rows: suppliedRows,
     await expect(page.locator("#villagerResults")).toBeVisible();
     await expect(page.locator("#villagerRows .villager-name")).toHaveCount(Math.min(rows.length, 50));
     return { rows, writes, previews, preferencesWrites, scans, details, playerWrites, mapPlayers, inventories, equipment };
+}
+
+test("the first villager map follows the available residents when the Overworld is empty", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openVillagerFixture(page, { rows: manyVillagers(1), startInList: false });
+    await expect(page.locator("#villagerMapDimension")).toHaveValue("1");
+    await expect(page.locator("#villagerMap .villager-map-point")).toBeVisible();
+    await expect(page.locator("#villagerMapTerrain")).toBeDisabled();
+});
+
+for (const width of [390, 1100, 1101, 1440]) {
+    test("map views start on desktop only and remember independent choices at " + width, async ({ page }) => {
+        await page.setViewportSize({ width, height: 950 });
+        const desktop = width >= 1101;
+        const terrain = [];
+        await page.route("**/api/map/terrain", route => {
+            terrain.push(route.request().postDataJSON());
+            return route.fallback();
+        });
+        await page.route("**/api/storage/scan", route => route.fulfill({ json: {
+            success: true, world_revision: "world-1", containers: [
+                { id: "home", kind: "chest", position: { x: 1, y: 64, z: 2 }, dimension: 0, items: [] },
+            ],
+        } }));
+        const saved = () => page.evaluate(() => ["villagerView", "storageView"].map(key =>
+            localStorage.getItem("mcbe-inventory-editor:" + key)));
+        const storage = page.locator('.app-workflow-nav [data-workflow-view="storage"]');
+        const villagers = page.locator("#villagerMapToggle");
+        await openVillagerFixture(page, { startInList: false });
+        await expect(villagers).toHaveAttribute("aria-expanded", String(desktop));
+        if (desktop) await expect(page.locator("#villagerMap .terrain-status")).toBeVisible();
+        else expect(terrain).toHaveLength(0);
+        expect(await saved()).toEqual([null, null]);
+        await villagers.click();
+        await storage.click();
+        await expect(page.locator("#storageMapButton")).toHaveAttribute("aria-pressed", String(desktop));
+        await expect(page.locator(desktop ? "#storageMap" : "#storageListView")).toBeVisible();
+        expect(await saved()).toEqual([desktop ? "list" : "map", null]);
+        await page.locator(desktop ? "#storageMapButton" : "#storageListButton").click();
+        const preferences = desktop ? ["list", "map"] : ["map", "list"];
+        expect(await saved()).toEqual(preferences);
+        await page.setViewportSize({ width: desktop ? 390 : 1440, height: 950 });
+        await expect(page.locator("#storageMapButton")).toHaveAttribute("aria-pressed", String(desktop));
+        await page.reload();
+        await page.locator(".world-card").click();
+        await page.locator("#btnLoad").click();
+        await expect(page.locator("#loadingOverlay")).toBeHidden();
+        await page.locator('.app-workflow-nav [data-workflow-view="villagers"]').click();
+        await expect(villagers).toBeVisible();
+        await expect(villagers).toHaveAttribute("aria-expanded", String(!desktop));
+        await storage.click();
+        await expect(page.locator(desktop ? "#storageMap" : "#storageListView")).toBeVisible();
+        expect(await saved()).toEqual(preferences);
+    });
 }
 
 async function saveVillagers(page, { returnToVillagers = true } = {}) {
@@ -410,6 +528,68 @@ test("villager site groups count locations separately and open the correct owner
     await expect(page.locator(".villager-site.bed")).toBeVisible();
 });
 
+test("sorting the villager list preserves the same map groups", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const rows = manyVillagers(3).map((row, i) => ({
+        ...row, dimension: 0, position: { x: [-2.5, 2.5, 0][i], y: 64, z: 0 },
+    }));
+    await openVillagerFixture(page, { rows });
+    await page.addStyleTag({ content: "#villagerMap { height: 360px; }" });
+    await page.locator("#villagerMapToggle").click();
+    const group = page.locator("#villagerMapMarkers .villager-map-cluster");
+    const single = page.locator("#villagerMapMarkers .villager-map-point");
+    await expect(group).toHaveText("2");
+    await expect(single).toHaveAttribute("data-id", rows[1].id);
+    await page.locator('#villagerTableHead [data-sort="name"]').click();
+    await expect(page.locator('[data-sort-columns="name"]')).toHaveAttribute("aria-sort", "descending");
+    await expect(group).toHaveText("2");
+    await expect(single).toHaveAttribute("data-id", rows[1].id);
+});
+
+for (const edge of [false, true]) {
+    const scenario = edge ? "two neighboring badges at the map edge" : "the same badge";
+    test(`a shared diamond offers every player displayed at ${scenario}`, async ({ page }) => {
+        // At 10px per block, two groups 42px apart share a diamond when
+        // the rightmost badge places its player on the left to avoid clipping.
+        const xs = edge ? [...Array(125).fill(0), ...Array(125).fill(4.2), -21] : Array(125).fill(0);
+        const rows = manyVillagers(xs.length).map((row, i) => ({ ...row, dimension: 0, position: { x: xs[i], y: 64, z: 0 } }));
+        const mapPlayers = (edge ? [0, 4.2] : [-2.1, 2.1]).map((x, i) => ({
+            player_key: "player" + i, label: i ? "Ost" : "West", position: { x, y: 64, z: 0 }, dimension: 0,
+        }));
+        await openVillagerFixture(page, { rows, mapPlayers });
+        await page.addStyleTag({ content: ":root { font-size: 20px; } #villagerMap { width: 300px; height: 320px; }" });
+        await page.locator("#villagerMapToggle").click();
+        await page.locator("#villagerMapPlayers").selectOption("all");
+        const diamonds = page.locator(".villager-map-player.shared");
+        await expect(diamonds).toHaveCount(2);
+        await diamonds.last().click();
+        const choices = page.locator("#villagerMapChoicesList");
+        await expect(choices).toContainText("West");
+        await expect(choices).toContainText("Ost");
+    });
+}
+
+test("the player marker leaves large stacked counts readable with enlarged text", async ({ page }) => {
+    const position = { x: 0, y: 64, z: 0 };
+    const points = Array.from({ length: 100 }, (_, i) => ({ kind: "chest", dimension: 0, position: { ...position, y: i } }));
+    await page.route("**/api/storage/scan", route => route.fulfill({ json: { success: true, world_revision: "world-1", points } }));
+    await openVillagerFixture(page, { rows: manyVillagers(100).map(row => ({ ...row, dimension: 0, position })), withPlayer: true });
+    await page.addStyleTag({ content: ":root { font-size: 20px; }" });
+    await page.locator("#villagerMapToggle").click();
+    await page.locator("#villagerMapStorage").click();
+    const markers = page.locator("#villagerMapMarkers");
+    await expect(markers.locator(".villager-map-player.shared")).toBeVisible();
+    const count = markers.locator(".map-count-storage");
+    await expect(count).toHaveText("100");
+    const visible = await count.evaluate(label => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const { right, top, height } = range.getBoundingClientRect();
+        return document.elementFromPoint(right - 3, top + height / 2)?.closest("button") === label.closest("button");
+    });
+    expect(visible).toBe(true);
+});
+
 test("villager map can isolate storage and opens only the intended resident at a shared position", async ({ page }) => {
     const calls = [];
     await page.route("**/api/storage/scan", route => {
@@ -433,6 +613,13 @@ test("villager map can isolate storage and opens only the intended resident at a
     await expect(markers.locator("button")).toHaveAccessibleName(/Werkzeuglager/);
     await expect(markers.locator("[data-action='map-detail']")).toHaveCount(0);
     await villagers.click();
+    const count = markers.locator(".map-count-storage");
+    await expect(count).toHaveText("1");
+    const original = await count.elementHandle();
+    const startX = (await count.boundingBox()).x;
+    await page.locator("#villagerMap").press("ArrowRight");
+    await expect.poll(async () => (await count.boundingBox()).x).toBeLessThan(startX - 10);
+    expect(await original.evaluate(node => node.isConnected)).toBe(true);
     await markers.locator("button").click();
     const choices = page.locator("#villagerMapChoicesList");
     await expect(choices).toContainText("Werkzeuglager");
@@ -523,6 +710,50 @@ test("a newer storage layer cannot be mixed into an older villager map", async (
     expect(h.scans).toHaveLength(1);
 });
 
+test("a manual villager rescan refreshes players and refuses a storage layer from another database snapshot", async ({ page }) => {
+    const h = await openVillagerFixture(page);
+    await page.route("**/api/villagers/scan", route => {
+        h.scans.push(route.request().postDataJSON());
+        return route.fulfill({ json: { success: true, world_revision: "world-1", map_revision: "new",
+            villagers: h.rows, summary: { total: h.rows.length }, preferences: { revision: "p", regions: [], aliases: {} } } });
+    });
+    await page.route("**/api/villagers/map_players", route => route.fulfill({ json: {
+        success: true, world_revision: "world-1", map_revision: "new", map_players: [],
+    } }));
+    await page.route("**/api/map/terrain", route => route.fulfill({ json: {
+        success: true, world_revision: "world-1", map_revision: route.request().postDataJSON().map_revision, image: null,
+    } }));
+    let layerRevision = "old";
+    await page.route("**/api/storage/scan", route => route.fulfill({ json: {
+        success: true, world_revision: "world-1", map_revision: layerRevision, points: [],
+    } }));
+    await page.locator("#villagerScan").click();
+    await expect.poll(() => h.scans.map(call => call.refresh)).toEqual([undefined, true]);
+    await page.locator("#villagerMapToggle").click();
+    await expect(page.locator("#villagerMap .terrain-status")).toContainText("Kein Gelände");
+    await expect(page.locator("#villagerStale")).toBeHidden();
+    await page.locator("#villagerMapStorage").click();
+    await expect(page.locator("#villagerStale")).toBeVisible();
+    await expect(page.locator("#villagerMapTerrain")).toBeDisabled();
+    layerRevision = "new";
+    await page.locator("#villagerScan").click();
+    await expect.poll(() => h.scans.length).toBe(3);
+    expect(h.scans[2].refresh).toBeUndefined();
+    await expect(page.locator("#villagerStale")).toBeHidden();
+    await expect(page.locator("#villagerMapTerrain")).toBeEnabled();
+});
+
+test("a player response from another database cannot add markers to an unchanged world fingerprint", async ({ page }) => {
+    const h = await openVillagerFixture(page, { withPlayer: true });
+    await page.route("**/api/villagers/map_players", route => route.fulfill({ json: {
+        success: true, world_revision: "world-1", map_revision: "different", map_players: h.mapPlayers,
+    } }));
+    await page.locator("#villagerMapToggle").click();
+    await expect(page.locator("#villagerStale")).toBeVisible();
+    await expect(page.locator(".villager-map-player")).toHaveCount(0);
+    await expect(page.locator("#villagerMapTerrain")).toBeDisabled();
+});
+
 test("terrain survives cancelling an area and is discarded when a pan detects a stale villager scan", async ({ page }) => {
     const calls = [];
     await openVillagerFixture(page);
@@ -580,6 +811,34 @@ test("switching dimensions cancels pending terrain without losing the next resul
     await expect(status).toContainText("Kein Gelände");
     await expect(terrain).toHaveAttribute("aria-pressed", "true");
     expect(requests).toBe(2);
+});
+
+test("villager layers preserve the viewport until Show all fits newly visible sites", async ({ page }) => {
+    const rows = manyVillagers(2);
+    Object.assign(rows[0], { dimension: 0, workstation: { x: 1200, y: 64, z: 300 } });
+    rows[1].workstation = { x: 1, y: 64, z: 8 };
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openVillagerFixture(page, { rows, startInList: false });
+    const coords = page.locator("#villagerMapCoordinates");
+    const zoom = page.locator("#villagerMapZoom");
+    const jobs = page.locator("#villagerMapJobs");
+    await expect(coords).toContainText("X ");
+    const initial = await coords.textContent();
+    await jobs.click();
+    await expect(coords).toHaveText(initial);
+    await expect(zoom).toHaveText("100 %");
+    await expect(page.locator(".villager-site.workstation")).toHaveCount(1);
+    await page.locator("#villagerMapFit").click();
+    await expect(coords).not.toHaveText(initial);
+    await expect(page.locator(".villager-site.workstation")).toHaveCount(1);
+    await expect(page.locator(".villager-site.workstation")).toHaveAttribute("title", /1200|1\.200/);
+    await page.locator("#villagerMapZoomIn").click();
+    const close = await coords.textContent(), factor = await zoom.textContent();
+    await jobs.click();
+    await expect(coords).toHaveText(close);
+    await expect(zoom).toHaveText(factor);
+    await page.locator("#villagerMap").press("Home");
+    await expect(coords).toHaveText(initial);
 });
 
 test("wide terrain covers both distant residents and toggling it keeps the overview", async ({ page }) => {
@@ -802,6 +1061,8 @@ test("missing saved coordinates never substitute another player and remain expla
     await expect(page.locator(".villager-map-player")).toHaveCount(0);
     await expect(page.locator("#villagerMapFocusPlayer")).toBeHidden();
     await page.locator("#villagerMapPlayers").selectOption("all");
+    await expect(page.locator(".villager-map-player")).toHaveCount(0);
+    await page.locator("#villagerMapFit").click();
     await expect(page.locator('.villager-map-player[data-player-key="neighbor"]')).toBeVisible();
     await expect(page.locator("#villagerMapFocusPlayer")).toBeHidden();
     expect(h.playerWrites).toHaveLength(0);
@@ -823,27 +1084,31 @@ test("lazy player positions add map dimensions without resident or region refere
     expect(errors).toEqual([]);
 });
 
-for (const interaction of ["untouched", "pan", "selection", "selection-fit", "selection-home"]) {
+for (const interaction of ["untouched", "layer", "pan", "selection", "selection-fit", "selection-home"]) {
     const customView = interaction !== "untouched";
     const areaSelection = interaction.startsWith("selection");
-    test(`lazy player positions ${areaSelection ? `preserve a map area selection (${interaction})` : customView ? "preserve a manually chosen map view" : "fit an untouched map view"}`, async ({ page }) => {
+    const scenario = areaSelection ? `preserve a map area selection (${interaction})`
+        : interaction === "layer" ? "preserve the map after switching player visibility"
+        : customView ? "preserve a manually chosen map view" : "fit an untouched map view";
+    test(`lazy player positions ${scenario}`, async ({ page }) => {
         await page.setViewportSize({ width: 1440, height: 1050 });
         const errors = collectBrowserErrors(page);
         let release;
         const waiting = new Promise(resolve => { release = resolve; });
-        await openVillagerFixture(page, { rows: mapVillagers() });
+        await openVillagerFixture(page, { rows: mapVillagers(), withPlayer: true });
         await page.route("**/api/villagers/map_players", async route => {
             await waiting;
             const request = route.request().postDataJSON();
             await route.fulfill({ json: { success: true, world_revision: request.world_revision, map_players: [
-                { player_key: "distant-player", label: "Entfernter Spieler", position: { x: 1000, y: 64, z: 0 }, dimension: 0 },
+                { player_key: "villager-test-player", label: "Entfernter Spieler", position: { x: 1000, y: 64, z: 0 }, dimension: 0 },
             ] } });
         });
         await page.locator("#villagerMapToggle").click();
-        await page.locator("#villagerMapPlayers").selectOption("all");
         await expect(page.locator("#villagerMapPlayerStatus")).toHaveText("Spielerpositionen werden geladen …");
         const map = page.locator("#villagerMap");
-        if (interaction === "pan") {
+        if (interaction === "layer") {
+            await page.locator("#villagerMapPlayers").selectOption("all");
+        } else if (interaction === "pan") {
             await map.focus();
             await page.keyboard.press("+");
             await page.keyboard.press("ArrowRight");
@@ -859,7 +1124,7 @@ for (const interaction of ["untouched", "pan", "selection", "selection-fit", "se
         await expect(page.locator("#villagerMapPlayerStatus")).toBeHidden();
         if (customView) {
             await expect(page.locator("#villagerMapCoordinates")).toHaveText(coordinates);
-            await expect(page.locator('.villager-map-player[data-player-key="distant-player"]')).toHaveCount(0);
+            await expect(page.locator('.villager-map-player[data-player-key="villager-test-player"]')).toHaveCount(0);
             if (areaSelection) {
                 const b = await mapAreaPoint(page, .7, .7);
                 await page.mouse.click(b.x, b.y);
@@ -869,10 +1134,41 @@ for (const interaction of ["untouched", "pan", "selection", "selection-fit", "se
         } else {
             await expect(page.locator("#villagerMapCoordinates")).not.toHaveText(coordinates);
         }
-        await expect(page.locator('.villager-map-player[data-player-key="distant-player"]')).toBeVisible();
+        await expect(page.locator('.villager-map-player[data-player-key="villager-test-player"]')).toBeVisible();
         expect(errors).toEqual([]);
     });
 }
+
+test("late player positions cannot move a tablet map during a drag or select a second resident", async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1000 });
+    const rows = manyVillagers(2);
+    rows[0].dimension = 0;
+    rows[1].position = { x: 0, y: 64, z: -4 };
+    const h = await openVillagerFixture(page, { rows, withPlayer: true });
+    let release;
+    const waiting = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/villagers/map_players", async route => {
+        await waiting;
+        await route.fulfill({ json: { success: true, world_revision: route.request().postDataJSON().world_revision, map_players: h.mapPlayers } });
+    });
+    await page.locator("#villagerMapToggle").click();
+    await expect(page.locator("#villagerMapPlayerStatus")).toBeVisible();
+    await page.locator("#villagerMapSelectArea").click();
+    const map = page.locator("#villagerMap");
+    await map.scrollIntoViewIfNeeded();
+    const { x, y } = await mapPointCenter(map.locator('[data-id="actor:resident-1"]'));
+    await page.mouse.move(x - 18, y + 18);
+    await page.mouse.down();
+    await page.mouse.move(x + 18, y - 27, { steps: 4 });
+    const rect = await map.boundingBox();
+    release();
+    await expect(page.locator("#villagerMapFocusPlayer")).toBeVisible();
+    const after = await map.boundingBox();
+    await page.mouse.up();
+    await expect(page.locator("#villagerRows input:checked")).toHaveCount(1);
+    await expect(page.locator('[data-villager-id="actor:resident-1"] input[type="checkbox"]')).toBeChecked();
+    expect(after).toEqual(rect);
+});
 
 test("world-only villagers: filter, select all, inspect skipped rows, save and reload", async ({ page }) => {
     const errors = collectBrowserErrors(page);
@@ -1651,12 +1947,8 @@ for (const width of [1440, 390]) {
         expect((await panel.boundingBox()).height).toBeCloseTo(height, 0);
         const mapBox = await page.locator("#villagerMap").boundingBox(), tipBox = await tooltip.boundingBox();
         const zoomBox = await page.locator(".villager-map-zoom").boundingBox();
-        if (width >= 1000) {
-            expect(mapBox.width).toBeGreaterThan(800);
-            expect(zoomBox.x + zoomBox.width).toBeLessThanOrEqual(mapBox.x);
-        } else {
-            expect(zoomBox.y + zoomBox.height).toBeLessThanOrEqual(mapBox.y);
-        }
+        if (width >= 1000) expect(mapBox.width).toBeGreaterThan(800);
+        expect(zoomBox.y + zoomBox.height).toBeLessThanOrEqual(mapBox.y);
         expect(tipBox.x).toBeGreaterThanOrEqual(mapBox.x);
         expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(mapBox.x + mapBox.width);
         for (const dimension of ["1", "2", "0"]) {
@@ -1826,6 +2118,44 @@ test("villager map mouse zoom anchors the pointed location and dragging does not
     expect(h.details).toHaveLength(1);
     expect(h.writes).toHaveLength(0);
     expect(errors).toEqual([]);
+});
+
+test("villager counts follow their groups throughout a horizontal drag", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const image = await page.evaluate(() => {
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.fillStyle = "#61905a";
+        ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+        return ctx.canvas.toDataURL();
+    });
+    await page.route("**/api/map/terrain", route => route.fulfill({ json: {
+        success: true, image, world_revision: route.request().postDataJSON().world_revision,
+    } }));
+    const positions = [[-11, 0], [11, 0], [0, 0], [-11, 1], [11, 1], [0, -100], [0, 100]];
+    const rows = manyVillagers(positions.length).map((row, i) => ({
+        ...row, dimension: 0, position: { x: positions[i][0], y: 64, z: positions[i][1] },
+    }));
+    await openVillagerFixture(page, { rows });
+    await page.locator("#villagerMapToggle").click();
+    const map = page.locator("#villagerMap");
+    await map.scrollIntoViewIfNeeded();
+    const badges = map.locator(".villager-map-cluster");
+    await expect(badges).toHaveCount(2);
+    await expectTerrainToFillFrame(map);
+    const start = await badges.allTextContents();
+    expect([...start].sort()).toEqual(["2", "3"]);
+    const rect = await map.boundingBox();
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 3;
+    const origin = (await badges.first().boundingBox()).x;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (const dx of [9, 18, 27, 36, 45, 0]) {
+        await page.mouse.move(x + dx, y);
+        expect(await badges.allTextContents()).toEqual(start);
+        expect((await badges.first().boundingBox()).x - origin).toBeCloseTo(dx, 0);
+    }
+    await page.mouse.up();
+    await mapScreenshot(page, testInfo, "villager-map-pan.png");
 });
 
 test("villager map buttons and keyboard zoom, pan and restore the whole view", async ({ page }) => {
@@ -3195,6 +3525,9 @@ for (const [width, locale] of [[1440, "de"], [390, "de"], [1440, "en"], [390, "e
         await expect(page.locator("#villagerPreviewDialog")).toBeHidden();
         await page.locator("#villagerReviewPending").click();
         await expect(page.locator("#saveWorkflowPanel")).toContainText(t("Beruf und Handelsstufe"));
+        await expect(page.locator("#saveWorkflowPanel")).toContainText(t("Meister") + " · 250 XP");
+        await expect(page.locator("#saveWorkflowPanel")).toContainText(t("Neuling") + " · 0 XP");
+        await captureBrowserEvidence(page, "career-save-" + width + "-" + locale, "#saveWorkflowPanel");
     });
 }
 
@@ -3490,4 +3823,36 @@ test("villager map keyboard focus stays visible on reopening in landscape", asyn
         await expect(dimension).toBeInViewport({ ratio: 1 });
         await toggle.press("Enter");
     }
+});
+
+test("the player selector preserves the zoomed map and toolbar position on tablets", async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1000 });
+    await openVillagerFixture(page, { rows: mapVillagers(), withPlayer: true, mapPlayers: [
+        { player_key: "far", label: "Fern", position: { x: 1200, y: 64, z: 0 }, dimension: 0 },
+    ] });
+    await page.locator("#villagerMapToggle").click();
+    const map = page.locator("#villagerMap");
+    const mode = page.locator("#villagerMapPlayers");
+    const focusPlayer = page.locator("#villagerMapFocusPlayer");
+    await expect(focusPlayer).toBeVisible();
+    await page.locator("#villagerMapZoomIn").click();
+    await map.press("ArrowRight");
+    const coords = page.locator("#villagerMapCoordinates");
+    const before = await coords.textContent();
+    const top = () => map.evaluate(el => el.getBoundingClientRect().top + scrollY);
+    const initialTop = await top();
+    await mode.selectOption("none");
+    await expect(focusPlayer).toBeDisabled();
+    await expect(map.locator(".villager-map-player")).toHaveCount(0);
+    await expect(coords).toHaveText(before);
+    expect(await top()).toBe(initialTop);
+    await mode.selectOption("all");
+    await expect(focusPlayer).toBeEnabled();
+    await expect(coords).toHaveText(before);
+    await expect(page.locator("#villagerMapZoom")).toHaveText("150 %");
+    expect(await top()).toBe(initialTop);
+    const distant = map.locator('[data-player-key="far"]');
+    await expect(distant).toHaveCount(0);
+    await page.locator("#villagerMapFit").click();
+    await expect(distant).toBeVisible();
 });

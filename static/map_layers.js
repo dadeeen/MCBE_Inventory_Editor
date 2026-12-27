@@ -5,6 +5,24 @@
     const names = { chest: t("Kiste"), double_chest: t("Doppelkiste"), barrel: t("Fass"), shulker: t("Shulkerkiste"),
         villager: t("Dorfbewohner"), bed: t("Bett"), workstation: t("Arbeitsplatz") };
 
+    // Only an explicit choice overrides the initial layout. Resizing must not
+    // close a map, change focus or write a preference.
+    function viewPreference(key) {
+        return {
+            read() {
+                try {
+                    const saved = window.localStorage.getItem(key);
+                    if (saved === "map" || saved === "list") return saved === "map";
+                } catch { /* Storage may be disabled. */ }
+                return window.matchMedia("(min-width: 1101px)").matches;
+            },
+            write(open) {
+                try { window.localStorage.setItem(key, open ? "map" : "list"); }
+                catch { /* The current view still works without persistence. */ }
+            },
+        };
+    }
+
     function describe(point) {
         const { kind, name, original, pair } = point;
         const coords = position => window.MCBEVillagerModel.positionText({ position });
@@ -18,7 +36,7 @@
         const enabled = key => el(key).getAttribute("aria-pressed") === "true";
         const storage = map.id === "storageMap";
         const extra = storage ? ["Villagers", "Jobs", "Beds"] : ["Storage"];
-        let path, revision, request, records;
+        let path, revision, mapRevision, request, records;
 
         function status(message) {
             el("LayerStatus").textContent = message;
@@ -35,9 +53,10 @@
                 const data = await load(path, { signal: controller.signal });
                 if (controller.signal.aborted) return;
                 if (data.code === "world_changed_while_reading" || data.code === "villager_snapshot_stale"
-                    || (data.success && data.world_revision !== revision)) {
+                    || (data.success && (data.world_revision !== revision || data.map_revision !== mapRevision))) {
                     stop();
-                    map.dispatchEvent(new Event("map-world-changed"));
+                    const mapChanged = data.success && data.world_revision === revision;
+                    map.dispatchEvent(new CustomEvent("map-world-changed", { detail: { mapChanged } }));
                     return;
                 }
                 if (!data.success || !Array.isArray(data.points)) throw new Error();
@@ -51,8 +70,8 @@
                 if (request === controller) request = null;
             }
         }
-        function points(world, current, dimension) {
-            if (world !== path || current !== revision) {
+        function points(world, current, dimension, nextMapRevision) {
+            if (world !== path || current !== revision || nextMapRevision !== mapRevision) {
                 stop();
                 records = null;
                 if (path && path !== world) {
@@ -61,6 +80,7 @@
                 }
                 path = world;
                 revision = current;
+                mapRevision = nextMapRevision;
             }
             for (const key of extra) el(key).disabled = !path || !revision;
             if (!path || !revision || !extra.some(enabled)) { stop(); return []; }
@@ -96,7 +116,7 @@
         for (const key of keys) {
             el(key).onclick = () => {
                 el(key).setAttribute("aria-pressed", String(!enabled(key)));
-                refresh();
+                refresh({ toggled: true });
             };
         }
         return { enabled, points, stop };
@@ -118,5 +138,5 @@
         node.classList.add("map-counts");
         return labels.join(" · ");
     }
-    window.MCBEMapLayers = { create, describe, counts };
+    window.MCBEMapLayers = { create, describe, counts, viewPreference };
 }());

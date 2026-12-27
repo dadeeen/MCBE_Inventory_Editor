@@ -58,6 +58,30 @@ test("level-specific trade searches distinguish protection from fire protection"
     assert.ok(model.tradeMatcher("schutz")(fire));
 });
 
+test("legacy trade colors use the scanned labels, not the catalog default or the last player", async () => {
+    const ctx = { window: {} };
+    load(ctx, "item_catalog");
+    const catalog = ctx.window.MCBEItemCatalog.createItemCatalog({ getCompatItemAliases: () => ({}), getDeepFreeze: () => false });
+    const trades = { offers: [{
+        sell: { name: "minecraft:stained_glass", damage: 14, names: ["Weißes Glas", "White Stained Glass"] },
+        buy_a: { name: "minecraft:dye", damage: 1, names: ["Tintenbeutel", "Ink Sac"] },
+        buy_b: { name: "minecraft:potion", damage: 47, names: ["Trank", "Potion"] },
+    }] };
+    const h = harness({ rows: [row("a", { trades })], createScanCatalog: catalog.forScan });
+    h.api.scan = async () => ({ ...h.response(), deep_freeze: true, item_names: {
+        "minecraft:red_stained_glass": ["Rotes Glas", "Red Stained Glass"],
+        "minecraft:red_dye": ["Roter Farbstoff", "Red Dye"],
+    } });
+    await h.controller.scan();
+    await h.controller.openDetail("a");
+    const { rows, detail } = h.controller.getState();
+    for (const resident of [rows[0], detail]) {
+        const [offer] = resident.trades.offers;
+        for (const query of ["Rotes Glas", "Red Stained Glass", "Red Dye", "Frost"]) assert.ok(model.tradeMatcher(query)(offer), query);
+        for (const query of ["Weißes Glas", "White Stained Glass", "Ink Sac", "experimentell"]) assert.equal(model.tradeMatcher(query)(offer), false);
+    }
+});
+
 test("villager trades use saved item variants without guessing colors or losing generic search terms", async () => {
     const ctx = { window: {} };
     load(ctx, "item_catalog");
@@ -66,17 +90,20 @@ test("villager trades use saved item variants without guessing colors or losing 
         { sell: { name: "minecraft:bed", damage: 14, names: ["Weißes Bett", "White Bed"] },
             buy_a: { name: "banner", damage: 1, names: ["Schwarzes Banner", "Black Banner"] },
             buy_b: { name: "minecraft:potion", damage: 0, names: ["Trank", "Potion"] } },
+        { sell: { name: "minecraft:banner", damage: 15, banner_type: 1, names: ["Schwarzes Banner", "Black Banner"] } },
         ...[null, undefined, "14", 1.5, 95].map(damage => ({
             sell: { name: "minecraft:bed", damage, names: ["Weißes Bett", "White Bed"] },
             buy_a: { name: "minecraft:banner", damage, names: ["Schwarzes Banner", "Black Banner"] },
         })),
     ] };
-    const h = harness({ rows: [row("a", { trades })], savedVariantNames: catalog.savedVariantNames });
+    const h = harness({ rows: [row("a", { trades })], createScanCatalog: catalog.forScan });
     await h.controller.scan();
     await h.controller.openDetail("a");
     const { rows, detail } = h.controller.getState();
     for (const resident of [rows[0], detail]) {
-        const [colored, ...unknown] = resident.trades.offers;
+        const [colored, ominous, ...unknown] = resident.trades.offers;
+        assert.ok(model.tradeMatcher("ominous banner")(ominous));
+        assert.equal(model.tradeMatcher("white banner")(ominous), false);
         assert.deepEqual(plain(colored.sell.names), ["Rotes Bett", "Red Bed"]);
         for (const query of ["Rotes Bett", "red bed", "Bett", "minecraft:bed", "Rotes Banner", "banner", "Trank", "Water Bottle"]) {
             assert.ok(model.tradeMatcher(query)(colored), query);
@@ -199,6 +226,10 @@ test("career changes distinguish tier zero, same-tier new careers, protected fie
     assert.deepEqual(plain(model.careerChanges(unemployed, { profession: "farmer", trade_tier: "2" })), { career: { profession: "farmer", trade_tier: 2 } });
     assert.equal(model.careerText({ profession_label: "Farmer", trade_tier_label: "Meister" }), "Farmer · Meister");
     assert.equal(model.careerText({ profession: "farmer", trade_tier: 0 }), "farmer · Stufe 1");
+    const novice = { profession_label: "Farmer", trade_tier_label: "Neuling", trade_experience: 1 };
+    assert.equal(model.careerText(novice), "Farmer · Neuling");
+    assert.equal(model.careerText(novice, { includeExperience: true }), "Farmer · Neuling · 1 XP");
+    assert.equal(model.careerText({ ...novice, trade_experience: 0 }, { includeExperience: true }), "Farmer · Neuling · 0 XP");
 });
 
 test("the editable filter includes residents with only an editable career", () => {
@@ -510,7 +541,7 @@ for (const [filter, control, value, label] of [
     });
 }
 
-function harness({ rows = [row("a"), row("b")], readOnly = false, savedVariantNames } = {}) {
+function harness({ rows = [row("a"), row("b")], readOnly = false, createScanCatalog } = {}) {
     let now = 100;
     const nodes = new Map();
     const doc = { activeElement: null, defaultView: { innerWidth: 1440, getSelection: () => ({ toString: () => "" }) } };
@@ -596,7 +627,7 @@ function harness({ rows = [row("a"), row("b")], readOnly = false, savedVariantNa
     const ctx = { window: { MCBEVillagerModel: model }, AbortController, Date: { now: () => now }, setTimeout, clearTimeout };
     load(ctx, "villager_controller");
     let confirmation = true;
-    const controller = ctx.window.MCBEVillagerController.createVillagerController({ doc, api, view, savedVariantNames, getWorldPath: () => world.path,
+    const controller = ctx.window.MCBEVillagerController.createVillagerController({ doc, api, view, createScanCatalog, getWorldPath: () => world.path,
         getWorldLabel: () => world.path, getActiveView: () => world.view, getWriteGate: () => world.gate, getServerGuard: () => world.guard, getReadOnly: () => readOnly,
         getSessionId: () => "session-1", showConfirmDialog: async (...args) => { calls.confirmations.push(args); return confirmation; }, confirmPresenceConflict: async () => confirmation,
         showToast: (...args) => calls.toasts.push(args), onBusyChanged: () => calls.busy.push(controller.isSaving()),
@@ -741,6 +772,30 @@ test("map players load only on opening, reuse the revision and retry errors", as
     assert.equal(requests.at(-1).world_revision, "v2");
 });
 
+test("returning to an open map resumes a cancelled player read and ignores its late response", async () => {
+    const h = harness(), pending = deferred();
+    let signal;
+    h.api.mapPlayers = (_payload, options) => { signal = options.signal; return pending.promise; };
+    await h.controller.scan();
+    h.node("villagerMapToggle").dispatch("click");
+    h.world.view = "storage";
+    h.controller.deactivate();
+    assert.equal(signal.aborted, true);
+    let reads = 0;
+    h.api.mapPlayers = async () => {
+        reads++;
+        return { success: true, world_revision: "v1", map_players: [{ player_key: "current" }] };
+    };
+    await h.controller.scan();
+    assert.equal(reads, 0);
+    h.world.view = "villagers";
+    await h.controller.activate();
+    pending.resolve({ success: true, world_revision: "v1", map_players: [{ player_key: "late" }] });
+    await new Promise(setImmediate);
+    assert.equal(reads, 1);
+    assert.equal(h.controller.getState().mapPlayers[0].player_key, "current");
+});
+
 test("late map responses cannot cross worlds or repopulate a closed loading map", async () => {
     const h = harness(), pending = deferred();
     let signal;
@@ -816,6 +871,20 @@ test("selecting a different villager aborts the old detail and ignores reversed 
     a.resolve({ success: true, villager: h.rows[0] }); await first;
     assert.equal(h.controller.getState().detail.id, "b");
     assert.equal(h.calls.detailRenders.at(-1).id, "b");
+});
+
+test("manual villager rescans refresh the cache after a world warning but reuse a newer map revision", async () => {
+    const h = harness();
+    await h.controller.scan();
+    h.controller.observeWorldStatus({ world_fingerprint: "new" }, { worldPath: "A", startedAt: 101 });
+    assert.ok(h.controller.getState().staleReason);
+    h.node("villagerScan").dispatch("click");
+    await new Promise(setImmediate);
+    assert.equal(h.calls.scans[1][1].refresh, true);
+    h.node("villagerMap").dispatch("map-world-changed", { detail: { mapChanged: true } });
+    h.node("villagerScan").dispatch("click");
+    await new Promise(setImmediate);
+    assert.equal(h.calls.scans[2][1].refresh, false);
 });
 
 test("old presence polls do not stale a new scan, while new fingerprints retain detail access and block writes", async () => {

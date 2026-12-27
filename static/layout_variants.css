@@ -994,6 +994,7 @@ body[data-workflow-view="world"] #selectedWorldBar .selected-world-actions {
     margin: 5px 0 0;
 }
 :root[data-layout="studio"] body[data-workflow-view="inventory"] .mc-grid {
+    container: inventory-grid / inline-size;
     width: min(100%, var(--grid-width));
     border-radius: 0;
     overflow: visible;
@@ -1003,6 +1004,28 @@ body[data-workflow-view="world"] #selectedWorldBar .selected-world-actions {
     border: 0;
     background: transparent;
     padding: 0;
+}
+/* The nine columns can also get narrow beside the desktop inspector.
+   Reserve space for both labels when slot numbers and NBT warnings coexist. */
+@container inventory-grid (max-width: 40rem) {
+    .mc-grid:has(.slot-number-badge, .item-unknown-badge) .inventory-slot {
+        box-sizing: content-box;
+        padding-top: 20px;
+    }
+    .mc-grid .slot-number-badge { inset: 2px 0 auto; padding: 0; border: 0; background: none; text-align: center; }
+    .mc-grid:has(.slot-number-badge):has(.item-unknown-badge) .inventory-slot {
+        padding-top: 35px;
+    }
+    .mc-grid .inventory-slot:has(> .slot-number-badge) .item-unknown-badge {
+        top: 18px;
+        inset-inline: 0;
+        margin-inline: auto;
+        width: fit-content;
+    }
+    .mc-grid .item-unknown-badge { right: 1px; padding-inline: 1px; font-size: 10px; }
+}
+@container inventory-grid (width > 40rem) {
+    .mc-grid .inventory-slot:has(> .slot-number-badge, > .item-unknown-badge) .item-visual { top: 7px; }
 }
 :root[data-layout="studio"][data-theme="light"] body[data-workflow-view="inventory"] #inventoryContainer {
     background: var(--floating-card-bg);
@@ -1027,7 +1050,7 @@ body[data-workflow-view="world"] #selectedWorldBar .selected-world-actions {
     padding: 0 0 10px;
 }
 :root[data-layout="studio"] .inventory-section :is(.armor-slot, .offhand-slot) { border-style: dashed; }
-:root[data-layout="studio"] .armor-offhand-layout .local-icon-item .item-visual { width: 85%; }
+:root[data-layout="studio"] .armor-offhand-layout .item-visual { width: 85%; }
 :root[data-layout="studio"] .inventory-section :is(.armor-slot, .offhand-slot):not(.empty-slot) { border-style: solid; }
 :root[data-layout="studio"] .right-panel > :is(#detailEditorPanel, #multiSelectPanel, #studioInspectorStandby) {
     padding: 18px;

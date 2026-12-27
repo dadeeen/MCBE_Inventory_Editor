@@ -36,7 +36,8 @@ html:has(.special-editor:modal), body:has(.special-editor:modal) { overflow: hid
 .special-slot { position: relative; }
 .special-slot-count { position: absolute; top: 4px; right: 5px; font-size: .75rem; padding: 1px 3px; background: var(--modal-card-bg, #101c25); border-radius: 3px; }
 .special-slot-number { position: absolute; top: 4px; left: 5px; color: var(--text-secondary); font-size: .6rem; }
-.special-slot img { object-fit: contain; image-rendering: pixelated; }
+.special-slot-icon { display: grid; flex: none; }
+.special-slot-icon img { width: 32px; height: 32px; object-fit: contain; image-rendering: pixelated; }
 .special-slot > * { pointer-events: none; user-select: none; }
 .special-slot.dragging { opacity: .5; }
 .special-slot.drag-over { border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: -2px; }
@@ -45,7 +46,6 @@ html:has(.special-editor:modal), body:has(.special-editor:modal) { overflow: hid
 .special-slot small { font-size: .65rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .special-bundle-grid .special-slot { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 18px 14px 12px; min-height: 76px; }
 .special-bundle-grid .special-slot-label { font-size: .85rem; white-space: normal; text-align: left; overflow-wrap: anywhere; }
-.special-bundle-grid .special-slot img { flex: 0 0 32px; }
 .special-editor :focus-visible { outline: 3px solid var(--primary, #4ad4ba); outline-offset: 3px; }
 .special-editor label { display: flex; flex-direction: column; gap: 6px; font-size: .85rem; }
 .special-editor input:not([type="checkbox"]), .special-editor select, .special-editor textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border-color, #52646e); background: var(--control-bg, #0b1720); color: inherit; font: inherit; }

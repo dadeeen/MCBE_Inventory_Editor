@@ -44,6 +44,7 @@ def test_frontend_item_browser_finds_real_items_by_new_german_localizations() ->
             const fs = require("fs");
             const vm = require("vm");
             const context = { window: {} };
+            vm.runInNewContext(fs.readFileSync("static/html_utils.js", "utf8"), context);
             vm.runInNewContext(fs.readFileSync("static/item_browser_logic.js", "utf8"), context, {
                 filename: "static/item_browser_logic.js",
             });
@@ -290,7 +291,7 @@ def test_frontend_item_browser_logic_card_html_escapes_names_and_icons() -> None
             assert.ok(!html.includes('onclick="bad"'));
 
             const fallback = view.browserItemCardHtml({ fallbackIcon: "<>" });
-            assert.ok(fallback.includes("&lt;&gt;"));
+            assert.ok(fallback.includes("background-position:0% 0%"));
             assert.ok(view.browserItemCardHtml({ names: [null] }).includes('<div class="browser-item-name"></div>'));
             """
         )
@@ -316,6 +317,7 @@ def test_frontend_item_browser_uses_english_names_and_sorting_in_english_locale(
                 compare: (a, b) => a.localeCompare(b, "en", { sensitivity: "base" }),
                 tp: (count, singular, plural) => t(count === 1 ? singular : plural, { count }),
             } } };
+            vm.runInNewContext(fs.readFileSync("static/html_utils.js", "utf8"), context);
             vm.runInNewContext(fs.readFileSync("static/item_browser_logic.js", "utf8"), context, {
                 filename: "static/item_browser_logic.js",
             });
@@ -388,7 +390,7 @@ def test_frontend_item_browser_logic_autocomplete_html_escapes_item_fields() -> 
             assert.ok(html.includes("Diamond &lt;Test&gt;"));
             assert.ok(html.includes("minecraft:test_&lt;item&gt;"));
             assert.ok(!html.includes("minecraft:test_<item>"));
-            assert.ok(view.autocompleteItemHtml({ id: null, de: null, en: null }).includes('<span class="autocomplete-emoji">□</span>'));
+            assert.ok(view.autocompleteItemHtml({ id: null, de: null, en: null }).includes('<span class="autocomplete-emoji"><span class="item-pixel"'));
             """
         )
     )
@@ -425,7 +427,7 @@ def test_frontend_item_browser_logic_element_helpers_build_expected_rows() -> No
             assert.strictEqual(row.tagName, "button");
             assert.strictEqual(row.type, "button");
             assert.strictEqual(row.className, "autocomplete-item");
-            assert.ok(row.innerHTML.includes("&lt;&gt;"));
+            assert.ok(row.innerHTML.includes("background-position:0% 0%"));
             assert.ok(row.innerHTML.includes("Diamant &amp; Test"));
             assert.ok(row.innerHTML.includes("minecraft:test_&lt;item&gt;"));
 
@@ -624,6 +626,7 @@ def test_frontend_item_browser_expands_bed_variants_and_respects_locale_search()
                     localizedPair: (de, en) => ({ primary: en || de, secondary: "" }),
                 },
             } };
+            vm.runInNewContext(fs.readFileSync("static/html_utils.js", "utf8"), context);
             vm.runInNewContext(code, context, { filename: "static/item_browser_logic.js" });
             const logic = context.window.MCBEItemBrowserLogic;
             const db = { "minecraft:bed": ["Weißes Bett", "White Bed"] };

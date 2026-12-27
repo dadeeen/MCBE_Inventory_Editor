@@ -854,7 +854,6 @@ body {
     width: 64px;
     max-width: 100%;
     min-height: var(--equipment-min-height);
-    transition-property: background-color, border-color, box-shadow, transform;
 }
 
 /* Give equipment badges their own row. Narrow tiles grow vertically so the
@@ -862,6 +861,26 @@ body {
 .armor-offhand-layout .inventory-slot:has(> .slot-number-badge, > .item-unknown-badge) {
     --equipment-number-space: 20px;
     --equipment-min-height: 56px;
+}
+
+.armor-offhand-layout:has(.slot-number-badge):has(.item-unknown-badge) .inventory-slot {
+    --equipment-number-space: 36px;
+    --equipment-min-height: 72px;
+}
+
+.armor-offhand-layout .slot-number-badge {
+    inset: 2px 0 auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: center;
+}
+
+.armor-offhand-layout .inventory-slot:has(> .slot-number-badge) .item-unknown-badge {
+    top: 20px;
+    inset-inline: 0;
+    margin-inline: auto;
+    width: fit-content;
 }
 
 .armor-offhand-layout .inventory-slot .item-visual {
@@ -969,7 +988,8 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.15s ease;
+    transition-property: background-color, border-color, box-shadow, transform;
+    transition-duration: 0.15s;
     user-select: none;
     -webkit-user-select: none;
 }
@@ -5403,7 +5423,23 @@ input.item-count-fixed::-webkit-inner-spin-button, input.item-count-fixed::-webk
     }
 }
 
-/* v0.4.9 local icon extraction */
+/* One shared pixel-art sheet, including a neutral occupied-slot symbol. */
+.item-pixel {
+    display: block;
+    width: 32px;
+    aspect-ratio: 1;
+    flex-shrink: 0;
+    background: url("item-icons.png") no-repeat;
+    background-size: 1600% 1000%;
+    image-rendering: pixelated;
+}
+.item-visual .item-pixel { width: min(100%, 40px); }
+.armor-offhand-layout .item-pixel { width: min(100%, 32px); }
+.storage-icon .item-pixel { width: 100%; }
+.detail-preview-icon .item-pixel { width: 34px; }
+.autocomplete-emoji .item-pixel { width: 22px; }
+.icon-preview-thumb .item-pixel { width: 30px; }
+
 .item-visual.has-local-icon img,
 .detail-preview-icon img,
 .autocomplete-emoji img {

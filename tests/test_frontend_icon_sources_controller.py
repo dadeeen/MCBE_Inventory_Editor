@@ -61,12 +61,12 @@ def test_populated_icons_show_missing_banner_hint_and_respect_read_only_controls
             assert.equal(empty.style.display, 'none');
             assert.equal(hint.style.display, '');
             assert.match(hint.innerHTML, /Bannermuster fehlen/);
-            assert.doesNotMatch(hint.innerHTML, /Keine Item-Icons eingerichtet/);
+            assert.doesNotMatch(hint.innerHTML, /Integrierte Item-Icons aktiv/);
             assert.equal(/disabled title/.test(hint.innerHTML), readOnly);
             controller.applyIconIndexData({count: 1972, missing_banner_patterns: []});
             assert.equal(hint.style.display, 'none');
             controller.applyIconIndexData({count: 0, missing_banner_patterns: ['base']});
-            assert.match(hint.innerHTML, /Keine Item-Icons eingerichtet/);
+            assert.match(hint.innerHTML, /Integrierte Item-Icons aktiv/);
         }
     """)
 
@@ -144,6 +144,24 @@ def test_icon_load_ignores_stale_success_and_failure_in_every_world_context() ->
             resolve({ success: true, icons: {} });
             assert.strictEqual(await request, null);
             assert.strictEqual(applied, false);
+
+            // A failed refresh may keep this world's good index, never a previous world's.
+            let current;
+            const packs = context.window.MCBEIconSourcesController.createIconSourcesController({
+                getWorldPath: () => world,
+                fetchImpl: async () => { throw new Error("offline"); },
+                onIconData: data => { current = data; },
+                consoleObj: { warn() {} },
+            });
+            packs.applyIconIndexData({ icons: { stone: {} }, banner_patterns: { base: {} } });
+            await packs.loadLocalIconIndex();
+            assert.ok(current.icons.stone && current.summary.banner_patterns.base);
+            world = "C";
+            const failed = packs.loadLocalIconIndex();
+            assert.deepEqual(Object.keys(current.icons), []);
+            assert.ok(!current.summary.banner_patterns);
+            await failed;
+            assert.deepEqual(Object.keys(current.icons), []);
         })().catch(error => { console.error(error); process.exitCode = 1; });
     """)
     )

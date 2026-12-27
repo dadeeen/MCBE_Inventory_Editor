@@ -12,30 +12,12 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 try:
-    from scripts.release_rules import (
-        BLOCKED_RELEASE_FILE_NAMES,
-        BLOCKED_RELEASE_FILE_PREFIXES,
-        BLOCKED_RELEASE_SUFFIXES,
-        is_blocked_release_dir_name,
-        is_generated_world_work_dir,
-        is_rotated_log_name,
-    )
+    from scripts.release_rules import RELEASE_MANIFEST_NAME, release_exclusion
     from scripts.runtime_layout import REQUIRED_RUNTIME_FILES, WINDOWS_SCAN_FILES, is_runtime_relative_path, iter_runtime_files
 except ModuleNotFoundError:  # Direct execution from the scripts directory.
-    from release_rules import (  # type: ignore[no-redef]
-        BLOCKED_RELEASE_FILE_NAMES,
-        BLOCKED_RELEASE_FILE_PREFIXES,
-        BLOCKED_RELEASE_SUFFIXES,
-        is_blocked_release_dir_name,
-        is_generated_world_work_dir,
-        is_rotated_log_name,
-    )
+    from release_rules import RELEASE_MANIFEST_NAME, release_exclusion  # type: ignore[no-redef]
     from runtime_layout import REQUIRED_RUNTIME_FILES, WINDOWS_SCAN_FILES, is_runtime_relative_path, iter_runtime_files  # type: ignore[no-redef]
 
-BAD_SUFFIXES = set(BLOCKED_RELEASE_SUFFIXES)
-BAD_FILE_NAMES = {name.casefold() for name in BLOCKED_RELEASE_FILE_NAMES}
-BAD_FILE_PREFIXES = BLOCKED_RELEASE_FILE_PREFIXES
-RELEASE_MANIFEST_NAME = "RELEASE_MANIFEST.json"
 MANIFEST_FORMAT = "mcbe-inventory-editor-release-manifest"
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -128,31 +110,8 @@ def _check_member_hygiene(name: str, rel: str) -> list[str]:
         return failures
     if rel not in WINDOWS_SCAN_FILES and not is_runtime_relative_path(rel_posix):
         failures.append(f"unexpected non-runtime path: {name}")
-    if any(part == "data" and (index == 0 or rel_posix.parts[index - 1] != "tests") for index, part in enumerate(rel_posix.parts)):
-        failures.append(f"forbidden runtime data path: {name}")
-    if any(is_blocked_release_dir_name(part) for part in rel_posix.parts):
-        failures.append(f"forbidden path part: {name}")
-    if any(is_generated_world_work_dir(part) for part in rel_posix.parts):
-        failures.append(f"forbidden generated world work directory: {name}")
-    if rel_posix.name.casefold().endswith(tuple(BAD_SUFFIXES)) or is_rotated_log_name(rel_posix.name):
-        failures.append(f"forbidden generated or log file: {name}")
-    basename = rel_posix.name.casefold()
-    if basename in BAD_FILE_NAMES or any(basename == prefix or basename.startswith(prefix + ".") for prefix in BAD_FILE_PREFIXES):
-        failures.append(f"forbidden local/generated file: {name}")
-    if rel_posix.name.endswith("~"):
-        failures.append(f"forbidden editor backup file: {name}")
-    if basename == ".env" or (basename.startswith(".env.") and basename != ".env.example"):
-        failures.append(f"forbidden environment file: {name}")
-    if rel_posix.name.endswith((".mcbe-player.zip", ".mcbe-player-bundle.zip")):
-        failures.append(f"forbidden player export: {name}")
-    is_nested_package = rel_posix.suffix.lower() in {
-        ".zip",
-        ".mcworld",
-        ".mcpack",
-        ".mcaddon",
-    } or rel_posix.name.endswith((".private.fixture.zip", ".metadata-sanitized.zip"))
-    if is_nested_package:
-        failures.append(f"forbidden private/pack fixture artifact: {name}")
+    if reason := release_exclusion(rel_posix):
+        failures.append(f"{reason}: {name}")
     return failures
 
 
@@ -160,6 +119,8 @@ def _validate_manifest(names: list[str], read_file, root_prefix: str, manifest_n
     failures: list[str] = []
     if not manifest_name:
         return ["RELEASE_MANIFEST.json missing or duplicated"]
+    if _relative_archive_name(manifest_name, root_prefix) != RELEASE_MANIFEST_NAME:
+        return ["RELEASE_MANIFEST.json must be at the package root"]
     try:
         manifest = json.loads(read_file(manifest_name).decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:

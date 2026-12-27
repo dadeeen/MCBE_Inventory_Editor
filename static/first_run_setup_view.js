@@ -150,7 +150,7 @@
                 const summary = items && icons
                     ? t("Du kannst die Item-Datenbank prüfen und Item-Icons laden.")
                     : items ? t("Du kannst die Item-Datenbank auf Aktualität prüfen.") : t("Du kannst Item-Icons laden.");
-                bannerDetail.textContent = [summary, hint || (icons ? t("Ohne Icons siehst du Ersatzsymbole.") : "")].filter(Boolean).join(" ");
+                bannerDetail.textContent = [summary, hint || (icons ? t("150 Pixel-Icons sind bereits enthalten.") : "")].filter(Boolean).join(" ");
             }
         }
 

@@ -74,22 +74,35 @@ def test_public_docs_use_evergreen_release_links_and_an_unofficial_disclaimer():
         assert "https://github.com/dadeeen/MCBE_Inventory_Editor/releases" in source
         assert "_runtime.zip" in source
         assert ".sha256" in source
-        assert "docs/assets/editor-overview.png" in source
-        assert "docs/assets/editor-inventory.png" in source
         # Quick-start commands work without editing a version placeholder.
         assert "docker pull ghcr.io/dadeeen/mcbe-inventory-editor:latest" in source
         assert "image: ghcr.io/dadeeen/mcbe-inventory-editor:latest" in source
         assert "docker-compose.example.yml" in source
         assert re.search(r"mcbe-inventory-editor:\d", source) is None
-    for asset in ("docs/assets/editor-overview.png", "docs/assets/editor-inventory.png"):
-        assert (ROOT / asset).is_file()
-        assert (ROOT / asset).stat().st_size > 0
     for source in (readme, readme_de):
         normalized = source.casefold()
         assert "mojang studios" in normalized
         assert "microsoft" in normalized
     assert "unofficial" in readme.casefold()
     assert "inoffiziell" in readme_de.casefold()
+
+
+def test_readmes_lead_with_inventory_and_ship_localized_maps_in_both_bundles():
+    from scripts.runtime_layout import RUNTIME_DOC_PATHS
+
+    screenshot = re.compile(r"!\[[^\]]*\]\((docs/assets/[^)]+)\)")
+    images = set()
+    for source, heading, suffix in ((_read("README.md"), "Maps", ""), (_read("README.de.md"), "Karten", "-de")):
+        intro = source.partition("\n## ")[0]
+        maps = source.partition(f"\n## {heading}\n")[2].partition("\n## ")[0]
+        assert screenshot.findall(intro) == ["docs/assets/editor-inventory.png", "docs/assets/editor-storage.png"]
+        assert screenshot.findall(maps) == [f"docs/assets/editor-map{suffix}.png", f"docs/assets/editor-terrain{suffix}.png"]
+        paths = screenshot.findall(source)
+        assert all(f"docs/assets/editor-{view}.png" in paths for view in ("overview", "villagers"))
+        images.update(paths)
+    assert images == RUNTIME_DOC_PATHS
+    for asset in images:
+        assert (ROOT / asset).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_security_policy_and_issue_forms_are_bilingual_and_version_neutral():

@@ -6,6 +6,7 @@
     const kinds = { chest: t("Kiste"), double_chest: t("Doppelkiste"), barrel: t("Fass"), shulker: t("Shulkerkiste") };
     const number = n => window.MCBEI18n?.formatNumber(n) ?? String(n);
     const pieces = n => n === 1 ? t("1 Stück") : t("{count} Stück", { count: number(n) });
+    const locations = n => n === 1 ? t("1 Lager") : t("{count} Lager", { count: number(n) });
     const coords = p => [p.x, p.y, p.z].join(" / ");
     const title = row => row.name || kinds[row.kind];
     const label = row => title(row) + " · " + coords(row.position);
@@ -17,7 +18,7 @@
     function indexRows(rows, itemText) {
         const labels = new Map();
         function stack(item, slot) {
-            const key = item.name + "/" + (item.damage ?? "");
+            const key = item.name + "/" + (item.damage ?? "") + "/" + (item.banner_type ?? "");
             if (!labels.has(key)) labels.set(key, normalize(item.name + " " + itemText(item)));
             return { item, slot, text: labels.get(key) + " " + normalize(item.custom_name || "") };
         }
@@ -28,15 +29,16 @@
         }));
     }
 
-    function search(index, { query = "", kind, dimension, region, radius, player, filled } = {}) {
+    function search(index, { query = "", kind, dimension, region, radius, player, filled, mapped = false } = {}) {
         const term = normalize(query);
         const exact = query.trim().toLowerCase();
         const byId = /^[\w.-]+:[\w./-]+$/.test(exact);
         const xyz = /^-?\d+ -?\d+ -?\d+$/.test(term);
-        const result = [], totals = new Map();
+        const result = [], totals = new Map(), otherDimensions = new Map();
         let count = 0;
         for (const { row, text, stacks } of index) {
-            if ((kind && row.kind !== kind) || (dimension != null && row.dimension !== dimension) || (filled && !stacks.length)) continue;
+            const elsewhere = dimension != null && row.dimension !== dimension;
+            if ((kind && row.kind !== kind) || (elsewhere && !(mapped && term)) || (filled && !stacks.length)) continue;
             if (region && !model.matchingRegions(row, [region]).length
                 && !(row.pair && model.matchingRegions({ ...row, position: row.pair }, [region]).length)) continue;
             const distance = p => Math.hypot(p.x - player.position.x, p.y - player.position.y, p.z - player.position.z);
@@ -46,10 +48,25 @@
             if (xyz && ![row.position, row.pair].some(p => p && [p.x, p.y, p.z].join(" ") === term)) continue;
             const hits = term && !xyz ? stacks.filter(s => byId ? s.item.name.toLowerCase() === exact : s.text.includes(term)) : stacks;
             if (!hits.length && term && !xyz && (byId || !text.includes(term))) continue;
+            // Count matching containers elsewhere, but never mix their items or
+            // positions into the totals and markers for the displayed dimension.
+            if (elsewhere) {
+                otherDimensions.set(row.dimension, (otherDimensions.get(row.dimension) || 0) + 1);
+                continue;
+            }
             let amount = 0;
             for (const { item } of hits) {
                 amount += item.count;
-                totals.set(item.name, (totals.get(item.name) || 0) + item.count);
+                const total = totals.get(item.name);
+                if (total) {
+                    total.count += item.count;
+                    if (total.damage !== item.damage || total.banner_type !== item.banner_type) {
+                        total.damage = undefined;
+                        total.banner_type = undefined;
+                    }
+                } else {
+                    totals.set(item.name, { name: item.name, count: item.count, damage: item.damage, banner_type: item.banner_type });
+                }
             }
             count += amount;
             result.push({ row, hits, amount, away });
@@ -57,21 +74,25 @@
         result.sort((a, b) => (term ? b.amount - a.amount : 0)
             || Number(!a.row.items.length) - Number(!b.row.items.length)
             || a.away - b.away || b.amount - a.amount || a.row.dimension - b.row.dimension);
-        return { result, count, top: [...totals].sort((a, b) => b[1] - a[1]).slice(0, 6) };
+        return { result, count, otherDimensions, top: [...totals.values()].sort((a, b) => b.count - a.count).slice(0, 6) };
     }
 
-    function create({ scan, loadTerrain, loadLayer, getWorld, getPlayers, getPlayerKey, itemCatalog, buildErrorMessage, copyTextToClipboard }) {
+    function create({ scan, loadItem, inspector, loadTerrain, loadLayer, getWorld, getPlayers, getPlayerKey, createScanCatalog, buildErrorMessage, copyTextToClipboard, mapPreference }) {
         const el = key => document.getElementById("storage" + key);
         const input = el("Search"), dimension = el("Dimension"), kind = el("Kind"), region = el("Region"), radius = el("Radius"), filled = el("Filled");
         const map = window.MCBEStorageMap.create({ onSelect: id => select(id, true), label, loadTerrain, loadLayer });
         let snapshot = null, request = null, index = [], results = [], active, page = 0, mapped = false, previousDimension = "";
-        let players = [], player = null, loadedAt = 0, stale = false, frame;
-        const names = id => itemCatalog.savedVariantNames(id) || snapshot.item_names?.[id] || itemCatalog.itemNamesForId(id);
+        let players = [], player = null, loadedAt = 0, stale = "", frame;
+        let itemCatalog, previousMapRow = null;
+        const names = id => itemCatalog.savedVariantNames(id) || itemCatalog.itemNamesForId(id);
         function itemLabel(item) {
-            const labels = itemCatalog.savedVariantNames(item.name, item.damage) || names(item.name);
+            const labels = itemCatalog.savedVariantNames(item) || names(item.name);
             return window.MCBEI18n.localizedPair(...labels).primary || item.name;
         }
         const itemTitle = item => item.custom_name ? item.custom_name + " · " + itemLabel(item) : itemLabel(item);
+        const details = window.MCBEStorageItem.create({
+            loadItem, inspector, itemTitle, itemLabel, icon, node, button, markStale, getWorld,
+        });
         function node(tag, className = "", text = "") {
             const n = document.createElement(tag);
             n.className = className;
@@ -84,18 +105,18 @@
             b.addEventListener("click", action);
             return b;
         }
+        const iconItems = new WeakMap();
         function icon(item) {
             const visual = node("span", "storage-icon");
+            iconItems.set(visual, item);
             visual.setAttribute("aria-hidden", "true");
-            const url = itemCatalog.getItemIconMeta(item)?.url;
-            const fallback = () => { visual.textContent = itemCatalog.getItemEmoji(item.name); };
-            if (url) {
-                const img = document.createElement("img");
-                img.alt = "";
-                img.onerror = fallback;
-                img.src = url;
-                visual.append(img);
-            } else fallback();
+            // A mixed group or missing data value must not look like variant zero.
+            const unknownVariant = !Number.isInteger(item.damage) && itemCatalog.variantIconKey(item.name, 0);
+            visual.innerHTML = window.MCBEHtmlUtils.itemIconHtml({
+                iconUrl: unknownVariant ? "" : itemCatalog.getItemIconMeta(item)?.url,
+                fallbackIcon: unknownVariant ? 0 : itemCatalog.getItemFallback(item),
+                iconTint: itemCatalog.getItemIconTint(item),
+            });
             return visual;
         }
         function notice(message) {
@@ -120,21 +141,36 @@
             radius.title = player?.label || "";
         }
         function filter() {
+            previousMapRow = null;
+            renderResults(true);
+        }
+        function renderResults(reset) {
             cancelAnimationFrame(frame);
+            frame = null;
             if (!snapshot) return;
             const dim = dimension.value === "" ? null : Number(dimension.value);
-            const { result, count, top } = search(index, {
-                dimension: dim, query: input.value, kind: kind.value, filled: filled.checked, player, radius: Number(radius.value),
+            const { result, count, top, otherDimensions } = search(index, {
+                mapped, dimension: dim, query: input.value, kind: kind.value, filled: filled.checked, player, radius: Number(radius.value),
                 region: snapshot.regions?.find(r => r.id === region.value),
             });
             results = result;
-            const selected = results.findIndex(r => r.row.id === active?.row.id);
+            const previous = active?.row;
+            const selected = results.findIndex(r => r.row.id === previous?.id);
             active = results[Math.max(0, selected)];
             page = Math.max(0, Math.floor(selected / PAGE));
-            const total = results.length === 1 ? t("1 Lager") : t("{count} Lager", { count: number(results.length) });
-            el("Count").textContent = total + (count ? " · " + pieces(count) : "");
+            el("Count").textContent = locations(results.length) + (count ? " · " + pieces(count) : "");
+            el("OtherDimensions").replaceChildren(...Array.from(otherDimensions, ([id, matches]) => {
+                const jump = button("storage-chip", () => {
+                    dimension.value = String(id);
+                    changeDimension();
+                    dimension.focus();
+                });
+                jump.textContent = model.dimensionLabel(id) + " · " + locations(matches);
+                return jump;
+            }));
             el("Clear").hidden = !(input.value || kind.value || filled.checked || region.value || radius.value || (!mapped && dimension.value));
-            el("TopItems").replaceChildren(...top.map(([name, quantity]) => {
+            el("TopItems").replaceChildren(...top.map(item => {
+                const { name, count } = item;
                 const chip = button("storage-chip", () => {
                     input.value = input.value === name ? "" : name;
                     filter();
@@ -143,23 +179,24 @@
                 });
                 chip.title = name;
                 chip.setAttribute("aria-pressed", String(input.value === name));
-                chip.append(icon({ name }), node("span", "", itemLabel({ name })), node("b", "", number(quantity)));
+                chip.append(icon(item), node("span", "", itemLabel(item)), node("b", "", number(count)));
                 return chip;
             }));
-            el("NoMatch").hidden = results.length !== 0;
+            el("NoMatch").hidden = results.length !== 0 || otherDimensions.size > 0;
             el("Split").hidden = !mapped && !results.length;
             el("Detail").hidden = !active;
             el("ListView").hidden = mapped;
             el("MapView").hidden = !mapped;
             el("ListButton").setAttribute("aria-pressed", String(!mapped));
             el("MapButton").setAttribute("aria-pressed", String(mapped));
-            renderLocations(true);
-            renderDetail();
+            renderLocations(reset || (mapped && previousMapRow !== active?.row));
+            if (reset || previous !== active?.row) renderDetail();
         }
         function renderLocations(reset = false) {
             if (mapped && index.length) {
                 map.render({ rows: results.map(entry => entry.row), players: players.filter(p => p.dimension === Number(dimension.value)),
-                    dimension: Number(dimension.value), activeId: active?.row.id, reset, worldPath: getWorld().path, revision: stale ? "" : snapshot.world_revision });
+                    dimension: Number(dimension.value), activeId: active?.row.id, reset, worldPath: getWorld().path,
+                    revision: stale ? "" : snapshot.world_revision, mapRevision: snapshot.map_revision });
                 return;
             }
             map.deactivate();
@@ -193,17 +230,19 @@
         function select(id, jump) {
             const i = results.findIndex(entry => entry.row.id === id);
             if (i < 0) return;
+            const changed = active !== results[i];
             active = results[i];
             page = Math.floor(i / PAGE);
             if (mapped) renderLocations();
             else Array.from(el("Rows").children).forEach((btn, n) => btn.setAttribute("aria-pressed", String(n === i % PAGE)));
-            renderDetail();
+            if (changed) renderDetail();
             if (jump && el("Back").offsetWidth && el("Detail").getBoundingClientRect().top > innerHeight / 2) {
                 el("Detail").focus({ preventScroll: true });
                 el("Detail").scrollIntoView({ block: "nearest" });
             }
         }
         function renderDetail() {
+            details.clear();
             const slots = el("Slots"), info = el("Item");
             slots.replaceChildren();
             info.replaceChildren();
@@ -225,20 +264,8 @@
                 for (const b of slots.querySelectorAll("button")) b.setAttribute("aria-pressed", String(Number(b.dataset.slot) === item.slot));
                 info.replaceChildren();
                 if (!item.name) return;
-                const line = node("div", "storage-item-heading");
-                const text = node("span");
-                text.append(node("strong", "", itemTitle(item)), node("small", "", item.name));
-                line.append(icon(item), text, node("b", "", "× " + item.count));
-                info.append(line);
-                if (item.contents?.length) {
-                    const inner = node("div", "storage-inside");
-                    for (const child of item.contents) {
-                        const entry = node("span", hits.some(hit => hit.item === child) && input.value.trim() ? "match" : "");
-                        entry.append(icon(child), node("span", "", itemTitle(child) + " × " + child.count));
-                        inner.append(entry);
-                    }
-                    info.append(inner);
-                }
+                details.select({ info, row, item, snapshot, stale, inspect, title: title(row),
+                    matches: child => input.value.trim() && hits.some(hit => hit.item === child) });
             }
             const stacks = new Map(row.items.map(item => [item.slot, item]));
             for (let slot = 0; slot < size(row); slot++) {
@@ -247,6 +274,10 @@
                 const cell = button(input.value.trim() && matching.has(slot) ? "match" : "", () => inspect(item));
                 cell.dataset.slot = slot;
                 cell.title = itemTitle(item) + " × " + item.count;
+                if (item.enchantments?.length) {
+                    cell.classList.add("enchanted");
+                    cell.title += " · " + t("Verzaubert");
+                }
                 cell.setAttribute("aria-label", t("Slot {slot}", { slot: slot + 1 }) + " · " + cell.title);
                 cell.append(icon(item));
                 if (item.count > 1) cell.append(node("b", "", String(item.count)));
@@ -256,32 +287,42 @@
             else info.textContent = t("Leer");
         }
         function changeMode(value) {
+            mapPreference?.write(value);
             if (mapped === value) return;
             mapped = value;
             dimension.options[0].disabled = mapped;
             if (mapped) {
                 previousDimension = dimension.value;
                 if (!dimension.value) dimension.value = String(active?.row.dimension ?? snapshot.containers[0].dimension);
-            } else dimension.value = previousDimension;
-            filter();
+            } else {
+                previousMapRow = active?.row;
+                dimension.value = previousDimension;
+            }
+            // A view change can arrive before the next search frame.
+            if (frame != null) filter();
+            else renderResults(false);
         }
         function reset() {
+            details.clear();
             request?.abort();
             request = null;
             cancelAnimationFrame(frame);
+            frame = null;
             map.deactivate();
-            snapshot = active = player = null;
+            snapshot = active = player = itemCatalog = previousMapRow = null;
             players = index = results = [];
-            mapped = stale = false;
+            mapped = false;
+            stale = "";
             page = 0;
             clearFilters();
-            for (const id of ["Rows", "Slots", "Item", "TopItems", "Region", "Dimension", "DetailName", "DetailInfo"]) el(id).replaceChildren();
+            for (const id of ["Rows", "Slots", "Item", "TopItems", "OtherDimensions", "Region", "Dimension", "DetailName", "DetailInfo"]) el(id).replaceChildren();
             for (const id of ["Results", "Empty", "Progress", "Cancel", "Modes"]) el(id).hidden = true;
             el("Reload").hidden = false;
             notice("");
         }
-        async function reload() {
+        async function reload(refresh = false) {
             if (request) return;
+            details.close();
             const { path } = getWorld();
             if (!path) return;
             const controller = new AbortController();
@@ -291,7 +332,7 @@
             el("Reload").hidden = el("Empty").hidden = true;
             notice("");
             try {
-                const data = await scan(path, { signal: controller.signal, onProgress: progress => {
+                const data = await scan(path, { refresh, signal: controller.signal, onProgress: progress => {
                     if (controller === request && progress.current) el("ProgressText").textContent =
                         t("{count} Datensätze geprüft", { count: number(progress.current) });
                 } });
@@ -301,22 +342,32 @@
                 if (!Array.isArray(data.containers) || !data.world_revision) throw new Error(t("Die Scan-Antwort ist unvollständig. Bitte erneut scannen."));
                 const first = !snapshot;
                 snapshot = data;
+                itemCatalog = createScanCatalog(data);
                 loadedAt = Date.now();
-                stale = false;
+                stale = "";
                 updatePlayers();
                 index = indexRows(data.containers, item => [
-                    ...names(item.name), ...(itemCatalog.savedVariantNames(item.name, item.damage) || []),
+                    ...names(item.name), ...(itemCatalog.savedVariantNames(item) || []),
                 ].join(" "));
                 const dims = [...new Set(index.map(r => r.row.dimension))].sort((a, b) => a - b);
+                if (first) {
+                    mapped = mapPreference?.read() ?? false;
+                    filled.checked = index.some(r => r.stacks.length) && index.some(r => !r.stacks.length);
+                }
+                if (previousDimension && !dims.includes(Number(previousDimension))) previousDimension = "";
                 const oldDim = dimension.value, oldRegion = region.value;
                 dimension.replaceChildren(new Option(t("Alle Dimensionen"), ""), ...dims.map(d => new Option(model.dimensionLabel(d), d)));
                 dimension.options[0].disabled = mapped;
-                dimension.value = oldDim && dims.includes(Number(oldDim)) ? oldDim : mapped ? String(dims[0]) : "";
+                dimension.value = oldDim && dims.includes(Number(oldDim)) ? oldDim : "";
+                if (mapped && !dimension.value && dims.length) {
+                    // The initial "non-empty only" filter can hide every chest in the Overworld.
+                    const target = filled.checked ? dims.find(d => index.some(r => r.row.dimension === d && r.stacks.length)) : null;
+                    dimension.value = String(target ?? dims[0]);
+                }
                 const regions = data.regions || [];
                 region.replaceChildren(new Option(t("Alle Regionen"), ""), ...regions.map(r => new Option(r.name, r.id)));
                 region.hidden = !regions.length;
                 if (regions.some(r => r.id === oldRegion)) region.value = oldRegion;
-                if (first) filled.checked = index.some(r => r.stacks.length) && index.some(r => !r.stacks.length);
                 el("Results").hidden = el("Modes").hidden = !index.length;
                 el("Empty").hidden = Boolean(index.length);
                 notice(data.summary?.unreadable ? t("Nicht lesbare Datensätze werden ausgelassen ({count}).", { count: number(data.summary.unreadable) }) : "");
@@ -339,13 +390,16 @@
             el("Reload").hidden = false;
             notice(t("Suche abgebrochen."));
         }
-        function markStale() {
-            stale = true;
+        function markStale(reason = "world") {
+            stale = reason;
+            details.close();
+            for (const button of el("Item").querySelectorAll("button")) button.disabled = true;
             if (mapped && index.length) renderLocations();
             notice("");
         }
-        el("Map").addEventListener("map-world-changed", markStale);
-        el("Reload").onclick = reload;
+        el("Map").addEventListener("map-world-changed", event => markStale(event.detail?.mapChanged ? "map" : "world"));
+        // Catch up to an already newer snapshot without expiring the other map again.
+        el("Reload").onclick = () => reload(stale !== "map");
         el("Cancel").onclick = cancel;
         el("ListButton").onclick = () => changeMode(false);
         el("MapButton").onclick = () => changeMode(true);
@@ -358,10 +412,11 @@
             target?.focus();
         };
         for (const control of [kind, filled, radius, region]) control.onchange = filter;
-        dimension.onchange = () => {
+        function changeDimension() {
             if (mapped && previousDimension !== "") previousDimension = dimension.value;
             filter();
-        };
+        }
+        dimension.onchange = changeDimension;
         input.addEventListener("input", () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(filter); });
         for (const [id, delta] of [["Next", 1], ["Prev", -1]]) {
             el(id).onclick = () => {
@@ -375,10 +430,21 @@
         return {
             activate() {
                 el("World").textContent = getWorld().label;
-                if (!snapshot) reload();
-                else { updatePlayers(); filter(); }
+                if (!snapshot) { reload(); return; }
+                const previousPlayer = player?.player_key;
+                updatePlayers();
+                // Returning to the tab is not a new search. Only a different
+                // player changes distances, ordering and the radius filter.
+                if (previousPlayer !== player?.player_key) filter();
+                else renderLocations();
             },
-            deactivate() { cancel(); map.deactivate(); },
+            deactivate() { cancel(); details.close(); map.deactivate(); },
+            refreshIcons() {
+                // Preserve the inspected slot, keyboard focus and map viewport.
+                for (const visual of document.querySelectorAll("#storagePanel .storage-icon, .storage-inspector .storage-icon")) {
+                    visual.replaceWith(icon(iconItems.get(visual)));
+                }
+            },
             reset,
             hasScan: () => Boolean(snapshot),
             observeWorldStatus(data, { worldPath, startedAt } = {}) {

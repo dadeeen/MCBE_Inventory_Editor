@@ -8,7 +8,7 @@
         getAddableItems = () => null,
         getBlockOnlyItems = () => null,
         getBlockItems = () => null,
-        getItemEmoji = () => "□",
+        getItemFallback = () => 0,
         getItemIconMeta = () => null,
         getItemIconTint = () => "",
         getItemVariantsForId = () => [],
@@ -39,6 +39,7 @@
         let browserActiveInput = null;
         let picker = null;
         const autocompleteOptions = new WeakMap();
+        const iconTargets = new WeakMap();
         const autocompletes = new Map();
         const pendingInputs = new WeakSet();
         const deferredAutocompleteHides = new Set();
@@ -88,6 +89,25 @@
                 : id;
             if (id === "minecraft:banner" && metadata?.banner_type === 1) return { name: id, damage: 15, special_edit: { kind: "banner", data: { type: 1, patterns: [] } } };
             return item;
+        }
+
+        function iconModel(target) {
+            return {
+                iconUrl: getItemIconMeta(target)?.url || "",
+                fallbackIcon: getItemFallback(target),
+                iconTint: getItemIconTint(target.name || target) || "",
+            };
+        }
+
+        function refreshIcons() {
+            // Keep focus, scroll position and any extra pages already shown.
+            for (const list of [grid, ...autocompletes.values()]) {
+                if (!list?.offsetWidth) continue;
+                for (const visual of list.querySelectorAll(".browser-item-icon, .autocomplete-emoji")) {
+                    const target = iconTargets.get(visual.parentElement);
+                    if (target) visual.innerHTML = window.MCBEHtmlUtils.itemIconHtml({ ...iconModel(target), lazy: list === grid });
+                }
+            }
         }
 
         function dispatchInput(inputEl, options = {}) {
@@ -178,17 +198,11 @@
                     const appendMatches = (start, end) => {
                         let firstRow = null;
                         matches.slice(start, end).forEach(item => {
-                            const fallbackIcon = getItemEmoji(item.id) || "□";
-                            const iconMeta = getItemIconMeta(itemIconTarget(item.id, item.damage, item));
+                            const target = itemIconTarget(item.id, item.damage, item);
                             const row = itemBrowserLogic.autocompleteItemElement(
-                                item,
-                                {
-                                    iconUrl: iconMeta?.url || "",
-                                    fallbackIcon,
-                                    iconTint: getItemIconTint(item.id) || "",
-                                },
-                                getItemAvailability(item.id, item.damage),
+                                item, iconModel(target), getItemAvailability(item.id, item.damage),
                             );
+                            iconTargets.set(row, target);
 
                             row.addEventListener("click", () => {
                                 selectAutocompleteItem(inputEl, listEl, item, options);
@@ -401,16 +415,15 @@
             function appendCards(start, end) {
                 let firstCard = null;
                 items.slice(start, end).forEach(([id, names, metadata]) => {
-                    const iconMeta = getItemIconMeta(itemIconTarget(id, metadata?.damage, metadata));
+                    const target = itemIconTarget(id, metadata?.damage, metadata);
                     const card = itemBrowserLogic.browserItemCardElement({
                         id,
                         names,
                         damage: metadata?.damage,
-                        iconUrl: iconMeta?.url || "",
-                        fallbackIcon: getItemEmoji(id) || "□",
-                        iconTint: getItemIconTint(id) || "",
+                        ...iconModel(target),
                         availability: getItemAvailability(id, metadata?.damage),
                     });
+                    iconTargets.set(card, target);
                     card.addEventListener("click", () => selectBrowserItem(id, metadata));
                     markUnavailable(card, picker?.selectionReason?.(id, metadata));
                     grid.appendChild(card);
@@ -517,6 +530,7 @@
             closeBrowser,
             openItemBrowser,
             openPicker,
+            refreshIcons,
             renderBrowserItems,
             selectAutocompleteItem,
             setupAutocomplete,
@@ -563,7 +577,7 @@
             getAddableItems,
             getBlockOnlyItems,
             getBlockItems,
-            getItemEmoji: itemCatalog.getItemEmoji,
+            getItemFallback: itemCatalog.getItemFallback,
             getItemIconMeta: itemCatalog.getItemIconMeta,
             getItemIconTint: itemCatalog.getItemIconTint,
             getItemVariantsForId: itemCatalog.addableItemVariantsForId,

@@ -48,11 +48,11 @@ function harness() {
     const legend = element(), button = element();
     const document = { createElement: element, getElementById: id => id === "testMapTerrainLegend" ? legend : button };
     const window = { t: value => value };
-    vm.runInNewContext(source, { window, document, AbortController, Event,
-        setTimeout: fn => { timers.push(fn); return fn; },
+    vm.runInNewContext(source, { window, document, AbortController, CustomEvent,
+        setTimeout: (fn, delay) => { fn.delay = delay; timers.push(fn); return fn; },
         clearTimeout: fn => { if (timers.includes(fn)) timers.splice(timers.indexOf(fn), 1); } });
     const map = { id: "testMap", clientWidth: 500, clientHeight: 500, prepend(img) { this.img = img; }, append(status) { this.status = status; },
-        dispatchEvent(event) { this.event = event.type; } };
+        dispatchEvent(event) { this.event = event.type; this.mapChanged = event.detail.mapChanged; } };
     const terrain = window.MCBEMapTerrain.create(map, (area, { signal }) => new Promise(resolve => calls.push({ area, signal, resolve })));
     const move = (x, span = 4096, path = "world", revision = "A") => terrain.draw({ x, z: 0, span }, 0, path, revision);
     const finish = async data => {
@@ -61,6 +61,68 @@ function harness() {
     };
     return { calls, timers, map, terrain, move, finish, legend, button };
 }
+
+test("a confirmed map-only conflict allows the other map to catch up without another invalidation", async () => {
+    const { timers, terrain, map, finish } = harness();
+    terrain.draw({ x: 0, z: 0, span: 64 }, 0, "world", "A", false, "old");
+    timers.shift()();
+    await finish({ success: false, code: "world_changed_while_reading", map_revision_changed: true });
+    assert.equal(map.event, "map-world-changed");
+    assert.equal(map.mapChanged, true);
+});
+
+test("a new DB snapshot cancels pending terrain and rejects mismatched images at the same world revision", async () => {
+    const { timers, calls, terrain, map, finish } = harness();
+    const draw = id => terrain.draw({ x: 0, z: 0, span: 64 }, 0, "world", "A", false, id);
+    draw("old");
+    timers.shift()();
+    draw("new");
+    assert.ok(calls[0].signal.aborted);
+    timers.shift()();
+    assert.equal(calls[1].area.map_revision, "new");
+    await finish({ image: "current", map_revision: "new" });
+    calls[0].resolve({ success: true, world_revision: "A", image: "stale", map_revision: "old" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(map.img.src, "current");
+    assert.equal(map.event, undefined);
+    draw("next");
+    assert.ok(map.img.hidden);
+    timers.shift()();
+    await finish({ image: "wrong", map_revision: "new" });
+    assert.equal(map.event, "map-world-changed");
+    assert.equal(map.mapChanged, true);
+    assert.ok(map.img.hidden);
+});
+
+test("first terrain read skips the pan delay on open, re-enable and change of snapshot", async () => {
+    const { timers, move, finish, terrain, button } = harness();
+    move(0);
+    assert.equal(timers[0].delay, 0);
+    timers.shift()();
+    await finish({ image: "overview" });
+    move(5000);
+    move(6000);
+    assert.deepEqual(timers.map(fn => fn.delay), [200]);
+    move(6000, 64);
+    assert.deepEqual(timers.map(fn => fn.delay), [200]);
+    button.onclick();
+    assert.equal(timers.length, 0);
+    button.onclick();
+    assert.equal(timers[0].delay, 0);
+    timers.shift()();
+    await finish({ image: null });
+    move(7000, 64);
+    assert.equal(timers[0].delay, 200);
+    move(7000, 64, "world", "B");
+    assert.deepEqual(timers.map(fn => fn.delay), [0]);
+    timers.shift()();
+    move(7000, 64, "other", "B");
+    assert.deepEqual(timers.map(fn => fn.delay), [0]);
+    timers.shift()();
+    terrain.clear();
+    move(7000, 64, "other", "B");
+    assert.deepEqual(timers.map(fn => fn.delay), [0]);
+});
 
 test("the color key follows the displayed overview across zoom, empty tiles and disabled terrain", async () => {
     const { timers, move, finish, legend, button } = harness();
@@ -99,6 +161,7 @@ test("player loads defer terrain and an oversized overview does not block detail
     terrain.draw({ x: 0, z: 0, span: 4096 }, 0, "world", "A", true);
     assert.equal(timers.length, 0);
     move(0);
+    assert.equal(timers[0].delay, 0);
     timers.shift()();
     await finish({ image: null, overview_limited: true });
     move(0, 3200);
@@ -122,6 +185,7 @@ test("panning during the initial projection reuses the scan, then paints only th
     calls[0].resolve({ success: true, image: "old", world_revision: "A" });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(map.img.hidden, true);
+    assert.equal(timers[0].delay, 200);
     timers.shift()();
     assert.equal(calls[1].area.chunk_x, Math.floor((3000 - 2048) / 16));
     calls[1].resolve({ success: true, image: "new", world_revision: "A" });
@@ -185,6 +249,7 @@ test("old worlds and old revisions cannot populate the next view", async () => {
     move(6000, 4096, "other", "B");
     await finish({ success: false, code: "world_changed_while_reading" });
     assert.equal(map.event, "map-world-changed");
+    assert.equal(map.mapChanged, false);
     assert.equal(map.img.hidden, true);
     assert.equal(legend.hidden, true);
     assert.equal(timers.length, 0);

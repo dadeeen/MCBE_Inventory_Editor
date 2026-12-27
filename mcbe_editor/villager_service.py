@@ -74,13 +74,15 @@ def _assert_revision(world_path: str, expected: Any) -> str:
     return actual
 
 
-def _read(service: Any, world_path: str, work: Callable[[Any], Any], *, expected_revision: str | None = None) -> tuple[Any, str]:
+def _read(service: Any, world_path: str, work: Callable[[Any], Any], *, expected_revision: str | None = None, refresh: bool = False) -> tuple[Any, str]:
     ensure_valid_world_path(world_path)
     with service._locked_world(world_path):
         revision = world_fingerprint(world_path) if expected_revision is None else _assert_revision(world_path, expected_revision)
         db = None
         try:
             read_operation.checkpoint("opening")
+            if refresh:
+                service._map_generation(world_path, refresh=True)
             db = service._open_db_readonly(world_path)
             with item_data.use_item_catalog(getattr(service, "item_catalog", None)):
                 result = work(db)
@@ -91,22 +93,27 @@ def _read(service: Any, world_path: str, work: Callable[[Any], Any], *, expected
         return result, revision
 
 
-def scan(service: Any, world_path: str) -> dict[str, Any]:
+def scan(service: Any, world_path: str, *, refresh: bool = False) -> dict[str, Any]:
     directory = service._villager_directory
-    (snapshot, career_reason), revision = _read(service, world_path, lambda db: (directory.snapshot(db), _career_world_reason(world_path)))
+
+    def read(db):
+        map_revision = service._map_revision(db)
+        return map_revision, directory.snapshot(db), _career_world_reason(world_path), item_data.scan_item_catalog(world_path)
+
+    (map_revision, snapshot, career_reason, catalog), revision = _read(service, world_path, read, refresh=refresh)
     directory.remember_scan(world_path, revision, snapshot)
     result = snapshot.result()
     if career_reason:
         result["villagers"] = [_career_world_projection(row, career_reason) for row in result["villagers"]]
         result["summary"]["editable"] = sum(row["editable"] or row["inventory_editable"] or row["name_editable"] for row in result["villagers"])
-    return {**result, "world_revision": revision}
+    return {**result, **catalog, "world_revision": revision, "map_revision": map_revision}
 
 
 def map_players(service: Any, world_path: str, world_revision: str) -> dict[str, Any]:
     # Player markers describe the saved positions at map-open time. They do not
     # authorize edits or need to share the older villager scan's revision.
-    result, revision = _read(service, world_path, service._map_players)
-    return {"map_players": result, "world_revision": revision, "snapshot_stale": revision != world_revision}
+    (map_revision, result), revision = _read(service, world_path, lambda db: (service._map_revision(db), service._map_players(db)))
+    return {"map_players": result, "world_revision": revision, "map_revision": map_revision, "snapshot_stale": revision != world_revision}
 
 
 def detail(service: Any, world_path: str, identifier: str, revision: str, world_revision: str) -> dict[str, Any]:

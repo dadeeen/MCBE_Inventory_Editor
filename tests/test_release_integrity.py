@@ -12,9 +12,22 @@ from scripts.release_check import check_archive
 from scripts.runtime_layout import REQUIRED_RUNTIME_FILES
 
 
-def write_archive(path, *, extra_files=None, extra_members=(), member_modes=None, duplicate_manifest_entry=False, manifest_alias=None, manifest_override=None):
+def write_archive(
+    path,
+    *,
+    extra_files=None,
+    extra_members=(),
+    member_modes=None,
+    duplicate_manifest_entry=False,
+    manifest_alias=None,
+    manifest_override=None,
+    manifest_path="RELEASE_MANIFEST.json",
+    omit=None,
+):
     """Construct ZIPs independently of the release builder and manifest writer."""
     files = {name: b"runtime" for name in REQUIRED_RUNTIME_FILES}
+    if omit:
+        files.pop(omit, None)
     files.update(extra_files or {})
     entries = [{"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()} for name, data in sorted(files.items())]
     if duplicate_manifest_entry:
@@ -40,7 +53,7 @@ def write_archive(path, *, extra_files=None, extra_members=(), member_modes=None
                     member.create_system = 3
                     member.external_attr = member_modes[name] << 16
                 archive.writestr(member, data)
-            archive.writestr("pkg/RELEASE_MANIFEST.json", json.dumps(manifest))
+            archive.writestr(f"pkg/{manifest_path}", json.dumps(manifest))
             for info, data in extra_members:
                 archive.writestr(info, data)
 
@@ -50,6 +63,14 @@ def test_release_check_accepts_an_independently_constructed_valid_archive(tmp_pa
     write_archive(archive)
     assert check_archive(str(archive)) == 0
     assert check_archive(str(archive), windows_scan=True) == 1
+
+
+def test_archive_requires_manifest_at_package_root_and_offline_icons(tmp_path):
+    archive = tmp_path / "incomplete.zip"
+    write_archive(archive, manifest_path="static/RELEASE_MANIFEST.json")
+    assert check_archive(str(archive)) == 1
+    write_archive(archive, omit="static/item-icons.png")
+    assert check_archive(str(archive)) == 1
 
 
 def _scanner_files(binary=b"synthetic scanner", ending=b"\r\n"):
@@ -183,9 +204,25 @@ def test_release_check_reports_malformed_manifest_as_failure(tmp_path, manifest)
         "mcbe_editor/service.log.1",
         "static/diagnostic.JSONL.2026",
         "templates/.ENV.local",
+        "templates/.ENV.local/nested.json",
+        "static/Release_Manifest.json",
         "mcbe_editor/SETTINGS.JSON",
         "static/world_BACKUPS/player.bin",
         "mcbe_editor/DATA/player.bin",
+        "static/archive/db/000001.ldb",
+        "static/archive/db/000002.SST",
+        "static/archive/db/MANIFEST-000123",
+        "static/world_icon.jpeg",
+        "static/world_template_icon.png",
+        "static/world_resource_packs.json",
+        "static/archive/level.dat",
+        "templates/level.dat_old",
+        "static/levelname.txt",
+        "static/icon_sources.json",
+        "static/icon_index_cache.json",
+        "static/icon_index_contexts/context.json",
+        "static/cache/terrain.bin",
+        "mcbe_editor/cache/map-demo.stamp",
     ],
 )
 def test_release_gate_and_builder_exclude_rotated_logs_and_case_variant_state(tmp_path, relative):

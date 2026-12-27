@@ -46,7 +46,7 @@ def test_frontend_item_browser_controller_autocomplete_applies_detail_selection(
                     },
                     browserItems: () => [],
                 },
-                getItemEmoji: id => id === "minecraft:apple" ? "🍎" : "□",
+                getItemFallback: id => id === "minecraft:apple" ? 4 : 0,
                 getItemIconMeta: id => id === "minecraft:apple" ? { url: "/api/icons/apple" } : null,
                 getItemIconTint: id => id === "minecraft:apple" ? "#c06040" : "",
                 getItemAvailability: id => id === "minecraft:apple" ? { key: "creative", label: "Kreativ" } : null,
@@ -61,7 +61,7 @@ def test_frontend_item_browser_controller_autocomplete_applies_detail_selection(
             assert.strictEqual(rows.length, 1);
             assert.strictEqual(JSON.stringify(rows[0].icon), JSON.stringify({
                 iconUrl: "/api/icons/apple",
-                fallbackIcon: "🍎",
+                fallbackIcon: 4,
                 iconTint: "#c06040",
             }));
             assert.strictEqual(JSON.stringify(rows[0].availability), JSON.stringify({ key: "creative", label: "Kreativ" }));
@@ -375,7 +375,7 @@ def test_frontend_item_browser_controller_applies_detail_but_keeps_bulk_as_draft
                     browserCountText: ({ count, categoryLabel, sortMode }) => `${count}:${categoryLabel}:${sortMode}`,
                     browserEmptyHtml: () => "empty",
                 },
-                getItemEmoji: () => "🍎",
+                getItemFallback: () => 4,
                 getItemIconMeta: () => ({ url: "/icons/apple.png" }),
                 getItemAvailability: id => id === "minecraft:apple" ? { key: "creative", label: "Kreativ" } : null,
                 onDetailItemChanged: id => changed.push(id),
@@ -436,6 +436,7 @@ def test_frontend_item_browser_controller_renders_in_chunks_with_load_more() -> 
                 document: { addEventListener() {} },
                 Event: function Event(type, options = {}) { this.type = type; this.options = options; },
             };
+            vm.runInNewContext(fs.readFileSync("static/html_utils.js", "utf8"), context);
             vm.runInNewContext(fs.readFileSync("static/item_browser_logic.js", "utf8"), context, { filename: "static/item_browser_logic.js" });
             vm.runInNewContext(fs.readFileSync("static/item_browser_controller.js", "utf8"), context, { filename: "static/item_browser_controller.js" });
 
@@ -492,7 +493,7 @@ def test_frontend_item_browser_controller_renders_in_chunks_with_load_more() -> 
                 elements: { overlay, grid, searchInput, count, bulkInput: element(), bulkBrowserButton: element() },
                 itemBrowserLogic: context.window.MCBEItemBrowserLogic,
                 getItemsDb: () => itemsDb,
-                getItemEmoji: () => "📦",
+                getItemFallback: () => 0,
                 getItemIconMeta: () => null,
                 documentObj: fakeDocument,
             });

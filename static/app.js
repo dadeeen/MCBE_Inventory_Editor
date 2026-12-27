@@ -173,7 +173,8 @@ function getVillagerController() {
         const api = window.MCBEVillagerApi.createVillagerApiClient({ fetchFn: fetch, withCsrf, parseJsonResponse, buildErrorMessage });
         villagerController = window.MCBEVillagerController.createVillagerController({
             doc: document, api,
-            savedVariantNames: itemCatalog.savedVariantNames,
+            mapPreference: window.MCBEMapLayers.viewPreference(browserStorageKeys.villagerView),
+            createScanCatalog: itemCatalog.forScan,
             getWorldPath: () => worldPath,
             getWorldLabel: () => worldNameEl?.textContent || selectedWorld?.name || worldPath,
             getSelectedPlayerKey: () => currentPlayerKey,
@@ -206,13 +207,16 @@ function renderStoragePanel() {
     if (!storageController) {
         const api = window.MCBEPlayerApi.createPlayerApiClient({ fetchFn: fetch, withCsrf, parseJsonResponse, buildErrorMessage });
         storageController = window.MCBEStorage.create({
-            scan: (path, options) => api.readWorld("/api/storage/scan", { world_path: path }, options),
+            mapPreference: window.MCBEMapLayers.viewPreference(browserStorageKeys.storageView),
+            scan: (path, options) => api.readWorld("/api/storage/scan", { world_path: path, refresh: options?.refresh || undefined }, options),
+            loadItem: (payload, options) => api.readWorld("/api/storage/item", payload, options),
+            inspector: slotInspectorController,
             loadTerrain: (payload, options) => api.readWorld("/api/map/terrain", payload, options),
             loadLayer: (path, options) => api.readWorld("/api/villagers/scan", { world_path: path, map_only: true }, options),
             getWorld: () => ({ path: worldPath, label: worldNameEl?.textContent || selectedWorld?.name || "" }),
             getPlayers: () => players.map(p => ({ ...p, label: window.MCBEPlayerViewModels.playerLabel(p) })),
             getPlayerKey: () => currentPlayerKey,
-            itemCatalog, buildErrorMessage, copyTextToClipboard,
+            createScanCatalog: itemCatalog.forScan, buildErrorMessage, copyTextToClipboard,
         });
     }
     storageController.activate();
@@ -1113,6 +1117,7 @@ function getPlayerLoadApp() {
                 setWorkflowView,
                 getActiveWorkflowView: () => activeWorkflowView,
                 loadLocalIconIndex,
+                renderIconHints: () => iconSourcesController.renderIconHints(),
                 renderStatsForm,
                 setStatsProtectionUI,
                 buildGrids,
@@ -1189,6 +1194,8 @@ const iconSourcesController = window.MCBEIconSourcesController.createInventoryIc
         renderDataSourcePanels();
         renderStatusCenter();
         getInventoryGridController().refreshIcons();
+        storageController?.refreshIcons();
+        itemBrowserController.refreshIcons();
         updateDetailPreview();
         specialItemEditor.refreshPreview();
     },

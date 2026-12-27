@@ -160,13 +160,17 @@ def test_tier_edits_preserve_offers_prices_usage_and_profession_byte_exact(sourc
     original_experience = TIER_EXPERIENCE[source_tier] + 2
     db, key = career_db(career_tag(tier=source_tier, experience=original_experience))
     before = nbt.load(db.records[key], **LOAD_KWARGS).tag
+    row = scan_villagers(db)["villagers"][0]
+    detail = load_villager_detail(db, row["id"], row["revision"])
+    expected = detail["career"]["tiers"][target_tier]["target_experience"]
     plan = prepare(db, {"trade_tier": target_tier})
     if source_tier == target_tier:
+        assert expected == original_experience
         assert not plan.writes and plan.summary["unchanged"] == 1
         return
     after = nbt.load(plan.writes[key], **LOAD_KWARGS).tag
     assert after["TradeTier"].py_data == target_tier
-    assert after["TradeExperience"].py_data == (1 if target_tier == 0 else TIER_EXPERIENCE[target_tier])
+    assert after["TradeExperience"].py_data == expected == (1 if target_tier == 0 else TIER_EXPERIENCE[target_tier])
     for name in set(before) - {"TradeTier", "TradeExperience"}:
         assert before[name].save_to() == after[name].save_to(), name
     assert plan.rows[0]["after"]["trade_count"] == plan.rows[0]["before"]["trade_count"] == 5

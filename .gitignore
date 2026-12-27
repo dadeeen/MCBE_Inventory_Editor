@@ -82,7 +82,7 @@ player_raw_export_index.json
 dist/
 /wheels/
 RELEASE_MANIFEST.json
-*.zip
+*.[zZ][iI][pP]
 !tests/fixtures/public_scanner_world.zip
 
 # Local Playwright CLI artifacts
@@ -94,10 +94,8 @@ playwright-report/
 /.agents/
 /.claude/
 /.codex/
-agents.md
-agents.override.md
-AGENTS.md
-AGENTS.override.md
+[aA][gG][eE][nN][tT][sS].[mM][dD]
+[aA][gG][eE][nN][tT][sS].[oO][vV][eE][rR][rR][iI][dD][eE].[mM][dD]
 
 # Local IDE state
 /.idea/
@@ -105,12 +103,34 @@ AGENTS.override.md
 
 # Private Bedrock worlds / fixture staging
 fixtures/private/
-*.mcworld
-*.mcpack
-*.mcaddon
-Sample-World.zip
-*.private.fixture.zip
-*.metadata-sanitized.zip
+# Bedrock world data and local icon caches, including case-sensitive checkouts
+**/[dD][bB]/*
+!tests/fixtures/worlds/SmokeWorld/db/.gitkeep
+[bB][eE][hH][aA][vV][iI][oO][rR]_[pP][aA][cC][kK][sS]/
+[rR][eE][sS][oO][uU][rR][cC][eE]_[pP][aA][cC][kK][sS]/
+[wW][oO][rR][lL][dD]_[iI][cC][oO][nN].[jJ][pP][eE][gG]
+[wW][oO][rR][lL][dD]_[iI][cC][oO][nN].[pP][nN][gG]
+[wW][oO][rR][lL][dD]_[tT][eE][mM][pP][lL][aA][tT][eE]_[iI][cC][oO][nN].[jJ][pP][eE][gG]
+[wW][oO][rR][lL][dD]_[tT][eE][mM][pP][lL][aA][tT][eE]_[iI][cC][oO][nN].[pP][nN][gG]
+[wW][oO][rR][lL][dD]_[bB][eE][hH][aA][vV][iI][oO][rR]_[pP][aA][cC][kK][sS].[jJ][sS][oO][nN]
+[wW][oO][rR][lL][dD]_[rR][eE][sS][oO][uU][rR][cC][eE]_[pP][aA][cC][kK][sS].[jJ][sS][oO][nN]
+[wW][oO][rR][lL][dD]_[bB][eE][hH][aA][vV][iI][oO][rR]_[pP][aA][cC][kK]_[hH][iI][sS][tT][oO][rR][yY].[jJ][sS][oO][nN]
+[wW][oO][rR][lL][dD]_[rR][eE][sS][oO][uU][rR][cC][eE]_[pP][aA][cC][kK]_[hH][iI][sS][tT][oO][rR][yY].[jJ][sS][oO][nN]
+[vV][aA][lL][iI][dD]_[kK][nN][oO][wW][nN]_[pP][aA][cC][kK][sS].[jJ][sS][oO][nN]
+*.[lL][dD][bB]
+*.[sS][sS][tT]
+[lL][eE][vV][eE][lL].[dD][aA][tT]
+[lL][eE][vV][eE][lL].[dD][aA][tT]_[oO][lL][dD]
+[lL][eE][vV][eE][lL][nN][aA][mM][eE].[tT][xX][tT]
+!tests/fixtures/worlds/SmokeWorld/levelname.txt
+[tT][eE][rR][rR][aA][iI][nN].[bB][iI][nN]
+*.[sS][tT][aA][mM][pP]
+[iI][cC][oO][nN]_[sS][oO][uU][rR][cC][eE][sS].[jJ][sS][oO][nN]
+[iI][cC][oO][nN]_[iI][nN][dD][eE][xX]_[cC][aA][cC][hH][eE].[jJ][sS][oO][nN]
+[iI][cC][oO][nN]_[iI][nN][dD][eE][xX]_[cC][oO][nN][tT][eE][xX][tT][sS]/
+*.[mM][cC][wW][oO][rR][lL][dD]
+*.[mM][cC][pP][aA][cC][kK]
+*.[mM][cC][aA][dD][dD][oO][nN]
 
 # Vendored upstream assets when staged locally
 /vendor

@@ -7,6 +7,7 @@ def test_unknown_damage_is_shown_without_clamping_or_invented_remaining_durabili
     run_node(r"""
         const assert = require('node:assert/strict');
         global.window = global;
+        require('./static/html_utils.js');
         require('./static/slot_display.js');
         const display = MCBESlotDisplay;
         for (const damage of [-7, 40000]) {
@@ -97,7 +98,7 @@ def test_frontend_slot_display_detail_preview_and_quick_subtitle_html() -> None:
             const display = context.window.MCBESlotDisplay;
             assert.strictEqual(
                 display.detailPreviewIconHtml({ isEmpty: false, iconUrl: 'textures/<bad>.png?x="y"' }),
-                '<img src="textures/&lt;bad&gt;.png?x=&quot;y&quot;" alt="" loading="lazy" data-icon-fallback="□">',
+                '<img src="textures/&lt;bad&gt;.png?x=&quot;y&quot;" alt="" draggable="false" loading="lazy" data-icon-fallback="0">',
             );
             assert.strictEqual(
                 display.detailPreviewIconHtml({ isEmpty: true, fallbackIcon: "<>" }),
@@ -105,7 +106,7 @@ def test_frontend_slot_display_detail_preview_and_quick_subtitle_html() -> None:
             );
             assert.strictEqual(
                 display.detailPreviewIconHtml({ fallbackIcon: "<>" }),
-                "<span>&lt;&gt;</span>",
+                '<span class="item-pixel" aria-hidden="true" style="background-position:0% 0%"></span>',
             );
 
             const quick = display.slotQuickSubtitleHtml({
@@ -185,7 +186,7 @@ def test_frontend_slot_display_detail_preview_model_and_applier() -> None:
             assert.strictEqual(model.loreText, "Lore A · Lore B");
             assert.strictEqual(model.loreVisible, true);
             assert.strictEqual(model.enchantmentsText, "✨ Schärfe 2 · Haltbarkeit 1 +1");
-            assert.ok(model.iconHtml.includes("&lt;&gt;"));
+            assert.ok(model.iconHtml.includes("background-position:0% 0%"));
 
             // Nicht-blockierender Vanilla-Hinweis bei inkompatiblen Kombinationen.
             const conflictModel = display.detailPreviewModel({

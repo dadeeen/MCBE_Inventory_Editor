@@ -144,6 +144,29 @@ def test_content_token_rejects_a_cached_table_without_file_identity(tmp_path):
         reader.close()
 
 
+@pytest.mark.parametrize("change", ["current", "manifest", "none"])
+def test_missing_unopened_table_only_signals_world_change_after_compaction(tmp_path, change):
+    current = tmp_path / "CURRENT"
+    manifest = tmp_path / "MANIFEST-000001"
+    current.write_text(manifest.name + "\n", encoding="utf-8")
+    manifest.write_bytes(_log_record(_varint(_TAG_LOG_NUMBER) + _varint(5) + _new_file_edit(3, b"a", b"z")))
+    table = tmp_path / "000003.ldb"
+    table.write_bytes(b"table")
+    reader = ReadonlyLevelDbAdapter(str(tmp_path), hold_tables=False)
+    try:
+        if change == "current":
+            current.write_text("MANIFEST-000002\n", encoding="utf-8")
+        elif change == "manifest":
+            with manifest.open("ab") as handle:
+                handle.write(_log_record(_varint(_TAG_LOG_NUMBER) + _varint(6)))
+        table.unlink()
+        with pytest.raises(FileNotFoundError if change == "none" else WorldChangedWhileReadingError):
+            reader.content_token()
+        assert reader._content_token is None
+    finally:
+        reader.close()
+
+
 def test_content_token_changes_exactly_when_a_file_the_reader_uses_changes(tmp_path):
     db_path = tmp_path / "db"
     db_path.mkdir()

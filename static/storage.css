@@ -56,8 +56,11 @@
 .storage-icon { display: inline-flex; width: 20px; height: 20px; flex-shrink: 0; align-items: center; justify-content: center; font-size: 16px; }
 .storage-icon img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .storage-summary { min-height: 48px; gap: 4px 17px; font-size: .8rem; flex-wrap: wrap; margin-block: 4px; }
-.storage-summary strong { margin-right: auto; color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.storage-summary label { cursor: pointer; color: var(--text-secondary); font-size: .78rem; margin: 0; gap: 7px; }
+.storage-summary strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+#storageOtherDimensions { display: contents; }
+#storageOtherDimensions button { color: var(--primary); }
+#storageOtherDimensions button:hover { border-color: currentColor; }
+.storage-summary label { cursor: pointer; color: var(--text-secondary); font-size: .78rem; margin: 0 0 0 auto; gap: 7px; }
 .storage-summary input { accent-color: var(--primary); height: 16px; width: 16px; }
 .storage-summary button, #storageBack { font-size: .78rem; min-height: 32px; }
 #storageSplit { display: grid; gap: clamp(14px, 2vw, 26px); grid-template-columns: minmax(0, 1fr) minmax(364px, .94fr); align-items: start; }
@@ -93,24 +96,96 @@
 #storageDetail h3 { font-size: 1rem; overflow-wrap: anywhere; }
 #storageCopy { padding: 8px; flex-shrink: 0; }
 #storageDetailNotice { color: var(--text-primary); margin-top: 12px; }
-#storageSlots { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: clamp(2px, .28vw, 5px); margin-top: 17px; }
-#storageSlots > * {
+#storageSlots, .storage-contents { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: clamp(2px, .28vw, 5px); margin-top: 17px; }
+#storageSlots > *, .storage-contents > * {
     display: grid; padding: 0; place-items: center; aspect-ratio: 1; position: relative; min-width: 0; border: 1px solid var(--card-border);
     background-color: var(--slot-bg, var(--bg-main)); border-radius: 5px; container-type: inline-size;
 }
-#storageSlots button { color: var(--text-secondary); font: inherit; cursor: pointer; }
+#storageSlots button, .storage-contents button { color: var(--text-secondary); font: inherit; cursor: pointer; }
+:is(#storageSlots, .storage-contents) .enchanted { background-image: linear-gradient(145deg, #a16eff36, transparent 60%); }
+:is(#storageSlots, .storage-contents) .enchanted::after {
+    content: "✦"; position: absolute; top: 3%; left: 7%; color: #dec3ff; text-shadow: 0 1px 2px #25114e;
+    font-size: clamp(10px, 32cqw, 17px); line-height: 1.1;
+}
 #storageSlots > :nth-child(n+28):nth-child(-n+36) { margin-top: 6px; }
-#storageSlots .storage-icon { width: 76%; height: 76%; font-size: 53cqw; }
-#storageSlots b { position: absolute; right: 2px; bottom: 1px; color: white; text-shadow: 0 1px 3px #000, 1px 0 2px #000, -1px 0 2px #000; font-size: clamp(10px, 30cqw, 15px); }
+#storageSlots .storage-icon, .storage-contents .storage-icon { width: 76%; height: 76%; font-size: 53cqw; }
+#storageSlots b, .storage-contents b { position: absolute; right: 2px; bottom: 1px; color: white; text-shadow: 0 1px 3px #000, 1px 0 2px #000, -1px 0 2px #000; font-size: clamp(10px, 30cqw, 15px); }
 #storageSlots button.match, .storage-inside .match { background: var(--accent-bg); border-color: var(--primary); }
 #storageSlots button[aria-pressed="true"] { outline: 2px solid var(--primary); outline-offset: -2px; }
 #storageSlots button:focus-visible { outline-offset: 1px; }
 #storageItem { margin-top: 13px; color: var(--text-secondary); overflow-wrap: anywhere; }
 #storageItem:empty { margin: 0; }
-.storage-item-heading > .storage-icon { width: 34px; height: 34px; font-size: 26px; }
-.storage-item-heading b { margin-left: auto; color: var(--text-primary); flex-shrink: 0; }
-.storage-inside { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 10px; }
+#storageItem:has(.storage-item-heading) {
+    border-top: 1px solid var(--card-border); padding-top: 13px; min-height: 100px;
+    container-type: inline-size;
+}
+.storage-item-heading > .storage-icon, #storageInspectorIcon .storage-icon { width: 42px; height: 42px; font-size: 32px; }
+.storage-item-heading > span:not(.storage-icon) { min-width: 0; flex: 1; }
+.storage-item-heading strong, .storage-id { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.storage-item-heading strong { font-size: .96rem; }
+.storage-item-heading small { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#storageItemDetails { flex-shrink: 0; min-height: 38px; }
+#storageItemDetails[aria-busy="true"] { opacity: .6; cursor: wait; }
+.storage-durability { height: 9px; width: min(20cqw, 84px); accent-color: var(--primary); }
+.storage-durability.low { accent-color: #ec9743; }
+.storage-inside, .storage-enchants { display: flex; gap: 5px; margin-top: 10px; }
+.storage-inside > *, .storage-enchants > * { white-space: nowrap; flex-shrink: 0; }
 .storage-inside > span { display: flex; align-items: center; gap: 5px; padding: 3px 6px; border: 1px solid var(--card-border); border-radius: 5px; font-size: .76rem; }
+.storage-chip-level {
+    color: #dec8ff; background: #ad7aff1c; border: 1px solid #ad7aff40; font: inherit;
+    font-size: .76rem; font-weight: 600; padding: 5px 8px; border-radius: 6px;
+}
+:root[data-theme="light"] .storage-chip-level { color: #603094; }
+.storage-extra { cursor: pointer; min-width: 38px; }
+@container (max-width: 435px) {
+    .storage-wear-label { display: none; }
+}
+@container (max-width: 350px) {
+    .storage-item-heading { gap: 7px; }
+    .storage-item-heading > .storage-icon { width: 32px; height: 32px; }
+    .storage-item-heading strong { font-size: .87rem; }
+    #storageItemDetails { padding-inline: 8px; }
+}
+@container (max-width: 285px) {
+    .storage-item-heading > .storage-icon { display: none; }
+}
+.storage-inspector:has(#inspectorTabOverview[aria-selected="true"]) {
+    width: min(458px, calc(100vw - 24px)); height: fit-content; max-height: 90dvh;
+}
+.storage-inspector .inspector-body { flex-basis: auto; }
+.storage-inspector .inspector-header { align-items: center; gap: 12px; }
+.storage-inspector .inspector-header h2 { font-size: 1.05rem; }
+.storage-inspector .inspector-header p { overflow-wrap: anywhere; max-height: 3em; overflow-y: auto; }
+.storage-inspector .inspector-tabs button { font-size: .85rem; }
+.storage-inspector .inspector-footer { flex-wrap: nowrap; }
+.storage-inspector .inspector-footer button { flex-shrink: 0; }
+.storage-inspector #itemInspectorCopyStatus { text-align: center; overflow-wrap: anywhere; }
+.storage-inspector #inspectorOverview { overflow-wrap: anywhere; font-size: .87rem; }
+.storage-properties { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 0; }
+.storage-properties dd { margin: 0; text-align: right; color: var(--text-secondary); }
+.storage-properties progress { grid-column: 1 / -1; width: 100%; }
+.storage-enchantment, .storage-item-id { display: flex; gap: 8px; align-items: center; min-height: 34px; }
+.storage-enchantment::before { content: "✦"; color: var(--nbt-structure); }
+.storage-enchantment b { margin-left: auto; padding: 2px 6px; min-width: 34px; text-align: center; }
+.storage-page summary { cursor: pointer; padding: 8px 0; color: var(--primary); }
+.storage-page p, .storage-lore { white-space: pre-wrap; line-height: 1.5; }
+.storage-lore { color: var(--nbt-structure); }
+.storage-item-id { font-size: .77rem; justify-content: space-between; color: var(--text-secondary); }
+.storage-item-id:not(:first-child) { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.storage-item-id code { background: none; color: inherit; text-align: right; }
+.storage-contents button:hover { border-color: var(--primary); }
+.storage-contents + .hint-text:not(:empty) { margin-top: 10px; }
+@media (max-width: 600px) {
+    .storage-inspector:has(#inspectorTabOverview[aria-selected="true"]) {
+        width: 100vw; margin: auto 0 0; border-radius: 16px 16px 0 0;
+    }
+}
+@media (max-height: 440px) {
+    .storage-inspector:has(#inspectorTabOverview[aria-selected="true"]) { max-height: 100dvh; }
+    .storage-inspector .inspector-header, .storage-inspector .inspector-footer { padding: 6px 12px; }
+    .storage-inspector .inspector-header :is(h2, p) { line-height: 1.3; max-height: 1.3em; }
+    .storage-inspector .inspector-body { padding: 10px 12px; }
+}
 .storage-empty { padding: 50px 10px; text-align: center; color: var(--text-secondary); }
 #storageBack { display: none; }
 

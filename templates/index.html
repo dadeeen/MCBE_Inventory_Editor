@@ -443,7 +443,7 @@
                         <div class="tip-item"><strong>{{ t("Sicher speichern:") }}</strong> {{ t("Vor jedem Speichervorgang wird automatisch ein ZIP-Backup der Welt erstellt.") }}</div>
                         <div class="tip-item"><strong>{{ t("WYSIWYG-Bedienung:") }}</strong> {{ t("Slots anklicken, per Drag & Drop verschieben oder mit") }} <code>Strg</code> {{ t("mehrfach auswählen.") }}</div>
                         <div class="tip-item icon-hint-tip" id="emptyStateIconHint" style="display:none;">
-                            <strong>{{ t("Item-Icons (optional):") }}</strong> {{ t("Es sind noch keine Icons eingerichtet — die App zeigt Ersatzsymbole. Vanilla-Icons lassen sich jederzeit laden, auch ohne geladene Welt.") }}
+                            <strong>{{ t("Item-Icons (optional):") }}</strong> {{ t("150 Items haben eigene Pixel-Icons. Weitere zeigen einen neutralen Platzhalter. Du kannst jederzeit Vanilla-Icons laden.") }}
                             <div class="inline-actions">
                                 <button id="btnEmptyStateVanillaIcons" class="btn btn-secondary btn-sm" type="button">{{ t("Vanilla-Icons laden") }}</button>
                             </div>
@@ -1153,6 +1153,7 @@
 
     <dialog id="slotInspectorPanel" class="item-inspector" aria-labelledby="slotInspectorTitle">
         <header class="inspector-header">
+            <span id="storageInspectorIcon" hidden></span>
             <div><span class="panel-kicker">{{ t("Item-Inspektor · Nur lesen") }}</span><h2 id="slotInspectorTitle"></h2><p id="itemInspectorLocation"></p></div>
             <button id="btnCloseSlotInspector" class="btn btn-secondary btn-sm" type="button" autofocus>{{ t("Schließen") }}</button>
         </header>
@@ -1186,7 +1187,12 @@
                 <p class="inspector-source"></p><button id="itemInspectorCopyJson" class="btn btn-secondary btn-sm" type="button">{{ t("JSON-Ansicht kopieren") }}</button><pre id="itemInspectorJson"></pre>
             </section>
         </div>
-        <footer class="inspector-footer"><span id="itemInspectorCopyStatus" role="status"></span><button id="btnCopySlotInspector" class="btn-text" type="button" title="{{ t('Enthält Spielerbezeichnung und lokalen Weltpfad.') }}">{{ t("Diagnose mit Kontext kopieren") }}</button></footer>
+        <footer class="inspector-footer">
+            <button type="button" class="btn btn-secondary btn-sm" id="storageItemPrevious" hidden>{{ t("Zurück") }}</button>
+            <span id="itemInspectorCopyStatus" role="status"></span>
+            <button type="button" class="btn btn-secondary btn-sm" id="storageItemNext" hidden>{{ t("Weiter") }}</button>
+            <button id="btnCopySlotInspector" class="btn-text" type="button" title="{{ t('Enthält Spielerbezeichnung und lokalen Weltpfad.') }}">{{ t("Diagnose mit Kontext kopieren") }}</button>
+        </footer>
     </dialog>
 
     <dialog id="specialItemDialog" class="special-editor" aria-labelledby="specialItemTitle" aria-describedby="specialItemNote">
@@ -1253,7 +1259,7 @@
                     <span class="first-run-todo-mark" data-role="mark" aria-hidden="true">○</span>
                     <div class="first-run-todo-text">
                         <strong>{{ t("Item-Icons laden") }}</strong>
-                        <span>{{ t("Verwendet vorhandene Vanilla-Icons und lädt bei Bedarf Texturen von Mojang. Für fehlende Icons zeigt der Editor Ersatzsymbole.") }}</span>
+                        <span>{{ t("Verwendet vorhandene Vanilla-Icons und lädt bei Bedarf Texturen von Mojang. Lücken füllt der Editor mit eigenen Icons oder Platzhaltern.") }}</span>
                         <span class="first-run-todo-state" data-role="state" aria-live="polite"></span>
                         <details class="tool-details first-run-todo-details" data-role="details" hidden>
                             <summary>{{ t("Details anzeigen") }}</summary>
@@ -1641,6 +1647,7 @@
     <script src="{{ url_for('static', filename='villager_view.js') }}"></script>
     <script src="{{ url_for('static', filename='villager_controller.js') }}"></script>
     <script src="{{ url_for('static', filename='storage_map.js') }}"></script>
+    <script src="{{ url_for('static', filename='storage_item.js') }}"></script>
     <script src="{{ url_for('static', filename='storage.js') }}"></script>
     <script src="{{ url_for('static', filename='presence_view.js') }}"></script>
     <script src="{{ url_for('static', filename='restore_review.js') }}"></script>

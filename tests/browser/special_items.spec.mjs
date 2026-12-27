@@ -77,8 +77,21 @@ test("bundle contents hide positions and keyboard copies enforce total capacity"
   await page.locator('#slotContextMenu [data-action="special"]').click();
   const dialog = page.locator("#specialItemDialog");
   await expect(dialog.locator(".special-slot-number")).toHaveCount(0);
+  const diamond = dialog.locator('[data-special-slot="9"] .item-pixel');
+  await expect(diamond).toBeVisible();
+  await expect(diamond).not.toHaveCSS("background-position", "0% 0%");
+  await dialog.locator('[data-special-slot="9"]').focus();
+  await page.route("**/api/icons/test-diamond", route => route.fulfill({
+    contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="cyan" d="M8 1 15 8 8 15 1 8Z"/></svg>',
+  }));
+  await page.route("**/api/icons/status*", route => route.fulfill({ json: {
+    success: true, icons: { "minecraft:diamond": { url: "/api/icons/test-diamond" } }, count: 1, warnings: [], sources: [],
+  } }));
+  await page.evaluate(() => loadLocalIconIndex({ rescan: false }));
+  await expect(dialog.locator('[data-special-slot="9"] img')).toBeVisible();
+  await expect(dialog.locator('[data-special-slot="9"]')).toBeFocused();
   if (process.env.MCBE_QA_SPECIAL_DIR) await dialog.screenshot({ path: `${process.env.MCBE_QA_SPECIAL_DIR}/bundle-copy-mobile.png` });
-  await dialog.locator('[data-special-slot="9"]').focus(); await page.keyboard.press("Control+c");
+  await page.keyboard.press("Control+c");
   await dialog.getByRole("button", { name: "Item hinzufügen", exact: true }).focus(); await page.keyboard.press("Control+v");
   await expect(dialog).toContainText("64 / 64 Gewichtseinheiten");
   await dialog.getByRole("button", { name: "Item hinzufügen", exact: true }).focus(); await page.keyboard.press("Control+v");

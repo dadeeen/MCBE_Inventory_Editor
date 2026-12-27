@@ -6,7 +6,13 @@
 [![Lizenz: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.12–3.14](https://img.shields.io/badge/Python-3.12%E2%80%933.14-blue.svg)](#lokaler-windows-start)
 
-Ein lokaler Webeditor für Minecraft Bedrock mit Inventar, Endertruhe, Effekten, Fähigkeiten, Spielerwerten, Lagersuche, Dorfbewohnern und experimentellen Mounts.
+Bearbeite **Inventar, Ausrüstung und Endertruhe** deiner Minecraft-Bedrock-Spieler lokal im Browser oder in der Windows-App. Mit der [Geländekarte](#karten) findest du Lager und Dorfbewohner.
+
+| [Inventar](#items-und-behälter-bearbeiten) | [Lagerkarte](#lager) |
+| --- | --- |
+| [![Diamantrüstung und eine verzauberte Spitzhacke im Inventareditor](docs/assets/editor-inventory.png)](docs/assets/editor-inventory.png) | [![Lagerorte auf der Geländekarte und der Inhalt einer Doppelkiste](docs/assets/editor-storage.png)](docs/assets/editor-storage.png) |
+
+Die Bilder zeigen erfundene Beispieldaten und die mitgelieferten Icons. Klicke auf ein Bild, um es zu vergrößern.
 
 Über das Zahnrad oben rechts wählst du die Sprache (Deutsch oder Englisch) und das Farbschema.
 
@@ -15,10 +21,6 @@ Dies ist ein inoffizielles Community-Projekt. Es ist weder mit Mojang Studios od
 > **Vor jeder Bearbeitung:** Beende Minecraft oder den Bedrock-Server und erstelle eine vollständige, unabhängige Kopie der Welt. Behalte diese Kopie, bis die bearbeitete Welt in Minecraft geprüft wurde. App-Backups sind nur eine zusätzliche Schutzschicht.
 
 Der Editor ist für die lokale Nutzung und vertrauenswürdige Heimnetze gedacht. Stelle ihn nicht direkt ins öffentliche Internet.
-
-[![Weltauswahl und Sicherheitsstatus](docs/assets/editor-overview.png)](docs/assets/editor-overview.png)
-
-[![Beispielinventar](docs/assets/editor-inventory.png)](docs/assets/editor-inventory.png)
 
 ## Download → Backup → Start
 
@@ -36,9 +38,11 @@ Beide Windows-ZIPs und das Docker-Image enthalten einen nur lesenden Rust-Helfer
 
 ### Assistent für Item-Daten und Icons
 
-Du kannst sofort eine Welt öffnen. Der Editor bringt Item-Daten mit und zeigt für fehlende Icons Ersatzsymbole. Mit **Assistent öffnen** unter der Weltenliste kannst du die Daten online abgleichen und Änderungen direkt speichern.
+Du kannst sofort eine Welt öffnen. Der Editor enthält die Item-Daten und 150 eigene Pixel-Icons. Texturen aus Resource-Packs und dem Vanilla-Download haben Vorrang. Für Items ohne passendes Bild erscheint ein neutraler Platzhalter. Mit **Assistent öffnen** unter der Weltenliste kannst du die Daten online abgleichen und Änderungen direkt speichern.
 
 Für eine Vorschau wähle **Werkzeuge → Item-Daten → Update-Vorschau**. Der Editor prüft nur auf Anfrage online. Die Vorschau zeigt, was sich im Editor ändert. Unter **Details anzeigen** siehst du auch Ergänzungen in der gespeicherten Datei, die schon durch die mitgelieferten Daten aktiv waren.
+
+[![Weltauswahl mit Ordnernamen und dem Assistenten für Item-Daten](docs/assets/editor-overview.png)](docs/assets/editor-overview.png)
 
 ## Warum es dieses Projekt gibt
 
@@ -284,19 +288,31 @@ Spielerexporte enthalten nicht anonymisierte Daten. Behandle sie als privat und 
 
 ## Lager
 
-Öffne **Lager** nach der Weltwahl, auch ohne ausgewählten Spieler. Die Liste durchsucht platzierte Kisten, Doppelkisten, Fässer und Shulkerkisten über alle Dimensionen. Suche nach Namen, einer genauen Item-ID wie `minecraft:diamond` oder Koordinaten wie `-20 64 54`. Ein Klick auf ein Item über der Liste filtert nach seiner ID. Die **Karte** zeigt jeweils eine Dimension. Wähle eine Markierung, um Inhalt und Koordinaten zu sehen.
+Öffne **Lager** nach der Weltwahl, auch ohne ausgewählten Spieler. Die Liste durchsucht platzierte Kisten, Doppelkisten, Fässer und Shulkerkisten über alle Dimensionen. Suche nach Namen, einer genauen Item-ID wie `minecraft:diamond` oder Koordinaten wie `-20 64 54`. Ein Klick auf ein Item über der Liste filtert nach seiner ID. Die **Karte** zeigt jeweils eine Dimension. Bei Treffern in anderen Dimensionen kannst du neben der Trefferzahl direkt dorthin wechseln. Wähle eine Markierung, um Inhalt und Koordinaten zu sehen.
+
+Wähle einen belegten Platz, um Resthaltbarkeit und Verzauberungen zu sehen. **Details** öffnet die schreibgeschützte Ansicht mit weiteren Angaben wie der eigenen Itembeschreibung, Buchseiten, Behälterinhalt und NBT. Mit **Zurück** und **Weiter** wechselst du zwischen belegten Plätzen.
 
 Die Suche zählt auch den direkten Inhalt von Shulkerkisten und Bündeln im Lager. Deaktiviere **Nur mit Inhalt**, um leere Lager und noch nicht erzeugte Beute zu sehen. Ungewisse Kistenpaare bleiben getrennt. Bei unvollständigen Daten zählen nur lesbare Stapel. **Neu scannen** aktualisiert Lager, gespeicherte Spielerpositionen und Entfernungen. Die Welt bleibt unverändert.
 
 ## Karten
 
-Auf beiden Karten kannst du Lager, Dorfbewohner, Arbeitsplätze, Betten und Spieler ein- und ausblenden. Die Suche filtert die eigene Ansicht. Ebenen aus dem anderen Reiter laden beim ersten Einschalten die gespeicherten Positionen und zeigen die gewählte Dimension. Öffne den jeweiligen Reiter, um Inhalte zu prüfen oder Bewohner zu bearbeiten.
+**Lager** und **Dorfbewohner** öffnen ab 1.101 Pixeln Fensterbreite zuerst die Karte. In schmaleren Fenstern startest du mit der Liste. Der Editor merkt sich deine Wahl für jeden Reiter separat auf diesem Gerät. Nur sichtbare Karten laden Gelände.
+
+[![Dorf am Fluss mit Lagern, Dorfbewohnern und Spielerposition auf der Geländekarte](docs/assets/editor-map-de.png)](docs/assets/editor-map-de.png)
+
+Auf beiden Karten kannst du Lager, Dorfbewohner, Arbeitsplätze, Betten und Spieler ein- und ausblenden. Der Kartenausschnitt bleibt dabei gleich. Mit **Alle anzeigen** holst du alle Markierungen der aktiven Ebenen ins Bild.
+
+Die Suche filtert die eigene Ansicht. Ebenen aus dem anderen Reiter laden beim ersten Einschalten die gespeicherten Positionen und zeigen die gewählte Dimension. Öffne den jeweiligen Reiter, um Inhalte zu prüfen oder Bewohner zu bearbeiten.
 
 Weiße Zahlen stehen für Lager, grüne für Bewohner. Gelbe Zahlen fassen die eingeblendeten Betten und Arbeitsplätze zusammen. Spieler zählen separat. Wähle eine Gruppe zum Vergrößern. Bei übereinanderliegenden Punkten hilft die Auswahlliste mit Höhenangaben.
 
 **Gelände** zeigt das Höhenrelief der Oberwelt. Blau hebt Wasser hervor, Orangebraun typische Baumaterialien an der Oberfläche. Das gibt Hinweise auf Bebauung. Einzelne Häuser und schmale Flüsse können beim Herauszoomen verschwinden. Unbekannte Flächen bleiben durchsichtig. Beim Heranzoomen siehst du die Blockfarben der Oberfläche.
 
-Beide Karten teilen sich eine Übersicht im Arbeitsspeicher. Der erste Aufbau kann bei großen Welten ohne Rust länger dauern. Ist die Welt zu groß für die Übersicht, kannst du weiterhin bis zu den Blockfarben heranzoomen.
+[![Geländeübersicht mit Flüssen, bewaldeten Höhenzügen und 135 Dorfbewohnern in sieben Gruppen](docs/assets/editor-terrain-de.png)](docs/assets/editor-terrain-de.png)
+
+Beide Karten teilen sich die Geländeübersicht. Der Editor speichert die letzte Übersicht im Datenordner unter `cache/terrain.bin` und prüft beim Laden den Welt- und Datenbankstand. Du kannst die Datei bei geschlossenem Editor löschen. Der erste Aufbau kann bei großen Welten ohne Rust länger dauern. Ist die Welt zu groß für die Übersicht, kannst du weiterhin bis zu den Blockfarben heranzoomen.
+
+Hast du eine Welt mit einem externen Werkzeug überschrieben oder aus einer Sicherung wiederhergestellt, klicke auf **Neu scannen**. So aktualisierst du Gelände und Markierungen auch dann, wenn das Werkzeug Dateigrößen und Änderungszeiten beibehalten hat. Der Editor liest beim Verschieben der Karte nicht jedes Mal die komplette Datenbank.
 
 ## Dorfbewohner
 
@@ -304,9 +320,13 @@ Im Feld **Handelsangebot** findest du Items und Verzauberungen auf beiden Seiten
 
 **Arbeitsplätze** und **Betten** zeigen eindeutig zugeordnete, gespeicherte Positionen auf der Karte. Klicke auf eine Markierung, um den zugehörigen Bewohner zu öffnen. **Weitere Filter → Ohne Arbeitsplatz** zeigt erwachsene Berufstätige mit ausdrücklich leerer Zuordnung. Fehlende Dorfdaten gelten als unbekannt.
 
-Der Reiter **Dorfbewohner** durchsucht alle Dimensionen, auch ohne ausgewählten Spieler. **Karte anzeigen** berücksichtigt alle gefilterten Bewohner mit bekannter Position in der gewählten Dimension. Öffne eine Markierung per Klick oder mit Bild ↑ / ↓ und Enter. **Bereich auswählen** nutzt auch bei Gruppen die genauen X/Z-Koordinaten jedes Bewohners. Ziehe ein Rechteck, tippe zwei Ecken an oder setze beide Ecken mit Pfeiltasten und Enter. Das ersetzt die bisherige Auswahl. Spielermarkierungen zeigen gespeicherte Positionen. Benannte Regionen und Aliase bleiben im Editor.
+[![Dorfbewohner, Arbeitsplätze und Betten auf der Karte von Willow Bay](docs/assets/editor-villagers.png)](docs/assets/editor-villagers.png)
 
-Bearbeite Minecraft-Namen, Lebenspunkte und Vorräte. Lebenspunkte lassen sich für bis zu **1.000 Bewohner** gemeinsam ändern. Die experimentelle Berufs-/Stufenbearbeitung unterstützt erwachsene Vanilla-Dorfbewohner. Ein Berufswechsel setzt Angebote und Handelserfahrung zurück; ersetze den Arbeitsplatz in Minecraft wie in der Vorschau angegeben. Einzelne Handelsangebote, Ausrüstung und NBT-Rohdaten sind schreibgeschützt.
+Der Reiter **Dorfbewohner** durchsucht alle Dimensionen, auch ohne ausgewählten Spieler. Die Karte berücksichtigt alle gefilterten Bewohner mit bekannter Position in der gewählten Dimension. Öffne eine Markierung per Klick oder mit Bild ↑ / ↓ und Enter. **Bereich auswählen** nutzt auch bei Gruppen die genauen X/Z-Koordinaten jedes Bewohners. Ziehe ein Rechteck, tippe zwei Ecken an oder setze beide Ecken mit Pfeiltasten und Enter. Das ersetzt die bisherige Auswahl. Spielermarkierungen zeigen gespeicherte Positionen. Benannte Regionen und Aliase bleiben im Editor.
+
+Bearbeite Minecraft-Namen, Lebenspunkte und Vorräte. Lebenspunkte lassen sich für bis zu **1.000 Bewohner** gemeinsam ändern. Einzelne Handelsangebote, Ausrüstung und NBT-Rohdaten sind schreibgeschützt.
+
+Unter **Beruf und Handelsstufe** siehst du vor dem Speichern, wie sich die Handelserfahrung ändert und ab wie vielen XP die nächste Stufe beginnt. Diese experimentelle Funktion unterstützt erwachsene Vanilla-Dorfbewohner. Bei aktiven Behavior-Packs bleibt die Bearbeitung gesperrt und die Anzeige der nächsten Stufe entfällt. Ein Berufswechsel setzt Angebote und Handelserfahrung zurück. Ersetze den Arbeitsplatz in Minecraft wie in der Vorschau angegeben.
 
 Mit **Änderungen vormerken** sammelst du Änderungen für mehrere Dorfbewohner derselben Welt. Beim Spielerwechsel bleiben diese Vormerkungen erhalten. **Änderungen prüfen** zeigt für jeden Bewohner die bisherigen und die neuen Werte. Bei mehr als 50 Bewohnern kannst du den sichtbaren Bereich wechseln. Gespeichert werden immer alle Vormerkungen. Du kannst sie allein oder zusammen mit den Änderungen eines Spielers und seinen Reittieren speichern. Der Editor erstellt dafür ein gemeinsames Welt-Backup. Bei laufendem Server oder veränderter Welt bleibt der letzte Scan lesbar, die Bearbeitung ist gesperrt. Stoppe den Server und scanne erneut, bevor du Änderungen vornimmst.
 

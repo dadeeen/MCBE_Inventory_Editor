@@ -33,6 +33,7 @@ from .service_errors import (
     WriteOutcomeUnknownError,
     public_error_text,
 )
+from .terrain import MapRevisionChangedError
 
 # A running server compacts its database while the editor reads it; the next
 # attempt reads the new state. The generic hints about the world path would
@@ -44,7 +45,8 @@ WORLD_CHANGED_WHILE_READING_HINTS = (
 
 
 def _world_changed_response(exc: WorldChangedWhileReadingError, deps: PlayerRouteDeps):
-    return deps.api_error(exc, 409, code="world_changed_while_reading", hints=list(WORLD_CHANGED_WHILE_READING_HINTS))
+    extra = {"map_revision_changed": True} if isinstance(exc, MapRevisionChangedError) else None
+    return deps.api_error(exc, 409, code="world_changed_while_reading", hints=list(WORLD_CHANGED_WHILE_READING_HINTS), extra=extra)
 
 
 @dataclass(frozen=True)
@@ -165,6 +167,26 @@ def map_terrain(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
         return deps.api_error(t("Gelände nicht verfügbar."), 500)
 
 
+def storage_item(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
+    blocked = deps.require_world_db_access_allowed()
+    if blocked:
+        return blocked
+    try:
+        result = deps.service.storage_item(
+            deps.json_string(data, "world_path"), deps.json_string(data, "world_revision"), deps.json_string(data, "map_revision"), data
+        )
+        return deps.jsonify({"success": True, **result})
+    except ReadStoppedError:
+        raise
+    except WorldChangedWhileReadingError as exc:
+        return _world_changed_response(exc, deps)
+    except ValueError as exc:
+        return deps.api_error(exc)
+    except Exception as exc:
+        deps.log_api_exception("storage.item", exc)
+        return deps.api_error(t("Item-Details konnten nicht geladen werden."), 500)
+
+
 def scan_storage(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
     blocked = deps.require_world_db_access_allowed()
     if blocked:
@@ -172,11 +194,11 @@ def scan_storage(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
     try:
         world_path = deps.json_string(data, "world_path")
         map_only = data.get("map_only") is True
-        result = deps.service.scan_storage(world_path, map_only=map_only)
+        result = deps.service.scan_storage(world_path, map_only=map_only, refresh=data.get("refresh") is True and not map_only)
         if map_only:
             fields = ("dimension", "position", "kind", "name", "pair")
             points = [{key: row[key] for key in fields} for row in result["containers"]]
-            return deps.jsonify({"success": True, "world_revision": result["world_revision"], "points": points})
+            return deps.jsonify({"success": True, "world_revision": result["world_revision"], "map_revision": result["map_revision"], "points": points})
         if deps.storage_regions is not None:
             try:
                 result["regions"] = deps.storage_regions(world_path)

@@ -22,11 +22,6 @@
             .replace(/`/g, "&#96;");
     }
 
-    function escapeAttr(value) {
-        if (window.MCBEHtmlUtils?.escapeAttr) return window.MCBEHtmlUtils.escapeAttr(value);
-        return escapeHtml(value);
-    }
-
     function slotAreaLabel(slotId, containerName = "inventory") {
         if (containerName === "ender_chest") return t("Enderchest {n}", { n: slotId + 1 });
         if (slotId === -106) return t("Schildhand");
@@ -228,11 +223,8 @@
         return card;
     }
 
-    function detailPreviewIconHtml({ isEmpty = false, iconUrl = "", fallbackIcon = "□", iconTint = "" } = {}) {
-        const tintAttr = iconTint ? ` data-icon-tint="${escapeAttr(iconTint)}"` : "";
-        return !isEmpty && iconUrl
-            ? `<img src="${escapeAttr(iconUrl)}" alt="" loading="lazy" data-icon-fallback="${escapeAttr(fallbackIcon || "📦")}"${tintAttr}>`
-            : `<span>${escapeHtml(isEmpty ? "▫️" : (fallbackIcon || "📦"))}</span>`;
+    function detailPreviewIconHtml({ isEmpty = false, ...icon } = {}) {
+        return isEmpty ? "<span>▫️</span>" : window.MCBEHtmlUtils.itemIconHtml({ ...icon, lazy: true });
     }
 
     function detailLoreLinesFromForm(rawLore = "", { maxLoreLines = 8, maxLoreLineLength = 80, maxLines = null, maxLineLength = null } = {}) {
@@ -260,7 +252,7 @@
         enchantments = [],
         enchantmentTotal = 0,
         iconUrl = "",
-        fallbackIcon = "📦",
+        fallbackIcon = 0,
         iconTint = "",
         enchantmentConflicts = [],
     } = {}) {
@@ -423,7 +415,7 @@
         function detailItemLabel(itemName, customName = "", damage = null, item = null) {
             const custom = String(customName || "").trim();
             if (custom) return custom;
-            const variantNames = itemCatalog.variantItemNamesForId?.(item || itemName, damage);
+            const variantNames = itemCatalog.savedVariantNames?.(item || itemName, damage);
             const names = variantNames || itemCatalog.itemNamesForId?.(itemName);
             return localizedPair(names?.[0], names?.[1]).primary || itemName || t("Unbekanntes Item");
         }

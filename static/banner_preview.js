@@ -76,7 +76,7 @@
         if (item?.name !== "minecraft:banner") return null;
         const data = item.special_edit?.kind === "banner" ? item.special_edit.data
             : item.special_item?.kind === "banner" ? item.special_item.data : null;
-        return { type: data?.type === 1 ? 1 : 0, patterns: data?.patterns || [], color: Number(item.damage ?? 0) };
+        return { type: (data?.type ?? item.banner_type) === 1 ? 1 : 0, patterns: data?.patterns || [], color: Number(item.damage ?? 0) };
     }
     function createIconProvider(doc, getAssets, colors) {
         const renderer = createRenderer(doc);

@@ -6,7 +6,7 @@
     const STALE_CODES = new Set(["villager_snapshot_stale", "villager_snapshot_unavailable", "villager_preview_stale", "world_changed_while_reading", "server_guard_stale"]);
 
     function initialState() {
-        return { worldPath: "", worldLabel: "", worldRevision: "", guardEpoch: 0, guardToken: "", loadedAt: 0,
+        return { worldPath: "", worldLabel: "", worldRevision: "", mapRevision: undefined, mapChanged: false, guardEpoch: 0, guardToken: "", loadedAt: 0,
             rows: [], selected: new Set(), activeId: "", detail: null, loaded: false, scanning: false,
             busy: false, saving: false, preferencesBusy: false, readOnly: false, serverOnline: false, blockedReason: "", staleReason: "", regionError: "",
             message: "", messageKind: "", progress: "", diagnostics: [], diagnosticCount: 0, diagnosticsTruncated: false, preferences: { revision: "", aliases: {}, regions: [] },
@@ -21,12 +21,13 @@
     function createVillagerController({ doc = document, api, view = window.MCBEVillagerView.createVillagerView({ doc, loadTerrain: api?.loadTerrain, loadLayer: api?.loadLayer }),
         getWorldPath = () => "", getWorldLabel = () => "", getWriteGate = () => ({}), getServerGuard = () => ({}),
         getReadOnly = () => false, getIsBusy = () => false, getSessionId = () => "", getActiveView = () => "villagers",
-        getSelectedPlayerKey = () => "", getPlayerLabels = () => null, savedVariantNames,
+        getSelectedPlayerKey = () => "", getPlayerLabels = () => null, createScanCatalog, mapPreference,
         showToast = () => {}, showConfirmDialog = async () => false, buildErrorMessage = data => data?.error || t("Fehler"),
         copyTextToClipboard = async () => {}, confirmPresenceConflict = async () => false,
         onReviewRequested = () => {}, onPendingChanged = () => {}, onBusyChanged = () => {}, onDraftChanged = () => {}, onWorldWritten = () => {}, onWriteGate = () => {},
     } = {}) {
         let state = initialState();
+        let savedVariantNames;
         let scanRequest = null, detailRequest = null, previewRequest = null, mapPlayersRequest = null;
         let generation = 0;
         let wired = false;
@@ -58,12 +59,11 @@
                 for (const stack of [offer.sell, offer.buy_a, offer.buy_b]) {
                     if (!stack?.name) continue;
                     const id = stack.name.includes(":") ? stack.name : "minecraft:" + stack.name;
-                    const names = savedVariantNames(id, stack.damage);
+                    const names = savedVariantNames(stack.name === id ? stack : { ...stack, name: id });
                     if (!names) continue;
                     // Keep generic search terms such as "Potion", but never
                     // index a red bed under the catalog default "White Bed".
-                    const defaults = savedVariantNames(id, 0) || [];
-                    stack.searchNames = stack.names?.filter(label => !defaults.includes(label));
+                    stack.searchNames = savedVariantNames(id) || stack.names;
                     stack.names = names;
                 }
             }
@@ -342,14 +342,16 @@
         }
 
         function deactivate() {
+            cancelMapPlayers();
             view.deactivateMap?.();
             if (state.saving || (!previewRequest && !state.preview && !el("villagerPreviewDialog")?.open)) return;
             invalidatePreview(); render(); onDraftChanged();
         }
 
-        function invalidate(reason) {
+        function invalidate(reason, { mapChanged = false } = {}) {
             if (!state.loaded || state.staleReason) return;
             state.staleReason = reason;
+            state.mapChanged = mapChanged;
             state.pending.forEach(entry => { entry.staleReason = reason; });
             invalidatePreview();
             state.busy = false;
@@ -424,7 +426,7 @@
             throw error;
         }
 
-        async function scan({ discard = false, keepMessage = false, keepEdits = false, retainedDraft = null } = {}) {
+        async function scan({ discard = false, keepMessage = false, keepEdits = false, retainedDraft = null, refresh = false } = {}) {
             updateContext();
             if (!state.worldPath || state.scanning || state.saving || state.preferencesBusy || getIsBusy()) return false;
             const worldPath = state.worldPath;
@@ -451,7 +453,7 @@
             scanRequest = request;
             render(); onDraftChanged();
             try {
-                const data = await api.scan(worldPath, { signal: request.controller.signal,
+                const data = await api.scan(worldPath, { refresh, signal: request.controller.signal,
                     onProgress: progress => {
                         if (!current(request, scanRequest)) return;
                         state.progress = t("Gespeicherte Kreaturen werden gelesen … {count} Datensätze geprüft", { count: Number(progress.current) || 0 });
@@ -464,8 +466,11 @@
                 // Retain the previous markers as long as the previous resident
                 // snapshot is still shown, including a cancelled rescan.
                 state.mapPlayers = []; state.mapPlayersLoaded = false; state.mapPlayersError = "";
+                savedVariantNames = createScanCatalog?.(data).savedVariantNames;
                 state.rows = data.villagers.map(labelTradeVariants);
                 state.worldRevision = data.world_revision;
+                state.mapRevision = data.map_revision;
+                state.mapChanged = false;
                 state.guardEpoch = data.server_guard_epoch ?? 0;
                 state.guardToken = data.server_guard_token || "";
                 const preferences = { revision: data.preferences?.revision || "", aliases: data.preferences?.aliases || {}, regions: data.preferences?.regions || [] };
@@ -484,6 +489,12 @@
                 state.diagnostics = data.diagnostics || [];
                 state.diagnosticCount = data.summary?.diagnostic_count || state.diagnostics.length;
                 state.diagnosticsTruncated = data.summary?.diagnostics_truncated === true;
+                if (!state.loaded) {
+                    state.mapOpen = mapPreference?.read() ?? false;
+                    if (state.mapOpen && !state.rows.some(row => row.dimension === 0 && model.hasMapPosition(row))) {
+                        state.mapDimension = String(state.rows.find(model.hasMapPosition)?.dimension ?? 0);
+                    }
+                }
                 state.loaded = true; if (!keepEdits) state.staleReason = "";
                 state.page = keepEdits ? state.page : 1; state.loadedAt = Date.now();
                 if (state.filters.region && state.filters.region !== "none" && !state.preferences.regions.some(region => region.id === state.filters.region)) state.filters.region = "";
@@ -533,7 +544,7 @@
         }
 
         async function loadMapPlayers({ renderIfSkipped = false } = {}) {
-            if (!state.mapOpen || !state.loaded || state.scanning || state.mapPlayerMode === "none"
+            if (getActiveView() !== "villagers" || !state.mapOpen || !state.loaded || state.scanning || state.mapPlayerMode === "none"
                 || state.mapPlayersLoaded || mapPlayersRequest) {
                 if (renderIfSkipped) render();
                 return;
@@ -547,6 +558,10 @@
                 requireSuccess(data, t("Spielerpositionen konnten nicht geladen werden."));
                 if (!Array.isArray(data.map_players) || typeof data.world_revision !== "string" || !data.world_revision
                     || (data.world_revision !== request.worldRevision && data.snapshot_stale !== true)) throw new Error(t("Die Kartenantwort ist unvollständig. Bitte erneut laden."));
+                if (data.map_revision !== state.mapRevision && !data.snapshot_stale) {
+                    invalidate(t("Die Welt wurde seit dem Scan verändert."), { mapChanged: true });
+                    return;
+                }
                 state.mapPlayers = data.map_players; state.mapPlayersLoaded = true;
                 if (data.snapshot_stale) invalidate(t("Die Welt wurde seit dem Scan verändert."));
             } catch (error) {
@@ -1017,7 +1032,8 @@
             if (wired) return;
             wired = true;
             const on = (id, type, handler) => el(id)?.addEventListener(type, handler);
-            on("villagerScan", "click", () => scan());
+            // Catch up to an already newer snapshot without expiring the other map again.
+            on("villagerScan", "click", () => scan({ refresh: !state.mapChanged }));
             on("villagerCancelScan", "click", cancelScan);
             for (const key of ["query", "trade"]) {
                 const id = filterControls[key];
@@ -1042,7 +1058,7 @@
             on("villagerSelectPage", "change", () => changeSelection(model.pageRows(filteredRows(), state.page, state.pageSize).rows.map(row => row.id), checked("villagerSelectPage")));
             on("villagerSelectFiltered", "click", () => changeSelection(filteredRows().map(row => row.id), true));
             on("villagerClearSelection", "click", () => changeSelection([...state.selected], false));
-            on("villagerMap", "map-world-changed", () => invalidate(t("Die Welt wurde seit dem Scan verändert.")));
+            on("villagerMap", "map-world-changed", event => invalidate(t("Die Welt wurde seit dem Scan verändert."), event.detail));
             on("villagerMap", "villager-map-select", event => {
                 if (!state.scanning) changeSelection(event.detail.ids, true, { replace: true });
             });
@@ -1063,6 +1079,7 @@
             });
             on("villagerMapToggle", "click", event => {
                 state.mapOpen = !state.mapOpen;
+                mapPreference?.write(state.mapOpen);
                 if (!state.mapOpen) cancelMapPlayers();
                 // Render the map and its loading status together before measuring the panel.
                 void loadMapPlayers({ renderIfSkipped: true });
@@ -1211,7 +1228,12 @@
             return true;
         }
 
-        async function activate() { wire(); updateContext(); if (!state.loaded && !state.scanning) await scan(); }
+        async function activate() {
+            wire();
+            updateContext();
+            if (!state.loaded && !state.scanning) await scan();
+            else if (!state.mapPlayersError) void loadMapPlayers();
+        }
         return { getPendingChanges: () => state.pending, clearPending, removePending, finalizePending, refreshAfterSave, rejectPending, activate, deactivate, updateContext, observeWorldStatus, scan, cancelScan, openDetail, closeDetail, preview, save, savePreferences,
             resetBatch, resetDetail, resetInventory, resetCareer, healDetail,
             hasPendingChanges, hasWorldDrafts, isSaving: () => state.saving, hasScan: () => state.loaded && !state.staleReason,

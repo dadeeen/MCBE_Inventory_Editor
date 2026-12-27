@@ -977,6 +977,14 @@ class ReadonlyLevelDbAdapter:
         self._metadata_digests.append((os.path.basename(path), size, hashlib.blake2b(data, digest_size=16).digest()))
         return data
 
+    def scope_cache(self, generation: bytes) -> None:
+        """Bind cache keys to application metadata without changing database bytes."""
+        if self._content_token is not None:
+            raise RuntimeError("Cache scope must be set before reading the content token")
+        # A writer's cache receipt appends the changed WAL at the end.
+        if generation:
+            self._metadata_digests.insert(0, ("cache", len(generation), generation))
+
     def content_token(self) -> _ContentToken:
         """Identify the database state this reader sees, e.g. as a cache key.
 
@@ -1016,6 +1024,7 @@ class ReadonlyLevelDbAdapter:
                 else:
                     # Without an identity, discovery can still try to read, but
                     # must not publish its result under a reusable cache token.
+                    self._check_for_compaction(file_no)
                     raise FileNotFoundError(os.path.join(self._db_path, f"{file_no:06d}.ldb"))
             self._unopened_table_identities = unopened
             self._content_token = (
@@ -1043,12 +1052,15 @@ class ReadonlyLevelDbAdapter:
                 self._unopened_table_identities.pop(file_no, None)
                 break
             else:
-                if self._changed_since_opened():
-                    LOGGER.warning("Tabellendatei %06d fehlt nach einer Änderung der Welt.", file_no)
-                    raise WorldChangedWhileReadingError(os.path.join(self._db_path, f"{file_no:06d}.ldb"))
+                self._check_for_compaction(file_no)
                 raise CorruptDatabaseError(f"Tabellendatei {file_no:06d} fehlt.")
             self._tables[file_no] = table
         return table
+
+    def _check_for_compaction(self, file_no: int) -> None:
+        if self._changed_since_opened():
+            LOGGER.warning("Tabellendatei %06d fehlt nach einer Änderung der Welt.", file_no)
+            raise WorldChangedWhileReadingError(os.path.join(self._db_path, f"{file_no:06d}.ldb"))
 
     def _changed_since_opened(self) -> bool:
         """Whether CURRENT or the MANIFEST differs from what this reader parsed.

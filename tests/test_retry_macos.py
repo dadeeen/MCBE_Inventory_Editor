@@ -1,0 +1,119 @@
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from scripts import retry_macos
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """Same response shape as a hosted runner shortage, without contacting GitHub."""
+    job = {
+        "id": 123,
+        "name": "POSIX LevelDB reference (macOS)",
+        "labels": ["macos-15-intel"],
+        "conclusion": "cancelled",
+        "runner_id": 0,
+        "runner_name": "",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/example/editor/check-runs/456",
+    }
+    annotations = [
+        {"path": ".github", "annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+        {
+            "path": ".github",
+            "annotation_level": "notice",
+            "message": "Due to capacity constraints, jobs targeting macOS Intel runners may experience longer queue times.",
+        },
+    ]
+    run = {"run_attempt": 1, "status": "completed", "conclusion": "failure"}
+    page = {"total_count": 3, "jobs": [job, {"conclusion": "success"}, {"conclusion": "skipped"}]}
+    responses = {"actions/runs/99/attempts/1/jobs?per_page=100": page, "check-runs/456/annotations?per_page=100": annotations, "actions/runs/99": run}
+    post = Mock()
+    monkeypatch.setenv("GITHUB_REPOSITORY", "example/editor")
+    monkeypatch.setattr(retry_macos, "api", responses.__getitem__)
+    monkeypatch.setattr(retry_macos.subprocess, "run", post)
+    return job, annotations, run, page, post
+
+
+def test_full_annotation_page_cannot_rule_out_another_failure(github):
+    _, notes, _, _, post = github
+    notes.extend([notes[1]] * (100 - len(notes)))
+    retry_macos.retry(99)
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize("runner", ["macOS Intel", "macOS x64", "macOS"])
+def test_only_the_unassigned_job_is_retried(github, runner):
+    _, notes, _, _, post = github
+    notes[1]["message"] = notes[1]["message"].replace("macOS Intel", runner)
+    retry_macos.retry(99)
+    post.assert_called_once_with(["gh", "api", "--method", "POST", "repos/example/editor/actions/jobs/123/rerun"], check=True)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"name": "Browser smoke tests"},
+        {"labels": ["macos-15"]},
+        {"conclusion": "failure"},
+        {"runner_id": 37},
+        {"runner_name": "hosted"},
+        {"steps": [{"name": "Set up job"}]},
+    ],
+)
+def test_other_jobs_and_started_jobs_never_retry(github, changes):
+    job, _, _, _, post = github
+    job.update(changes)
+    retry_macos.retry(99)
+    post.assert_not_called()
+
+
+def test_capacity_notice_and_assignment_error_are_both_required(github):
+    _, notes, _, _, post = github
+    error, notice = notes
+    for messages in (
+        [],
+        [notice],
+        [error],
+        [error, notice, error],
+        [error, {**notice, "message": notice["message"].replace("Intel", "arm64")}],
+        [{**error, "path": "tests/example.py"}, notice],
+        [error, {**notice, "path": "tests/example.py"}],
+        [error, {**notice, "message": "Other notice"}],
+        [{**error, "message": "The operation was canceled."}, notice],
+    ):
+        notes[:] = messages
+        retry_macos.retry(99)
+    post.assert_not_called()
+
+
+def test_retry_does_not_hide_unrelated_failures_or_incomplete_results(github):
+    _, _, _, page, post = github
+    page["total_count"] += 1
+    retry_macos.retry(99)
+    page["jobs"].append({"conclusion": "failure"})
+    retry_macos.retry(99)
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize("changes", [{"run_attempt": 2}, {"status": "queued"}, {"conclusion": "cancelled"}, {"conclusion": "success"}])
+def test_stale_completion_event_is_ignored(github, changes):
+    _, _, run, _, post = github
+    run.update(changes)
+    retry_macos.retry(99)
+    post.assert_not_called()
+
+
+def test_only_the_automatic_second_attempt_uses_arm_and_retry_uses_trusted_code():
+    workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+    ci = (workflows / "ci.yml").read_text(encoding="utf-8")
+    retry = (workflows / "retry-macos.yml").read_text(encoding="utf-8")
+    assert "github.run_attempt == '2' && github.triggering_actor == 'github-actions[bot]' && 'macos-15' || 'macos-15-intel'" in ci
+    assert "github.event.workflow_run.run_attempt == 1" in retry
+    assert "github.event.workflow_run.path == '.github/workflows/ci.yml'" in retry
+    assert "github.event.workflow_run.head_repository.full_name == github.repository" in retry
+    assert "ref: ${{ github.sha }}" in retry
+    assert "persist-credentials: false" in retry
+    assert "actions: write" not in ci

@@ -72,6 +72,96 @@ def test_storage_scan_in_viewer_preserves_the_world_and_uses_existing_regions(cl
     assert _snapshot(world) == before
 
 
+def test_storage_item_reads_only_selected_physical_slot_and_rejects_stale_revisions(client, world):
+    before = _snapshot(world)
+    scan = client.post("/api/storage/scan", json={"world_path": str(world)}).get_json()
+    chest = next(r for r in scan["containers"] if r["pair"])
+    args = {
+        "world_path": str(world),
+        "world_revision": scan["world_revision"],
+        "map_revision": scan["map_revision"],
+        "dimension": 0,
+        **chest["pair"],
+        "slot": chest["items"][1]["slot"] - 27,
+    }
+
+    def request(**overrides):
+        return client.post("/api/storage/item", json={**args, **overrides})
+
+    result = request()
+    assert result.status_code == 200
+    data = result.get_json()
+    assert data["item"]["slot"] == 8 and data["item"]["count"] == 11
+    assert data["item"]["nbt_view"]["value"]["Count"]["value"] == 11
+    assert data["map_revision"] == scan["map_revision"] and data["world_revision"] == scan["world_revision"]
+    for bad in ({"dimension": 1}, {"x": False}, {"slot": True}, {"slot": 27}, {"slot": -1}, {"x": 2**31}, {"slot": 0}):
+        assert request(**bad).status_code == 400
+    assert request(world_revision="obsolete").status_code == 409
+    mismatch = request(map_revision="another-scan")
+    assert mismatch.status_code == 409 and mismatch.get_json()["map_revision_changed"]
+    assert _snapshot(world) == before
+
+
+def test_storage_detail_preserves_lore_and_trim_but_never_returns_other_slots(client, world):
+    data = nbt.CompoundTag(
+        {
+            "display": nbt.CompoundTag({"Lore": nbt.ListTag([nbt.StringTag("<Test>")])}),
+            "Trim": nbt.CompoundTag({"Material": nbt.StringTag("gold"), "Pattern": nbt.StringTag("coast")}),
+            "customColor": nbt.IntTag(-65536),
+        }
+    )
+    with closing(LevelDbWriter(str(world / "db"))) as writer:
+        writer.put(
+            _chunk(-1, -1, 1),
+            _root(
+                "Barrel",
+                x=-1,
+                z=-4,
+                items=[_stack(2, "minecraft:leather_chestplate", 1, tag=data), _stack(10, "minecraft:apple", 1, private=nbt.StringTag("other-slot"))],
+            ),
+        )
+    scan = client.post("/api/storage/scan", json={"world_path": str(world)}).get_json()
+    assert "<Test>" not in str(scan)
+    response = client.post(
+        "/api/storage/item",
+        json={
+            "world_path": str(world),
+            "world_revision": scan["world_revision"],
+            "map_revision": scan["map_revision"],
+            "dimension": 1,
+            "x": -1,
+            "z": -4,
+            "y": 64,
+            "slot": 2,
+        },
+    )
+    detail = response.get_json()["item"]
+    assert detail["lore"] == ["<Test>"] and detail["color"] == "#FF0000" and detail["trim"] == ["coast", "gold"]
+    assert b"other-slot" not in response.data
+
+
+def test_playerless_storage_resolves_saved_aliases_without_merging_materials(client, world):
+    names = ("item.wheat", "item.beetroot", "item.bed", "granite", "stone", "enderchest", "stained_glass", "dye")
+    items = [_stack(i, f"minecraft:{name}") for i, name in enumerate(names)]
+    with closing(LevelDbWriter(str(world / "db"))) as writer:
+        writer.put_batch({_chunk(): _root(items=items)})
+    payload = client.post("/api/storage/scan", json={"world_path": str(world)}).get_json()
+    assert payload["compat_item_aliases"] == {
+        "minecraft:item.wheat": "minecraft:wheat",
+        "minecraft:item.beetroot": "minecraft:beetroot",
+        "minecraft:item.bed": "minecraft:bed",
+        "minecraft:enderchest": "minecraft:ender_chest",
+    }
+    assert payload["item_names"]["minecraft:red_stained_glass"] == ["Rotes Glas", "Red Stained Glass"]
+    assert payload["item_names"]["minecraft:red_dye"] == ["Roter Farbstoff", "Red Dye"]
+    assert "minecraft:red_wool" not in payload["item_names"]
+    assert payload["item_names"]["minecraft:item.wheat"] == ["Weizen", "Wheat"]
+    assert payload["item_names"]["minecraft:item.beetroot"] == ["Rote Bete", "Beetroot"]
+    assert payload["item_names"]["minecraft:granite"] == ["Granit", "Granite"]
+    assert payload["item_names"]["minecraft:stone"] == ["Stein", "Stone"]
+    assert payload["deep_freeze"] is False
+
+
 def test_storage_rescan_reads_player_positions_from_the_same_snapshot(client, world):
     for x, dimension in [(15, 0), (250, 1)]:
         with closing(LevelDbWriter(str(world / "db"))) as writer:
@@ -91,7 +181,7 @@ def test_storage_map_layer_preserves_pair_and_dimension_without_inventory(client
     response = client.post("/api/storage/scan", json={"world_path": str(world), "map_only": True})
     payload = response.get_json()
     assert response.status_code == 200 and payload["success"]
-    assert set(payload) == {"success", "world_revision", "points"}
+    assert set(payload) == {"success", "world_revision", "map_revision", "points"}
     assert payload["world_revision"] == world_fingerprint(str(world))
     assert sorted(payload["points"], key=lambda row: row["dimension"]) == [
         {"kind": "double_chest", "name": "", "dimension": 0, "position": {"x": 16, "y": 64, "z": 2}, "pair": {"x": 15, "y": 64, "z": 2}},

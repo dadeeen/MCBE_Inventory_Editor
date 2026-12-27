@@ -14,7 +14,7 @@
         getVersion = () => "dev",
         getWorldPath = () => "",
         getSelectedWorldPath = () => "",
-        itemEmoji = () => "",
+        itemFallback = () => 0,
         itemLabel = value => value,
         loadWorkspace = () => ({}),
         saveWorkspace = () => ({}),
@@ -46,6 +46,7 @@
             updateFeedback, updateResult, updateHint, updateOutput, updateLogDetails, updateDetails, updateReason, clearUpdateOutputButton,
         } = elements;
         let iconSourceSummary = { status: "loading", roots: [], warnings: [] };
+        let iconWorld = null;
         let iconRescanRunning = false;
         let iconRequestId = 0;
         let sourceAdding = false;
@@ -88,6 +89,7 @@
 
         function applyIconIndexData(data, request = beginIconRequest()) {
             if (!iconRequestIsCurrent(request)) return null;
+            iconWorld = request.world;
             iconSourceSummary = summaryFromIconData(data);
             onIconData({
                 data,
@@ -145,7 +147,7 @@
             const summary = data || iconSourceSummary || {};
             const detailsOpen = panel.querySelector("[data-icon-details]")?.open || false;
             panel.innerHTML = iconManagerView.iconManagerHtml(summary, {
-                itemEmoji,
+                itemFallback,
                 itemLabel,
             });
             const details = panel.querySelector("[data-icon-details]");
@@ -210,10 +212,10 @@
             const locked = !canWriteAppState();
             hintBanner.innerHTML = `
                 <div class="icon-hint-banner-text">
-                    <strong>${missingPatterns ? t("Bannermuster fehlen") : t("Keine Item-Icons eingerichtet")}</strong>
+                    <strong>${missingPatterns ? t("Bannermuster fehlen") : t("Integrierte Item-Icons aktiv")}</strong>
                     <span>${missingPatterns
                         ? t("Bannermuster fehlen im lokalen Icon-Cache. Lade die Vanilla-Icons, um die Bannervorschau zu vervollständigen.")
-                        : t("Die App zeigt Ersatzsymbole. Optional: Vanilla-Icons laden oder unter Werkzeuge &amp; Einstellungen &rarr; Icons ein eigenes Resource-Pack w&auml;hlen.")}</span>
+                        : t("Für weitere Items kannst du Vanilla-Icons laden oder unter „Icons“ ein Resource-Pack wählen.")}</span>
                 </div>
                 <div class="inline-actions">
                     <button id="btnIconHintVanilla" class="btn btn-primary btn-sm" type="button"${locked ? ` disabled title="${READ_ONLY_SOURCES_MESSAGE}"` : ""}>${t("Vanilla-Icons laden")}</button>
@@ -229,6 +231,10 @@
 
         async function loadLocalIconIndex({ rescan = false, throwOnError = false } = {}) {
             const request = beginIconRequest();
+            // Never keep another world's textures while waiting or after an error.
+            if (iconWorld !== null && iconWorld !== request.world) {
+                applyIconIndexData({ status: "loading", count: 0, icons: {}, warnings: [], sources: [] }, request);
+            }
             try {
                 const data = rescan && canRescanIcons()
                     ? await postJson("/api/icons/scan", { world_path: request.world })
@@ -641,7 +647,7 @@
             getVersion: () => appConfig?.distribution?.project_version || "dev",
             getWorldPath,
             getSelectedWorldPath,
-            itemEmoji: itemCatalog.getItemEmoji,
+            itemFallback: itemCatalog.getItemFallback,
             itemLabel,
             loadWorkspace,
             saveWorkspace,

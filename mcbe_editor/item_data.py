@@ -17,6 +17,7 @@ from mcbe_editor.item_name_policy import SUPERSEDED_ITEM_LABELS as SUPERSEDED_IT
 from mcbe_editor.item_name_policy import catalog_display_names
 from mcbe_editor.item_name_policy import fallback_item_display_names as fallback_item_display_names
 from mcbe_editor.runtime_data import BUNDLED_ITEM_DB_JSON, atomic_seed_file
+from mcbe_editor.special_items import COLORS
 from mcbe_editor.world_locks import locked_operation
 
 DEFAULT_MAX_DAMAGE = 1561
@@ -233,6 +234,29 @@ def reload_item_database(path: str | os.PathLike | None = None) -> dict[str, Any
 def canonical_item_id(item_name: str) -> str:
     normalized = str(item_name or "").strip().lower()
     return catalog_values()["COMPAT_ITEM_ALIASES"].get(normalized, normalized)
+
+
+def scan_item_catalog(world_path: str, names: Collection[str] | None = None) -> dict[str, Any]:
+    """Provide display data independently of player selection. Trades carry their own base names."""
+    catalog = catalog_values()
+    items = catalog["ITEMS"]
+    # Distinct materials such as granite and stone can share a serialization alias.
+    aliases = {
+        key: target for key, target in catalog["COMPAT_ITEM_ALIASES"].items() if key not in catalog["ADDABLE_ITEM_IDS"] and (names is None or key in names)
+    }
+    labels = {}
+    for key in names or ():
+        if label := items.get(key) or items.get(aliases.get(key)):
+            labels[key] = label
+    # The browser already maps legacy color values to modern item IDs.
+    for family in ("wool", "carpet", "concrete_powder", "stained_glass", "stained_glass_pane", "dye"):
+        if names is not None and f"minecraft:{family}" not in names:
+            continue
+        for color in COLORS:
+            target = f"minecraft:{color}_{family}"
+            if target in items:
+                labels[target] = items[target]
+    return {"item_names": labels, "compat_item_aliases": aliases, "deep_freeze": world_item_rules.read_world_features(world_path).deep_freeze}
 
 
 def selectable_item_catalog(

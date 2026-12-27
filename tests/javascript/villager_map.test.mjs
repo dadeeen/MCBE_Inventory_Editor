@@ -80,6 +80,52 @@ test("50,000 residents are represented exactly once per viewport and stay reacha
     }
 });
 
+test("dense and sparse grids choose identical anchors, including ties and clipped groups", () => {
+    const points = Array.from({ length: 6000 }, (_, i) =>
+        position((i % 100 - 50) * 9, (Math.floor(i / 100) - 30) * 9));
+    // The distant outlier forces sparse storage without changing what is visible.
+    const sparse = [...points, position(2 ** 35, -(2 ** 35))];
+    for (const spacing of [36, 44, 54]) {
+        for (const span of [400, 163.25, 4, 400]) {
+            const camera = { x: -128.5, z: 57, span };
+            const groups = rows => groupsInView(rows, camera, 720, 400, undefined, spacing);
+            assert.deepEqual(groups(points), groups(sparse));
+        }
+    }
+});
+
+test("panning never moves a resident between two nearby groups at a fixed scale", () => {
+    for (const spacing of [36, 44, 54]) {
+        const d = spacing * .7;
+        const rows = [position(-d, 0), position(d, 0), position(0, 0), position(-d, 1), position(d, 1)];
+        const memberships = (x, z) => groupsInView(rows, { x, z, span: 400 }, 600, 400, undefined, spacing)
+            .map(group => group.rows.map(row => rows.indexOf(row)));
+        const reference = memberships(0, 0);
+        assert.equal(reference.length, 2);
+        for (let i = -60; i <= 60; i++) assert.deepEqual(memberships(i + .25, -i), reference);
+    }
+});
+
+test("clipping an anchor at the map edge cannot regroup a chain across the viewport", () => {
+    const points = Array.from({ length: 60 }, (_, i) => position(i * 25, -1000));
+    for (const x of [300, 301, 325, 360, 401, 525, 605]) {
+        const groups = groupsInView(points, { x, z: -1000, span: 400 }, 600, 400);
+        const visible = groups.flatMap(group => group.rows);
+        assert.equal(visible.length, new Set(visible).size);
+        assert.deepEqual(new Set(visible), new Set(points.filter(p => Math.abs(p.position.x - x) <= 300)));
+        const center = groups.find(group => group.rows.includes(points[18]));
+        assert.deepEqual([...center.rows], points.slice(18, 20));
+    }
+});
+
+test("pins left behind by two offscreen anchors do not cover one another", () => {
+    const points = [position(-100, -201), position(-54, -201), position(-78, -195), position(-76, -194)];
+    const groups = groupsInView(points, { x: 0, z: 0, span: 400 }, 400, 400);
+    assert.equal(groups.length, 1);
+    assert.deepEqual([...groups[0].rows], points.slice(2));
+    assert.ok(groups[0].y >= 18);
+});
+
 test("edge counts stay legible without shifting a lone pin or admitting points outside the viewport", () => {
     const stack = [position(-50, 49), position(-49, 50)];
     const [badge, single] = groupsInView([...stack, position(50, -49), position(50.001, -49)], { x: 0, z: 0, span: 100 }, 400, 400);

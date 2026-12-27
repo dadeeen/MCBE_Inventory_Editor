@@ -205,6 +205,18 @@
             const empty = Array.from({ length: capacity }, (_, i) => i).find(slot => !frame.data.items.some(item => item.slot === slot));
             if (isBundle && empty !== undefined) slots.push(empty);
             const grid = el("div", "", `special-grid ${isBundle ? "special-bundle-grid" : "special-shulker-grid"}`);
+            // A pack may finish loading while the container is open. Refresh just
+            // the pictures without replacing buttons or losing a pending edit.
+            const icons = new Map();
+            refreshPreview = () => {
+                for (const [visual, item] of icons) {
+                    visual.innerHTML = window.MCBEHtmlUtils.itemIconHtml({
+                        iconUrl: catalog.getItemIconMeta(item)?.url,
+                        fallbackIcon: catalog.getItemFallback(item),
+                        iconTint: catalog.getItemIconTint(item),
+                    });
+                }
+            };
             const status = el("p", "", "special-note"); status.setAttribute("role", "status");
             const current = source => source && dialog.open && frames.at(-1) === frame && source.frame === frame
                 && isCurrentContext(context) && frame.data.items.find(item => item.slot === source.slot) === source.item;
@@ -225,14 +237,12 @@
                 slotButton.setAttribute("data-special-slot", slot);
                 slotButton.setAttribute("aria-label", isBundle ? label : t("Slot {slot}: {item}", { slot: slot + 1, item: label }));
                 slotButton.title = label;
-                slotButton.replaceChildren(el("span", original ? catalog.getItemEmoji(original.name) : "+"),
-                    el("small", original ? itemLabel(original) : label, "special-slot-label"));
-                const icon = original && catalog.getItemIconMeta(original);
-                if (icon?.url) {
-                    const img = el("img"); img.alt = ""; img.src = icon.url; img.width = img.height = 32; img.draggable = false;
-                    img.addEventListener("error", () => img.replaceWith(el("span", catalog.getItemEmoji(original.name))), { once: true });
-                    slotButton.firstChild.replaceWith(img);
-                }
+                if (original) {
+                    const visual = el("span", "", "special-slot-icon");
+                    icons.set(visual, original);
+                    slotButton.append(visual);
+                } else slotButton.append(el("span", "+"));
+                slotButton.append(el("small", original ? itemLabel(original) : label, "special-slot-label"));
                 if (original) slotButton.append(el("b", String(original.count), "special-slot-count"));
                 if (!isBundle) slotButton.append(el("small", String(slot + 1), "special-slot-number"));
                 slotButton.draggable = Boolean(original);
@@ -273,6 +283,7 @@
                 });
                 grid.append(slotButton);
             });
+            refreshPreview();
             if (isBundle) body.append(grid);
             else {
                 const view = el("div", "", "special-container-view");

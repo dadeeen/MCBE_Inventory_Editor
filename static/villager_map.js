@@ -3,12 +3,13 @@
 
     const t = window.t || ((text, params) => String(text).replace(/\{(\w+)\}/g, (m, k) => params && k in params ? String(params[k]) : m));
     const model = window.MCBEVillagerModel;
-    const { fitCamera, zoomCamera, groupsInView, groupCamera } = window.MCBEMapGeometry;
+    const { fitCamera, zoomCamera, markerSpacing, groupsInView, groupCamera, sameMembers } = window.MCBEMapGeometry;
     function createVillagerMap({ doc = document, loadTerrain, loadLayer } = {}) {
         const el = id => doc.getElementById(id);
         const map = el("villagerMap"), layer = el("villagerMapMarkers");
         let camera = fitCamera([]), fitted = camera, state = null, rows = [], players = [];
         let resetKey = "", sourceRows = null, nodes = new Map(), suppressClickUntil = 0, renderVersion = 0, inspectedPlayerKey = "";
+        let lastPlayerMode, lastPlayerKey;
         let aspect = 1;
         const xSpan = () => camera.span * aspect;
         const pointers = new Map();
@@ -18,9 +19,12 @@
         let gesture = null, cameraAdjusted = false, selecting = false, selectionStart = null, selectionEnd = null;
         const terrain = window.MCBEMapTerrain.create(map, loadTerrain);
         const revision = () => state.staleReason || state.scanning || state.saving ? "" : state.worldRevision;
-        const layers = window.MCBEMapLayers.create(map, loadLayer, ({ loaded } = {}) => {
+        const layers = window.MCBEMapLayers.create(map, loadLayer, ({ toggled }) => {
             renderVersion++;
-            if (!loaded) resetInteraction();
+            if (toggled) {
+                cameraAdjusted = true;
+                resetInteraction();
+            }
             updateSites();
             layout();
         });
@@ -32,7 +36,7 @@
         function updateSites() {
             // Put residents first so they anchor a shared marker. Sites have
             // their own count and use the exact center of the assigned block.
-            const extra = layers.points(state.worldPath, revision(), Number(state.mapDimension));
+            const extra = layers.points(state.worldPath, revision(), Number(state.mapDimension), state.mapRevision);
             if (hasStorage && !extra.length && choices.open) choices.close();
             const residents = layers.enabled("Villagers");
             el("villagerMapSelectArea").disabled = !residents || state.busy || state.scanning || !rows.length;
@@ -109,7 +113,7 @@
             setSelecting(false);
             map.dispatchEvent(new CustomEvent("villager-map-select", { detail: { ids } }));
         }
-        function fit() { cancelGesture(); hidePlayerInfo(); cameraAdjusted = false; camera = { ...fitted }; draw(); }
+        function fit() { cancelGesture(); hidePlayerInfo(); cameraAdjusted = false; layout(); }
         function zoom(factor, point) { cancelGesture(); hidePlayerInfo(); cameraAdjusted = true; camera = zoomCamera(camera, factor, point, Math.min(2 ** 39, fitted.span * 16), aspect); draw(); }
         function translate(dx, dz) {
             cameraAdjusted = true;
@@ -166,7 +170,11 @@
             const key = first.extra ? `storage-group:${first.index}`
                 : residents ? `group:${first.id}` : `sites:${first.site.key}:${first.row.id}`;
             const node = buttonAt(key, x, z);
+            const previous = node.mapGroup;
             node.mapGroup = group;
+            // Mixed badges have separate DOM elements for each layer.
+            if (hasStorage && node.mapRenderVersion === renderVersion && sameMembers(previous.rows, members)) return key;
+            node.mapRenderVersion = renderVersion;
             const storageIndex = hasStorage ? members.findIndex(p => p.extra) : -1;
             const storage = storageIndex === -1 ? 0 : members.length - storageIndex;
             const locations = members.length - residents - storage;
@@ -196,12 +204,12 @@
         }
         function draw() {
             if (!state) return;
-            terrain.draw(camera, Number(state.mapDimension), state.worldPath, revision(), state.mapPlayersLoading);
+            terrain.draw(camera, Number(state.mapDimension), state.worldPath, revision(), state.mapPlayersLoading, state.mapRevision);
             const kept = new Set();
             const width = map.clientWidth, height = map.clientHeight;
             let visible = 0;
             // Keep site counts separate: a resident with a bed and a job counts once.
-            const spacing = hasStorage ? 54 : points === rows ? 36 : 44;
+            const spacing = markerSpacing(points.length, hasStorage ? 3 : points === rows ? 1 : 2);
             const groups = groupsInView(points, camera, width, height, undefined, spacing);
             for (const group of groups) {
                 const x = group.x / width, z = group.y / height, first = group.rows[0];
@@ -212,17 +220,31 @@
                     : cluster(group, residents, x, z));
             }
             for (const row of players) {
-                const x = .5 + (row.position.x - camera.x) / xSpan(), z = .5 + (row.position.z - camera.z) / camera.span;
+                let x = .5 + (row.position.x - camera.x) / xSpan(), z = .5 + (row.position.z - camera.z) / camera.span;
                 if (x < 0 || x > 1 || z < 0 || z > 1) continue;
+                // Include the diamond's overhang. Its corners can cover digits
+                // even when its center lies just outside the badge.
+                let badge, closest = spacing / 2 + 12;
+                for (const group of groups) {
+                    if (group.rows.length < 2) continue;
+                    const distance = Math.max(Math.abs(group.x - x * width), Math.abs(group.y - z * height));
+                    if (distance < closest) {
+                        closest = distance;
+                        badge = group;
+                    }
+                }
+                // Use the visible position for picking and tooltips, including
+                // diamonds from different groups that meet at the map edge.
+                if (badge) {
+                    const dx = badge.x + spacing / 2 + 10 <= width ? spacing / 2 : -spacing / 2;
+                    x = (badge.x + dx) / width;
+                    z = (badge.y + 10 - spacing / 2) / height;
+                }
                 const key = marker(row, "player", x, z);
                 kept.add(key);
-                // Keep the player's coordinates for hit testing, but leave the
-                // counts readable when the player stands on a group.
-                const badge = groups.find(g => g.rows.length > 1 && Math.abs(g.x - x * width) < 18 && Math.abs(g.y - z * height) < spacing / 2);
                 const node = nodes.get(key);
                 node.sharedGroup = badge;
                 node.classList.toggle("shared", !!badge);
-                node.style.translate = badge ? `${badge.x + 17 - x * width}px ${badge.y - 10 - z * height}px` : "";
             }
             for (const [key, node] of nodes) if (!kept.has(key)) {
                 if (doc.activeElement === node) map.focus({ preventScroll: true });
@@ -231,12 +253,10 @@
             // A world-aligned grid moves and changes scale with the camera.
             const target = camera.span / 8, power = 10 ** Math.floor(Math.log10(target));
             const step = [1, 2, 5, 10].map(n => n * power).find(n => n >= target);
-            const scale = map.clientHeight / camera.span;
+            const scale = height / camera.span;
             const size = step * scale;
-            const gridX = map.offsetLeft + map.clientWidth / 2 - (camera.x % step) * scale;
-            const gridZ = map.offsetTop + map.clientHeight / 2 - (camera.z % step) * scale;
-            // Extend the same grid behind the zoom controls. The interactive
-            // viewport excludes their strip so a marker can never land under it.
+            const gridX = width / 2 - (camera.x % step) * scale;
+            const gridZ = height / 2 - (camera.z % step) * scale;
             const canvas = map.parentElement;
             canvas.style.backgroundSize = `${size}px ${size}px`;
             canvas.style.backgroundPosition = `${gridX}px ${gridZ}px`;
@@ -264,17 +284,29 @@
                 && (state.mapPlayerMode === "all" || row.player_key === state.selectedPlayerKey));
             el("villagerMapPlayers").value = state.mapPlayerMode;
             const selected = allPlayers.find(row => row.player_key === state.selectedPlayerKey);
-            el("villagerMapFocusPlayer").hidden = !selected || state.mapPlayerMode === "none";
+            // Reserve the button's space before positions arrive. Reflow during
+            // a drag would move the map under the pointer and change the selection.
+            const focusButton = el("villagerMapFocusPlayer");
+            focusButton.hidden = !state.selectedPlayerKey;
+            focusButton.style.visibility = selected ? "" : "hidden";
+            focusButton.disabled = !selected || state.mapPlayerMode === "none";
             text("villagerMapPlayerHint", state.mapPlayerMode === "none" ? ""
                 : state.mapPlayerMode === "selected" && !state.selectedPlayerKey ? t("Kein Spieler ausgewählt. Wähle einen Spieler oder „Alle Spieler“.")
                 : state.mapPlayerMode === "selected" && !selected ? t("Für den ausgewählten Spieler ist keine gespeicherte Position verfügbar.")
                 : state.mapPlayerMode === "selected" && selected.dimension !== Number(state.mapDimension) ? t("Der ausgewählte Spieler ist in einer anderen Dimension.")
                 : !players.length ? t("Keine gespeicherten Spielerpositionen in dieser Dimension.") : "");
-            const key = JSON.stringify([state.worldPath, state.mapDimension, state.filters, state.mapPlayerMode,
-                state.mapPlayerMode === "selected" ? state.selectedPlayerKey : null]);
-            if (key !== resetKey || sourceRows !== state.rows) {
-                resetKey = key; sourceRows = state.rows; cameraAdjusted = false; resetInteraction();
+            const key = JSON.stringify([state.worldPath, state.mapDimension, state.filters]);
+            const reset = key !== resetKey || sourceRows !== state.rows
+                || (state.mapPlayerMode === "selected" && lastPlayerKey !== state.selectedPlayerKey);
+            if (reset || lastPlayerMode !== state.mapPlayerMode) {
+                // Changing the player overlay is a layer toggle, even while positions are loading.
+                cameraAdjusted = !reset;
+                resetInteraction();
             }
+            resetKey = key;
+            sourceRows = state.rows;
+            lastPlayerMode = state.mapPlayerMode;
+            lastPlayerKey = state.selectedPlayerKey;
             if (state.busy || state.scanning) resetInteraction();
             layout();
         }
@@ -282,9 +314,12 @@
         function layout() {
             if (!state?.mapOpen || !map.clientWidth || !map.clientHeight) return;
             aspect = map.clientWidth / map.clientHeight;
-            fitted = fitCamera(players.length ? points.concat(players) : points.length ? points : rows, aspect);
-            // Late player markers and resizes only refit untouched overviews.
-            if (!cameraAdjusted) camera = { ...fitted };
+            // Keep both the viewport and its 100% reference stable while
+            // comparing layers, including markers that finish loading later.
+            if (!cameraAdjusted) {
+                fitted = fitCamera(players.length ? points.concat(players) : points.length ? points : rows, aspect);
+                camera = { ...fitted };
+            }
             draw();
             drawArea();
         }
@@ -542,12 +577,13 @@
                 return;
             }
             const rect = map.getBoundingClientRect(), hits = [];
+            const shared = event.target.sharedGroup;
             for (const node of nodes.values()) {
                 const dx = event.clientX - rect.left - parseFloat(node.style.left) * rect.width / 100;
                 const dy = event.clientY - rect.top - parseFloat(node.style.top) * rect.height / 100;
                 const distance = Math.hypot(dx, dy);
                 const radius = node.mapGroup ? 16 : node.classList.contains("active") || node.dataset.playerKey ? 14 : 10;
-                if (node === event.target || (node.mapGroup && node.mapGroup === event.target.sharedGroup)
+                if (node === event.target || (shared && node.mapGroup === shared)
                     || distance <= (event.pointerType === "touch" ? 15 : radius)) hits.push({ node, distance });
             }
             if (!group && !event.target.mapPoint?.extra && hits.length < 2) return;

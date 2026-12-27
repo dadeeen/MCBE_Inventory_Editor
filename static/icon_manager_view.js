@@ -71,7 +71,7 @@
         return sourceIconCount ? t("{count} Icons", { count: sourceIconCount }) : t("keine passenden Icons");
     }
 
-    function iconManagerHtml(data = null, { itemEmoji = () => "", itemLabel = value => value } = {}) {
+    function iconManagerHtml(data = null, { itemFallback = () => 0, itemLabel = value => value } = {}) {
         const summary = data || {};
         const sources = summary.sources || [];
         const warnings = summary.warnings || [];
@@ -86,7 +86,9 @@
             : (enabledSourceCount ? t("keine Treffer") : t("Fallback aktiv"));
         const sampleRows = (health.sample || []).map(row => `
         <div class="icon-preview-sample ${row.found ? "" : "muted"}" title="${escapeAttr(row.item_id || "")}">
-            <div class="icon-preview-thumb">${row.found && row.url ? `<img src="${escapeAttr(row.url)}" alt="">` : `<span>${escapeHtml(itemEmoji(row.item_id) || "□")}</span>`}</div>
+            <div class="icon-preview-thumb">${window.MCBEHtmlUtils.itemIconHtml({
+                iconUrl: row.found ? row.url : "", fallbackIcon: itemFallback(row.item_id),
+            })}</div>
             <small>${escapeHtml(itemLabel(row.item_id || ""))}</small>
         </div>`).join("");
         const rows = sources.length ? sources.map(src => `<div class="icon-source-row ${src.enabled ? "" : "muted"}">
@@ -100,7 +102,7 @@
                 <button class="btn-text icon-source-toggle" type="button" data-path="${escapeAttr(src.path)}" data-enabled="${src.enabled ? "0" : "1"}">${src.enabled ? t("Deaktivieren") : t("Aktivieren")}</button>
                 <button class="btn-text danger icon-source-remove" type="button" data-path="${escapeAttr(src.path)}">${t("Entfernen")}</button>` : `<span class="pill">${src.enabled ? t("aktiv") : t("aus")}</span>`}
             </div>
-        </div>`).join("") : `<div class="no-backups">${t("Keine Icon-Quellen gefunden. Fallback-Symbole bleiben aktiv.")}</div>`;
+        </div>`).join("") : `<div class="no-backups">${t("Keine zusätzlichen Icon-Quellen gefunden.")}</div>`;
         const warningHtml = warnings.length ? `<div class="diagnostic-warning-list"><strong>${t("Warnungen")}</strong>${warnings.slice(0, 6).map(w => `<div>${escapeHtml(w)}</div>`).join("")}</div>` : "";
         const hasExistingIconSources = sources.some(src => src.enabled !== false && src.exists);
         const setupTitle = hasExistingIconSources
@@ -110,7 +112,7 @@
         <div class="icon-setup-callout">
             <div>
                 <strong>${escapeHtml(setupTitle)}</strong>
-                <p>${t("Minecraft-Assets werden bewusst nicht mitgeliefert und es werden keine externen Bilder geladen. Wähle ein Resource Pack (.mcpack/.zip) oder einen Ordner mit textures/items bzw. textures/blocks; bis dahin nutzt die App Platzhalter.")}</p>
+                <p>${t("Der Editor enthält 150 eigene Pixel-Icons und einen neutralen Platzhalter. Für weitere Texturen wähle ein Resource-Pack (.mcpack/.zip) oder einen Ordner mit textures/items oder textures/blocks.")}</p>
             </div>
             <button class="btn btn-secondary btn-sm" type="button" id="btnFocusIconSource">${t("Quelle hinzufügen …")}</button>
         </div>` : "";

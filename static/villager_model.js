@@ -57,11 +57,13 @@
         return { career: changes };
     }
 
-    function careerText(career) {
+    function careerText(career, { includeExperience = false } = {}) {
         if (!career) return "—";
         const tier = career.trade_tier_label ? t(career.trade_tier_label)
             : Number.isInteger(career.trade_tier) ? t("Stufe {tier}", { tier: career.trade_tier + 1 }) : "—";
-        return [t(career.profession_label || career.profession || "Unbekannt"), tier].join(" · ");
+        const parts = [t(career.profession_label || career.profession || "Unbekannt"), tier];
+        if (includeExperience && Number.isInteger(career.trade_experience)) parts.push(career.trade_experience + " XP");
+        return parts.join(" · ");
     }
 
     function dimensionLabel(value) {

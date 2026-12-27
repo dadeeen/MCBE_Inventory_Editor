@@ -31,22 +31,25 @@ def ssl_runtime_data_files() -> list[tuple[str, str]]:
 def verify_bundle(directory: Path) -> None:
     """Reject application state and unrelated source material before packaging."""
     from mcbe_editor.path_safety import is_linklike
+    from scripts.release_rules import RELEASE_MANIFEST_NAME, release_exclusion
+    from scripts.runtime_layout import RUNTIME_DOC_PATHS
 
-    forbidden = {"data", "tests", "fixtures", ".git", ".venv", "node_modules", ".env", "desktop.log", "desktop.lock"}
     for path in directory.rglob("*"):
         relative = path.relative_to(directory)
-        if is_linklike(path) or any(part.casefold() in forbidden or part.casefold().startswith(".env.") for part in relative.parts):
-            raise ValueError(f"Unexpected file in desktop bundle: {relative}")
-        if path.is_file() and (
-            path.suffix.lower() in {".bat", ".cmd", ".mcworld", ".mcpack", ".mcaddon"}
-            or path.name.casefold().endswith((".mcbe-player.zip", ".mcbe-player-bundle.zip"))
-        ):
+        if is_linklike(path):
+            raise ValueError(f"Unexpected link in desktop bundle: {relative}")
+        # PyInstaller ships part of the standard library in this one ZIP.
+        if relative.as_posix() in {"_internal/base_library.zip", RELEASE_MANIFEST_NAME} and path.is_file():
+            continue
+        if release_exclusion(relative) or path.suffix.lower() in {".bat", ".cmd"} or path.name.casefold() in {"desktop.lock", ".env.example"}:
             raise ValueError(f"Unexpected file in desktop bundle: {relative}")
     for name in (
         "MCBEInventoryEditor.exe",
         "_internal/python312.dll",
         "_internal/templates/index.html",
         "_internal/static/app.js",
+        "_internal/static/item-icons.png",
+        *sorted(RUNTIME_DOC_PATHS),
         "_internal/native/scan/bin/mcbe-scan.exe",
         "_internal/native/scan/bin/mcbe-scan.sha256",
         "_internal/native/scan/bin/adler2-LICENSE.txt",

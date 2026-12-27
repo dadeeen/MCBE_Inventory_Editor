@@ -16,68 +16,33 @@
         "minecraft:horsearmorleather": "#a06540",
     };
 
-    const EMOJI_MAP = {
-        sword: "🗡️",
-        pickaxe: "⛏️",
-        axe: "🪓",
-        shovel: "🥄",
-        hoe: "🚜",
-        bow: "🏹",
-        crossbow: "🏹",
-        trident: "🔱",
-        arrow: "💘",
-        helmet: "🪖",
-        chestplate: "👕",
-        leggings: "👖",
-        boots: "🥾",
-        elytra: "🦋",
-        shield: "🛡️",
-        // Banner haben in Bedrock kein Item-Sprite (entity-gerendert):
-        // bewusstes Emoji-Fallback statt leerer Iconfläche.
-        banner: "🚩",
-        skull: "💀",
-        head: "💀",
-        totem: "🗿",
-        apple: "🍎",
-        bread: "🍞",
-        beef: "🥩",
-        chicken: "🍗",
-        porkchop: "🥓",
-        pearl: "🔮",
-        eye: "👁️",
-        experience: "🧪",
-        bucket: "🪣",
-        block: "📦",
-        diamond: "💎",
-        ingot: "🪙",
-        coal: "🪨",
-        redstone: "🔴",
-        lapis: "🔵",
-        emerald: "💚",
-        dirt: "🟫",
-        stone: "🪨",
-        obsidian: "🖤",
-        bedrock: "🧱",
-        sand: "⏳",
-        glass: "🥛",
-        tnt: "🧨",
-        sponge: "🧽",
-        chest: "📦",
-        furnace: "🔥",
-        table: "🪵",
-        anvil: "🔨",
-        book: "📕",
-        star: "⭐",
-        saddle: "🏇",
-        tag: "🏷️",
-        lantern: "🏮",
-        glowstone: "✨",
-        flower: "🌸",
-        tulip: "🌷",
-        dandelion: "🌼",
-        poppy: "🌺",
-    };
+    // Row-major in item-icons.png. Cell zero is the neutral placeholder.
+    const ITEM_ICONS = new Map([
+        "wooden_sword", "wooden_pickaxe", "wooden_axe", "wooden_shovel", "wooden_hoe",
+        "stone_sword", "stone_pickaxe", "stone_axe", "stone_shovel", "stone_hoe",
+        "copper_sword", "copper_pickaxe", "copper_axe", "copper_shovel", "copper_hoe",
+        "iron_sword", "iron_pickaxe", "iron_axe", "iron_shovel", "iron_hoe",
+        "golden_sword", "golden_pickaxe", "golden_axe", "golden_shovel", "golden_hoe",
+        "diamond_sword", "diamond_pickaxe", "diamond_axe", "diamond_shovel", "diamond_hoe",
+        "netherite_sword", "netherite_pickaxe", "netherite_axe", "netherite_shovel", "netherite_hoe",
+        "leather_helmet", "leather_chestplate", "leather_leggings", "leather_boots",
+        "chainmail_helmet", "chainmail_chestplate", "chainmail_leggings", "chainmail_boots",
+        "copper_helmet", "copper_chestplate", "copper_leggings", "copper_boots",
+        "iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots",
+        "golden_helmet", "golden_chestplate", "golden_leggings", "golden_boots",
+        "diamond_helmet", "diamond_chestplate", "diamond_leggings", "diamond_boots",
+        "netherite_helmet", "netherite_chestplate", "netherite_leggings", "netherite_boots",
+        "bow", "crossbow", "trident", "mace", "shield", "elytra", "shears", "fishing_rod", "flint_and_steel", "saddle", "arrow",
+        "dirt", "stone", "coal", "cobbled_deepslate", "cobblestone", "sand", "gravel", "netherrack", "diorite", "granite", "obsidian", "snow", "glass", "white_wool", "gray_wool", "black_wool",
+        "spruce_log", "oak_log", "birch_log", "spruce_planks", "oak_planks", "oak_sapling", "leaf_litter", "hay_block", "pumpkin",
+        "gold_nugget", "iron_nugget", "gold_ingot", "iron_ingot", "copper_ingot", "netherite_ingot", "raw_copper", "emerald", "diamond", "redstone", "lapis_lazuli", "flint", "clay_ball", "gunpowder",
+        "rotten_flesh", "feather", "string", "leather", "bone", "spider_eye", "blaze_rod", "bone_meal", "ender_pearl", "stick",
+        "egg", "brown_egg", "blue_egg", "chicken", "cooked_chicken", "potato", "carrot", "apple", "golden_apple", "bread", "wheat_seeds", "wheat", "sugar_cane", "beetroot",
+        "potion", "splash_potion", "lava_bucket", "water_bucket", "bucket", "enchanted_book", "book", "filled_map", "chest", "barrel", "undyed_shulker_box", "bundle", "totem_of_undying",
+    ].map((name, i) => ["minecraft:" + name, i + 1]));
 
+    const COLOR_ITEMS = new Set(["minecraft:wool", "minecraft:carpet", "minecraft:concrete_powder",
+        "minecraft:stained_glass", "minecraft:stained_glass_pane", "minecraft:dye"]);
     const WOOL_COLOR_BY_DAMAGE = [
         "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
         "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black",
@@ -396,14 +361,40 @@
             return [`${prefixes[0]}: ${deVariant}`, variantModifierText(enName, variant.modifierEn)];
         }
 
-        // Read-only projections can lack a data value. The catalog entries
-        // for beds and banners name color zero, which would be a false match.
-        function savedVariantNames(id, damage) {
-            const names = Number.isInteger(damage) ? variantItemNamesForId(id, damage) : null;
+        // Some catalog labels name color zero. Never index those labels for
+        // a different color or a stack without a saved data value.
+        function savedVariantNames(itemOrId, damageArg) {
+            const id = itemOrId?.name ?? itemOrId;
+            const damage = itemOrId?.damage ?? damageArg;
+            const hasVariant = Number.isInteger(damage) || (id === "minecraft:banner" && bannerType(itemOrId) === 1);
+            const names = hasVariant ? variantItemNamesForId(itemOrId, damage) : null;
             if (names) return names;
-            if (id === "minecraft:bed") return ["Bett", "Bed"];
-            if (id === "minecraft:banner") return ["Banner", "Banner"];
+            const canonical = canonicalItemId(id);
+            if (canonical === "minecraft:bed") return ["Bett", "Bed"];
+            if (canonical === "minecraft:banner") return ["Banner", "Banner"];
+            // Some other icon targets share artwork only (e.g. double slabs).
+            if (Number.isInteger(damage) && COLOR_ITEMS.has(id)) {
+                const labels = getItemsDb?.()[variantTargetItemId(id, damage)];
+                if (labels) return labels;
+            }
+            if (id === "minecraft:stained_glass") return ["Gefärbtes Glas", "Stained Glass"];
+            if (id === "minecraft:stained_glass_pane") return ["Gefärbte Glasscheibe", "Stained Glass Pane"];
+            if (id === "minecraft:dye") return ["Farbstoff", "Dye"];
+            if (id === "minecraft:concrete") return ["Beton", "Concrete"];
+            if (id === "minecraft:concretepowder") return ["Trockenbeton", "Concrete Powder"];
             return null;
+        }
+
+        // A storage or villager scan can precede player selection. Only icon
+        // sources update live, labels and search terms belong to the scan.
+        function forScan({ item_names = {}, compat_item_aliases = {}, deep_freeze = false }) {
+            return createItemCatalog({
+                getItemsDb: () => item_names,
+                getCompatItemAliases: () => compat_item_aliases,
+                getDeepFreeze: () => deep_freeze,
+                getItemIconIndex,
+                getBannerIcon: deps.getBannerIcon,
+            });
         }
 
         function variantItemNamesForId(itemOrId, damageArg = null) {
@@ -459,7 +450,8 @@
             }];
         }
         function bannerType(item) {
-            return (item?.special_edit?.kind === "banner" ? item.special_edit.data?.type : item?.special_item?.data?.type) === 1 ? 1 : 0;
+            const data = item?.special_edit?.kind === "banner" ? item.special_edit.data : item?.special_item?.data;
+            return (data?.type ?? item?.banner_type) === 1 ? 1 : 0;
         }
         function applyItemVariant(item, variant) {
             if (item?.name !== "minecraft:banner" || ![0, 1].includes(variant?.banner_type) || bannerType(item) === variant.banner_type) return item;
@@ -492,21 +484,17 @@
             const name = String(rawName || "").trim().toLowerCase();
             const canonical = canonicalItemId(name);
             const damage = damageKey(item ? item.damage : damageArg);
-            const color = WOOL_COLOR_BY_DAMAGE[damage];
-            const dyeColor = DYE_COLOR_BY_DAMAGE[damage];
+            const color = name === "minecraft:dye" ? DYE_COLOR_BY_DAMAGE[damage] : WOOL_COLOR_BY_DAMAGE[damage];
             if (!name || name === "minecraft:air") return "";
             const bedColor = canonical === "minecraft:bed" ? BED_VARIANT_BY_DAMAGE[damage]?.color : "";
             if (bedColor) return `minecraft:${bedColor}_bed`;
             const bannerColor = canonical === "minecraft:banner" ? BANNER_VARIANT_BY_DAMAGE[damage]?.color : "";
             if (bannerColor) return `minecraft:${bannerColor}_banner`;
             if (color) {
-                if (name === "minecraft:carpet") return `minecraft:${color}_carpet`;
-                if (name === "minecraft:concrete_powder") return `minecraft:${color}_concrete_powder`;
-                if (name === "minecraft:wool") return `minecraft:${color}_wool`;
-                if (name === "minecraft:stained_glass" || name === "minecraft:hard_stained_glass") return `minecraft:${color}_stained_glass`;
-                if (name === "minecraft:stained_glass_pane" || name === "minecraft:hard_stained_glass_pane") return `minecraft:${color}_stained_glass_pane`;
+                if (COLOR_ITEMS.has(name)) return `minecraft:${color}_${name.slice("minecraft:".length)}`;
+                if (name === "minecraft:hard_stained_glass") return `minecraft:${color}_stained_glass`;
+                if (name === "minecraft:hard_stained_glass_pane") return `minecraft:${color}_stained_glass_pane`;
             }
-            if (dyeColor && name === "minecraft:dye") return `minecraft:${dyeColor}_dye`;
             if (name === "minecraft:red_flower" && RED_FLOWER_BY_DAMAGE[damage]) return `minecraft:${RED_FLOWER_BY_DAMAGE[damage]}`;
             if (name === "minecraft:double_plant" && DOUBLE_PLANT_BY_DAMAGE[damage]) return `minecraft:${DOUBLE_PLANT_BY_DAMAGE[damage]}`;
             const slabFamily = name.match(/^minecraft:(double_stone_slab|stone_block_slab)([234]?)$/);
@@ -534,13 +522,13 @@
 
         function potionIconFallbackCandidates(itemName) {
             const normalized = String(itemName || "").trim().toLowerCase();
-            const shortName = normalized.startsWith("minecraft:") ? normalized.slice("minecraft:".length) : normalized;
-            if (!shortName) return [];
+            if (!normalized.startsWith("minecraft:")) return [];
+            const shortName = normalized.slice("minecraft:".length);
             if (shortName === "potion" || shortName === "splash_potion" || shortName === "lingering_potion" || shortName === "tipped_arrow") {
                 return [];
             }
             if (shortName.endsWith("_tipped_arrow")) return ["minecraft:tipped_arrow"];
-            if (!shortName.includes("potion")) return [];
+            if (!shortName.endsWith("_potion")) return [];
             if (shortName.startsWith("splash_") || shortName.includes("_splash_") || shortName.endsWith("_splash_potion")) {
                 return ["minecraft:splash_potion"];
             }
@@ -550,6 +538,15 @@
             return ["minecraft:potion"];
         }
 
+        function iconAlias(id) {
+            const alias = canonicalItemId(id);
+            if (alias === id) return id;
+            // Some serialization aliases describe separate materials in the
+            // item picker (e.g. granite and stone). They need distinct icons.
+            const items = getAddableItems();
+            return items?.has?.(id) && items.has(alias) ? id : alias;
+        }
+
         function iconLookupCandidates(itemOrId, damageArg = null) {
             const item = typeof itemOrId === "object" && itemOrId ? itemOrId : null;
             const rawName = item ? item.name : itemOrId;
@@ -557,8 +554,11 @@
             const candidates = [];
             const variantKey = variantIconKey(itemOrId, damageArg);
             const variantTarget = variantTargetItemId(itemOrId, damageArg);
+            const alias = iconAlias(normalized);
             const blockName = item ? itemBlockNameFromNbt(item) : "";
-            [variantKey, variantTarget, ...potionIconFallbackCandidates(normalized), normalized, canonicalItemId(normalized), blockName, canonicalItemId(blockName)]
+            // Legacy Block.name may repeat the material alias excluded above.
+            const block = blockName && blockName !== alias && blockName === canonicalItemId(normalized) ? "" : blockName;
+            [variantKey, variantTarget, normalized, ...potionIconFallbackCandidates(normalized), alias, block, iconAlias(block)]
                 .filter(Boolean)
                 .forEach(candidate => {
                     if (!candidates.includes(candidate)) candidates.push(candidate);
@@ -577,13 +577,11 @@
             return null;
         }
 
-        function getItemEmoji(itemId) {
-            if (!itemId || itemId === "minecraft:air") return "";
-            const lowerId = itemId.toLowerCase();
-            for (const [key, emoji] of Object.entries(EMOJI_MAP)) {
-                if (lowerId.includes(key)) return emoji;
-            }
-            return "📦";
+        function getItemFallback(itemOrId, damageArg = null) {
+            const id = String(itemOrId?.name ?? itemOrId ?? "").trim().toLowerCase();
+            if (!id.startsWith("minecraft:")) return 0;
+            const name = id.startsWith("minecraft:item.") ? canonicalItemId(id) : id;
+            return ITEM_ICONS.get(name) ?? ITEM_ICONS.get(variantTargetItemId(itemOrId, damageArg)) ?? 0;
         }
 
         // Vanilla-Ausschlussregeln (Amboss/Zaubertisch) aus exclusive_groups.
@@ -742,7 +740,8 @@
             enchantmentSlotsForItem,
             expandEnchantmentSlotGroups,
             finiteNumber,
-            getItemEmoji,
+            forScan,
+            getItemFallback,
             applyItemVariant,
             bannerType,
             getItemIconMeta,

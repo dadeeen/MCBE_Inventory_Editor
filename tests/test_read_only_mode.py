@@ -367,6 +367,7 @@ ROUTE_READONLY_POLICY = {
     "/api/mount/preview": "read",
     "/api/mount/create": "world_write",
     "/api/storage/scan": "read",
+    "/api/storage/item": "read",
     "/api/map/terrain": "read",
     "/api/villagers/scan": "read",
     "/api/villagers/detail": "read",

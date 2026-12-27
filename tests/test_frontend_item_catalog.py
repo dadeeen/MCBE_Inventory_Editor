@@ -1,6 +1,22 @@
 import textwrap
+from pathlib import Path
 
+from mcbe_editor.block_icon_renderer import decode_png
 from tests.node_runner import run_node
+
+
+def test_builtin_item_sheet_has_distinct_visible_icons_and_placeholder() -> None:
+    sheet = decode_png(Path("static/item-icons.png").read_bytes())
+    assert (sheet.width, sheet.height) == (16 * 32, 10 * 32)
+    cells = set()
+    for index in range(151):
+        row, column = divmod(index, 16)
+        start = (row * 32 * sheet.width + column * 32) * 4
+        stride = sheet.width * 4
+        pixels = b"".join(sheet.rgba[i : i + 32 * 4] for i in range(start, start + 32 * stride, stride))
+        assert any(pixels[3::4]), index
+        assert pixels not in cells, index
+        cells.add(pixels)
 
 
 def test_frontend_enchantment_compatibility_allows_unbreaking_on_golden_sword() -> None:

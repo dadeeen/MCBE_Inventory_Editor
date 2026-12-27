@@ -77,6 +77,14 @@ def kind_for_name(name: str) -> str | None:
     return ITEM_KINDS.get(name.strip().lower())
 
 
+def is_ominous_banner(name: str, tag: nbt.CompoundTag) -> bool:
+    """Keep the saved banner type in read-only scans without retaining patterns."""
+    if name != "minecraft:banner":
+        return False
+    value = tag.get("Type")
+    return isinstance(value, nbt.IntTag) and value.py_data == 1
+
+
 def kind_for_item(item) -> str | None:
     name = item.get("Name") if isinstance(item, nbt.CompoundTag) else None
     return kind_for_name(str(name.py_data)) if isinstance(name, nbt.StringTag) else None

@@ -6,7 +6,13 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python 3.12–3.14](https://img.shields.io/badge/Python-3.12%E2%80%933.14-blue.svg)](#local-windows-setup)
 
-A local web editor for Minecraft Bedrock with inventory, ender chest, effects, abilities, player values, storage search, villagers, and experimental mounts.
+Edit your **inventory, equipment and ender chest** in Minecraft Bedrock locally in your browser or the Windows app. Use the [terrain map](#maps) to find containers and villagers.
+
+| [Inventory](#editing-items-and-containers) | [Storage map](#storage) |
+| --- | --- |
+| [![Diamond armor and an enchanted pickaxe in the inventory editor](docs/assets/editor-inventory.png)](docs/assets/editor-inventory.png) | [![Storage locations on the terrain map and the contents of a double chest](docs/assets/editor-storage.png)](docs/assets/editor-storage.png) |
+
+The screenshots use fictional demo data and the built-in icons. Select an image to enlarge it.
 
 Use the gear icon at the top right to choose your language (English or German) and color scheme.
 
@@ -15,10 +21,6 @@ This is an unofficial community project. It is not affiliated with, endorsed by,
 > **Before every edit:** stop Minecraft or the Bedrock server and create a complete, independent copy of the world. Keep that copy until the edited world has been verified in Minecraft. App-created backups are an additional safeguard, not a replacement.
 
 The editor is intended for local use and trusted home networks. Do not expose it directly to the public internet.
-
-[![World selection and safety status](docs/assets/editor-overview.png)](docs/assets/editor-overview.png)
-
-[![Example inventory](docs/assets/editor-inventory.png)](docs/assets/editor-inventory.png)
 
 ## Download → backup → start
 
@@ -36,9 +38,11 @@ Both Windows ZIPs and the Docker image include a read-only Rust helper for playe
 
 ### Item data and icons wizard
 
-You can open a world immediately. The editor includes item data and shows placeholders for missing icons. Choose **Open wizard** below the world list to check online and save changes directly.
+You can open a world immediately. The editor includes item data and 150 original pixel art icons. Resource packs and downloaded vanilla textures take priority. Items without a matching image show a neutral placeholder. Choose **Open wizard** below the world list to check online and save changes directly.
 
 For a preview, choose **Tools → Item data → Preview update**. The editor only checks online on request. The preview shows what changes in the editor. **Show details** also lists changes to the stored file, including values already supplied by the bundled catalog.
+
+[![World selection with folder names and the item data wizard](docs/assets/editor-overview.png)](docs/assets/editor-overview.png)
 
 ## Why this exists
 
@@ -284,19 +288,31 @@ Player exports contain non-anonymized data. Keep them private and do not attach 
 
 ## Storage
 
-Open **Storage** after choosing a world, even without selecting a player. The list searches placed chests, double chests, barrels, and shulker boxes across all dimensions. Search by name, exact item ID such as `minecraft:diamond`, or coordinates such as `-20 64 54`. Click an item above the list to filter by its ID. The **Map** shows one dimension at a time. Select a marker to see contents and coordinates.
+Open **Storage** after choosing a world, even without selecting a player. The list searches placed chests, double chests, barrels, and shulker boxes across all dimensions. Search by name, exact item ID such as `minecraft:diamond`, or coordinates such as `-20 64 54`. Click an item above the list to filter by its ID. The **Map** shows one dimension at a time. If your search finds containers in other dimensions, select a dimension next to the result count to switch to it. Select a marker to see contents and coordinates.
+
+Select an occupied slot to see remaining durability and enchantments. Open **Details** to inspect item lore, book pages, container contents and NBT in read-only mode. Use **Previous** and **Next** to move between occupied slots.
 
 Search counts items inside nested shulker boxes and bundles one level deep. Clear **Non-empty only** to include empty containers and pending loot. Uncertain chest pairs stay separate. For incomplete records, only readable stacks count. **Rescan** refreshes containers, saved player positions and distances together. The world stays unchanged.
 
 ## Maps
 
-On either map, toggle containers, villagers, job sites, beds and players. Search filters apply to the current view. Layers from the other tab load saved positions on first use and show the selected dimension. Open the corresponding tab to inspect contents or edit villagers.
+**Storage** and **Villagers** open in map view when the window is at least 1,101 pixels wide. Narrower windows start with the list. The editor remembers your choice separately for each tab on this device. Only visible maps load terrain.
+
+[![Riverside village with storage, villagers and the player's position on the terrain map](docs/assets/editor-map.png)](docs/assets/editor-map.png)
+
+On either map, toggle containers, villagers, job sites, beds and players without changing the map center or zoom. Select **Show all** to bring all markers on the active layers into view.
+
+Search filters apply to the current view. Layers from the other tab load saved positions on first use and show the selected dimension. Open the corresponding tab to inspect contents or edit villagers.
 
 White numbers count containers, green numbers count villagers and yellow numbers combine visible beds and job sites. Players count separately. Select a group to zoom in. For points on different floors, use the list with height coordinates.
 
 **Terrain** shows an elevation map of the Overworld. Blue highlights water. Orange-brown highlights common building materials on the surface, suggesting where structures may be present. Individual houses and narrow rivers can disappear as you zoom out. Unknown areas stay transparent. Zoom in to see surface block colors.
 
-Both maps share an in-memory cache. Building the first overview can take longer on large worlds without Rust. If the world is too large for the overview, you can still zoom in to see block colors.
+[![Terrain overview with rivers, forested hills and 135 villagers in seven groups](docs/assets/editor-terrain.png)](docs/assets/editor-terrain.png)
+
+Both maps share the terrain overview. The editor saves the last overview in `cache/terrain.bin` under the data directory and checks the world and database revisions when loading it. You can delete the file while the editor is closed. Building the first overview can take longer on large worlds without Rust. If the world is too large for the overview, you can still zoom in to see block colors.
+
+If you overwrite a world with an external tool or restore a backup, click **Rescan**. This refreshes terrain and markers even if the tool preserved file sizes and modification times. The editor avoids reading the entire database on every pan.
 
 ## Villagers
 
@@ -304,9 +320,13 @@ Use **Trade offer** to search both sides of trades for items and enchantments su
 
 **Job sites** and **Beds** show saved locations with unambiguous owner assignments. Select a marker to open its villager. **More filters → No job site** shows working-age villagers with a profession and an explicitly empty job assignment. Missing village records count as unknown.
 
-The **Villagers** workspace scans all dimensions without requiring a selected player. **Show map** includes every filtered villager with a known position in the chosen dimension. Click a marker or use Page Up / Page Down and Enter. **Select area** uses each villager’s exact X/Z coordinates, even inside a group. Drag a rectangle, tap two corners, or set each corner with the arrow keys and Enter to replace the selection. Player markers show saved positions. Named regions and aliases stay in the editor.
+[![Villagers, job sites and beds on the map of Willow Bay](docs/assets/editor-villagers.png)](docs/assets/editor-villagers.png)
 
-Edit Minecraft names, health and supplies, with health changes for up to **1,000 villagers** at once. Experimental profession and trade-tier editing supports adult vanilla villagers. Changing profession resets offers and trading experience; replace the workstation in Minecraft as shown in the preview. Individual offers, equipment and raw NBT are read-only.
+The **Villagers** workspace scans all dimensions without requiring a selected player. The map includes every filtered villager with a known position in the chosen dimension. Click a marker or use Page Up / Page Down and Enter. **Select area** uses each villager’s exact X/Z coordinates, even inside a group. Drag a rectangle, tap two corners, or set each corner with the arrow keys and Enter to replace the selection. Player markers show saved positions. Named regions and aliases stay in the editor.
+
+Edit Minecraft names, health and supplies, with health changes for up to **1,000 villagers** at once. Individual offers, equipment and raw NBT are read-only.
+
+**Profession and trading level** shows how trading XP will change and how much XP the next level requires before you save. This experimental feature supports adult vanilla villagers. With active behavior packs, the editor disables these controls and hides the next level's XP threshold. Changing profession resets offers and trading experience. Replace the workstation in Minecraft as shown in the preview.
 
 Use **Stage changes** to collect edits for multiple villagers in the same world. Staged villager edits survive player switches. **Check changes** shows each villager’s previous and new values. For more than 50 villagers, choose which range to view. Saving includes every staged edit. Save them on their own or together with one player’s changes and mounts. The editor creates one full-world backup for the entire save. When the server runs or the world changes, the last scan remains readable but editing is blocked. Stop the server and scan again before editing.
 

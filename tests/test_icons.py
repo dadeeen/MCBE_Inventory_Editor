@@ -535,7 +535,7 @@ def test_icon_scan_aliases_heads_horse_armor_and_leaves_banner_to_fallback(monke
     assert result["icons"]["minecraft:player_head"]["token"] == result["icons"]["minecraft:skull"]["token"]
     assert result["icons"]["minecraft:creeper_head"]["token"] == result["icons"]["minecraft:skull"]["token"]
     assert result["icons"]["minecraft:horsearmorleather"]["token"] == result["icons"]["minecraft:leather_horse_armor"]["token"]
-    # Banner haben kein Item-Sprite und fallen bewusst aufs Emoji-Fallback zurück.
+    # Banner haben kein eigenes Item-Sprite.
     assert "minecraft:banner" not in result["icons"]
 
 

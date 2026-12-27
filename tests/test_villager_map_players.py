@@ -145,6 +145,7 @@ def test_villager_map_layer_exposes_only_locatable_residents_and_verified_sites(
     assert response.get_json() == {
         "success": True,
         "world_revision": scan["world_revision"],
+        "map_revision": scan["map_revision"],
         "points": [
             {
                 "dimension": 0,

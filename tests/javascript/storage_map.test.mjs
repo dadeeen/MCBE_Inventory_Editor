@@ -11,6 +11,31 @@ const { fitCamera, zoomCamera, groupCamera, groupsInView } = context.window.MCBE
 const { markerPosition } = context.window.MCBEStorageMap;
 const row = (id, x, z, y = 64) => ({ id, position: { x, y, z } });
 
+test("an invalid or unavailable saved map preference falls back to the current layout", () => {
+    const window = { t: value => value, matchMedia: () => ({ matches: true }) };
+    vm.runInNewContext(readFileSync("static/map_layers.js", "utf8"), { window });
+    const view = window.MCBEMapLayers.viewPreference("test");
+    window.localStorage = { getItem: () => "invalid" };
+    assert.equal(view.read(), true);
+    Object.defineProperty(window, "localStorage", { get() { throw new Error("storage disabled"); } });
+    assert.equal(view.read(), true);
+    assert.doesNotThrow(() => view.write(false));
+    window.matchMedia = () => ({ matches: false });
+    assert.equal(view.read(), false);
+});
+
+test("large counts and stacked layers fit at the edge even with larger text", () => {
+    const { markerSpacing } = context.window.MCBEMapGeometry;
+    assert.equal(markerSpacing(50, 1, 16), 36);
+    assert.ok(markerSpacing(50000, 1, 16) >= 46);
+    assert.ok(markerSpacing(50000, 1, 20) >= 55);
+    const spacing = markerSpacing(50000, 3, 20);
+    assert.ok(spacing >= 60);
+    const rows = [row("a", -99, -99), row("b", -99, -99)];
+    const [badge] = groupsInView(rows, { x: 0, z: 0, span: 200 }, 200, 200, markerPosition, spacing);
+    assert.ok(badge.x >= spacing / 2 && badge.y >= spacing / 2);
+});
+
 test("hiding a distant layer cannot invert the next zoom or jump to the new fit", () => {
     const points = [row("chest", 0, 0), row("outer", 20000, 0)];
     const camera = zoomCamera(fitCamera(points, 2), 1.5);
@@ -32,6 +57,19 @@ test("storage map keeps coincident heights and nearby points across cell edges s
     assert.equal(zoomed[1].rows[0], points[2]);
 });
 
+test("storage, player and mixed layer counts stay attached to their groups while panning", () => {
+    const points = [
+        { ...row("player", -35.5, -12.5), kind: "player" },
+        { ...row("double", 34, -13), pair: { x: 35, z: -13 } },
+        row("barrel", -1, -13), { ...row("resident", 1, -12), extra: true },
+    ];
+    const memberships = x => groupsInView(points, { x, z: -12, span: 360 }, 600, 360, markerPosition, 54)
+        .map(group => group.rows.map(point => point.id));
+    const start = memberships(0);
+    assert.equal(start.length, 2);
+    for (let x = -54; x <= 54; x++) assert.deepEqual(memberships(x), start);
+});
+
 test("large layers stay complete at desktop and mobile aspect ratios", () => {
     const points = Array.from({ length: 5000 }, (_, i) => row(i, i % 100 - 500, Math.floor(i / 100) - 25));
     for (const width of [240, 1040]) {
@@ -44,6 +82,16 @@ test("large layers stay complete at desktop and mobile aspect ratios", () => {
         }
         assert.equal(groupsInView(points, { ...camera, x: 0 }, width, height, markerPosition).length, 0);
     }
+});
+
+test("reusing a marker requires identical members in the same order, not just the same count", () => {
+    const { sameMembers } = context.window.MCBEMapGeometry;
+    const a = row("chest", 0, 0), b = row("barrel", 0, 0), c = row("new", 0, 0);
+    assert.ok(sameMembers([a, b], [a, b]));
+    assert.ok(!sameMembers([a, b], [a, c]));
+    assert.ok(!sameMembers([a, b], [b, a]));
+    assert.ok(!sameMembers([a], [a, b]));
+    assert.ok(!sameMembers([a], [{ ...a }]));
 });
 
 test("terrain pins center blocks and double chests but keep fractional player positions", () => {

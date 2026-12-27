@@ -4,8 +4,10 @@ import contextlib
 import hashlib
 import logging
 import os
+import secrets
 from collections.abc import Callable
 from functools import wraps
+from pathlib import Path
 from typing import Any, Concatenate
 
 from mcbe_editor import item_data, nbt, read_operation, storage, terrain, world_item_rules
@@ -53,6 +55,7 @@ from .inventory import (
 )
 from .leveldb_readonly import ReadonlyLevelDbAdapter, WorldChangedWhileReadingError
 from .numeric_catalog_policy import numeric_catalog_conflict_messages
+from .path_safety import is_linklike
 from .player_directory import PlayerDirectory
 from .player_state_transfer import (
     PLAYER_STATE_TRANSFER_SCHEMA_VERSION,
@@ -84,6 +87,7 @@ from .root_equipment import (
     root_equipment_original_items_by_slot,
     split_root_equipment_writes,
 )
+from .runtime_data import atomic_write_private_text
 from .service_errors import (
     PlayerImportPreviewStaleError,
     PlayerImportRecordRollbackError,
@@ -98,7 +102,7 @@ from .service_errors import (
     step_failure_text,
 )
 from .villager_directory import VillagerDirectory
-from .world import LOCAL_PLAYER_KEY, detect_capabilities, ensure_valid_world_path, get_world_name, world_fingerprint
+from .world import LOCAL_PLAYER_KEY, detect_capabilities, ensure_valid_world_path, get_world_name, read_world_metadata_file, world_fingerprint
 from .world_locks import get_world_lock, lock_key, locked_world, world_lock_if_free
 from .write_results import (
     ExtraBatchBuilder,
@@ -117,6 +121,18 @@ from .write_results import (
 from .write_transaction import WritePlan, WriteState
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _read_map_stamp(path: Path) -> bytes | None:
+    try:
+        data = read_world_metadata_file(path, 32)
+    except FileNotFoundError:
+        return None
+    except ValueError:
+        if not path.is_file():
+            raise
+        return None
+    return data if len(data) == 32 else None
 
 
 def _catalog_operation[**P, R](func: Callable[Concatenate[BedrockEditorService, P], R]) -> Callable[Concatenate[BedrockEditorService, P], R]:
@@ -138,6 +154,7 @@ class BedrockEditorService:
         *,
         item_catalog=None,
         player_directory: PlayerDirectory | None = None,
+        terrain_cache_path: Path | None = None,
     ):
         """Without ``item_catalog``, operations read the current module data; that suits tests and standalone scripts."""
 
@@ -148,6 +165,8 @@ class BedrockEditorService:
         self.readonly_db_factory = readonly_db_factory
         self._player_directory = player_directory if player_directory is not None else PlayerDirectory()
         self._villager_directory = VillagerDirectory(discovery=self._player_directory.discovery)
+        self._terrain_cache_path = terrain_cache_path
+        self._map_generations: dict[str, bytes] = {}
 
     @staticmethod
     def _lock_key(world_path: str) -> str:
@@ -164,7 +183,11 @@ class BedrockEditorService:
 
     def _open_db(self, world_path):
         db_path = ensure_valid_world_path(world_path)
-        return self.db_factory(db_path)
+        scope = self._cache_scope(world_path)
+        db = self.db_factory(db_path)
+        if type(db) is LevelDbAdapter:
+            db.scope_cache(scope)
+        return db
 
     def _open_db_readonly(self, world_path):
         """Open the world database without mutating it.
@@ -176,8 +199,12 @@ class BedrockEditorService:
         """
 
         db_path = ensure_valid_world_path(world_path)
+        scope = self._cache_scope(world_path)
         try:
-            return self.readonly_db_factory(db_path)
+            db = self.readonly_db_factory(db_path)
+            if type(db) is ReadonlyLevelDbAdapter:
+                db.scope_cache(scope)
+            return db
         except (WorldChangedWhileReadingError, read_operation.ReadStoppedError):
             # Not a broken world: a running server changed it meanwhile.
             raise
@@ -441,28 +468,89 @@ class BedrockEditorService:
             finally:
                 close_db_preserving_active_exception(db, context="Spielerliste laden")
 
-    def _map_snapshot(self, world_path: str, read: Callable[[Any], dict[str, Any]], expected: str | None = None) -> dict[str, Any]:
+    def _cache_scope(self, world_path: str) -> bytes:
+        # Player discovery is shared with both maps. Keep the same scope on
+        # normal reads and on the cache receipts of the editor's own writes.
+        generation = self._map_generation(world_path)
+        try:
+            info = os.stat(os.path.join(world_path, "level.dat"))
+            metadata = (info.st_size, info.st_mtime_ns, info.st_dev, info.st_ino)
+        except FileNotFoundError:
+            return generation
+        return ascii(metadata).encode("ascii") + generation
+
+    def _map_generation(self, world_path: str, *, refresh: bool = False) -> bytes:
+        # A manual rescan must also invalidate immutable tables overwritten in
+        # place with the original size and timestamps. Share the generation
+        # across processes under the world lock, without touching the world.
+        key = hashlib.sha256(os.fsencode(lock_key(world_path))).hexdigest()
+        if not refresh and self._terrain_cache_path is None:
+            return self._map_generations.get(key, b"")
+        if self._terrain_cache_path is not None:
+            path = self._terrain_cache_path.with_name(f"map-{key}.stamp")
+            try:
+                if not is_linklike(path.parent) and not is_linklike(path):
+                    # After a local rescan the old stamp on disk is stale.
+                    if not refresh and key not in self._map_generations:
+                        data = _read_map_stamp(path)
+                        if data is not None:
+                            return data
+                    # Never reuse a pre-refresh snapshot after losing its stamp.
+                    stamp = secrets.token_hex(16)
+                    atomic_write_private_text(path, stamp)
+                    self._map_generations.pop(key, None)
+                    return stamp.encode("ascii")
+            except (OSError, ValueError):
+                pass
+        # Keep a stable local generation until the cache is writable again.
+        if refresh or key not in self._map_generations:
+            self._map_generations[key] = secrets.token_bytes(16)
+        return self._map_generations[key]
+
+    @staticmethod
+    def _map_revision(db: Any) -> str:
+        if type(db) is not ReadonlyLevelDbAdapter:
+            return ""
+        return hashlib.sha256(ascii(db.content_token()).encode("ascii")).hexdigest()
+
+    def _map_snapshot(
+        self, world_path: str, read: Callable[[Any], dict[str, Any]], expected: str | None = None, *, expected_map: str | None = None, refresh: bool = False
+    ) -> dict[str, Any]:
         ensure_valid_world_path(world_path)
         with self._locked_world(world_path):
             revision = world_fingerprint(world_path)
             if expected is not None and revision != expected:
                 raise WorldChangedWhileReadingError(world_path)
             read_operation.checkpoint("opening")
+            if refresh:
+                self._map_generation(world_path, refresh=True)
             db = self._open_db_readonly(world_path)
             try:
+                map_revision = self._map_revision(db)
+                if expected_map is not None and expected_map != map_revision:
+                    raise terrain.MapRevisionChangedError(world_path)
                 result = read(db)
             finally:
                 close_db_preserving_active_exception(db, context="Kartendaten lesen")
             if world_fingerprint(world_path) != revision:
                 raise WorldChangedWhileReadingError(world_path)
             read_operation.checkpoint("finishing")
-        return {**result, "world_revision": revision}
+        return {**result, "world_revision": revision, "map_revision": map_revision}
 
     def map_terrain(self, world_path: str, revision: str, area: dict[str, Any]) -> dict[str, Any]:
-        return self._map_snapshot(world_path, lambda db: terrain.render(db, area), revision)
+        return self._map_snapshot(
+            world_path,
+            lambda db: terrain.render(db, area, cache_path=self._terrain_cache_path, revision=revision),
+            revision,
+            expected_map=area.get("map_revision"),
+        )
 
     @_catalog_operation
-    def scan_storage(self, world_path: str, *, map_only: bool = False) -> dict[str, Any]:
+    def storage_item(self, world_path: str, revision: str, map_revision: str, data: dict[str, Any]) -> dict[str, Any]:
+        return self._map_snapshot(world_path, lambda db: storage.item_detail(db, data), revision, expected_map=map_revision)
+
+    @_catalog_operation
+    def scan_storage(self, world_path: str, *, map_only: bool = False, refresh: bool = False) -> dict[str, Any]:
         """Keep distance filters and container locations on the same saved world state."""
         if map_only:
             return self._map_snapshot(world_path, storage.scan_storage)
@@ -470,12 +558,12 @@ class BedrockEditorService:
         def read(db: Any) -> dict[str, Any]:
             result = storage.scan_storage(db)
             result["map_players"] = self._map_players(db) if result["containers"] else []
+            names = {entry["name"] for row in result["containers"] for stack in row["items"] for entry in (stack, *stack.get("contents", ()))}
+            result.update(item_data.scan_item_catalog(world_path, names))
+            result["enchantment_names"] = {key: pair[:2] for key, pair in item_data.catalog_values()["ENCHANTMENTS"].items()}
             return result
 
-        result = self._map_snapshot(world_path, read)
-        # Storage is available before a player (and its item catalog) is loaded.
-        names = {entry["name"] for row in result["containers"] for stack in row["items"] for entry in (stack, *stack.get("contents", ()))}
-        return {**result, "item_names": {key: self.items_db[key] for key in names if key in self.items_db}}
+        return self._map_snapshot(world_path, read, refresh=refresh)
 
     def load_world(self, world_path):
         return self.load_player(world_path, encode_player_key(LOCAL_PLAYER_KEY))

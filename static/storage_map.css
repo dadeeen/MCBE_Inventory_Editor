@@ -81,8 +81,10 @@
     clip-path: polygon(0 100%, 35% 18%, 53% 55%, 72% 7%, 100% 100%);
     background: linear-gradient(#dae9eb 35%, #72ab6b 35%);
 }
+.map-control-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; }
 .map-layers { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; max-width: 640px; }
-#storageMapView .map-layers { margin-bottom: 10px; }
+.map-control-row .map-layers { flex: 1 1 460px; min-width: 0; }
+#storageMapView :is(.map-layers, .map-control-row) { margin-bottom: 10px; }
 #storageMapPlayers::before {
     content: ""; width: 10px; height: 10px; margin: 0 2px;
     background: #399af5; border-radius: 2px; transform: rotate(45deg);
@@ -129,11 +131,11 @@
     align-items: center;
     gap: 7px;
 }
-.storage-map-key { flex-wrap: wrap; gap: 6px 16px; margin-bottom: 10px; }
-#storageMapView:has(#storageMapStorage[aria-pressed="false"]) .storage-map-key { display: none; }
+.storage-map-key { flex-wrap: wrap; gap: 6px 16px; }
+/* Keep the controls and map in place when the legend occupies its own row. */
+#storageMapView:has(#storageMapStorage[aria-pressed="false"]) .storage-map-key { visibility: hidden; }
 .storage-map-surface {
     position: relative;
-    padding-left: 58px;
     border: 1px solid var(--card-border);
     border-radius: 12px;
     background-color: var(--bg-main);
@@ -151,9 +153,10 @@
 }
 #storageMap.panning, #storageMap.panning button { cursor: grabbing; }
 #storageMap:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-.storage-map-controls { position: absolute; top: 10px; left: 10px; display: grid; gap: 5px; }
-.storage-map-controls .btn { width: 40px; height: 40px; padding: 0; font-size: 1.22rem; }
-#storageMapScale, .storage-axis-x, .storage-axis-z {
+.storage-map-controls { display: flex; align-items: center; justify-content: flex-end; gap: 5px; flex: 1 1 245px; min-width: 0; }
+.storage-map-controls .btn { flex: 0 0 40px; height: 40px; padding: 0; font-size: 1.22rem; }
+#storageMapScale { margin-right: 5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.storage-axis-x, .storage-axis-z {
     position: absolute;
     padding: 2px 6px;
     font-size: .71rem;
@@ -161,15 +164,6 @@
     background: var(--bg-main);
     border-radius: 6px;
     pointer-events: none;
-}
-#storageMapScale {
-    left: 3px;
-    bottom: 6px;
-    width: 52px;
-    padding: 3px 1px;
-    text-align: center;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
 }
 .storage-axis-x { top: 6px; right: 6px; }
 .storage-axis-z { bottom: 6px; right: 6px; }
@@ -211,7 +205,9 @@
 }
 #storageMapView .storage-cluster.has-player::after {
     position: absolute;
-    top: -3px;
+    width: 8px;
+    height: 8px;
+    top: -5px;
     right: -7px;
     border-radius: 2px;
     pointer-events: none;

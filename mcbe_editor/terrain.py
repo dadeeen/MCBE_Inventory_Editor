@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import struct
+import tempfile
 from array import array
 from collections.abc import Iterator
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from . import native_discovery
@@ -15,7 +18,10 @@ from .block_layer import BlockLayer, read_layer
 from .i18n import t
 from .leveldb_readonly import ReadonlyLevelDbAdapter, WorldChangedWhileReadingError
 from .mount_block_probe import _get_optional
+from .path_safety import is_linklike
 from .read_operation import checkpoint
+from .runtime_data import ensure_private_parent
+from .world import read_world_metadata_file
 
 MAX_SIDE = 16  # chunks, at most 256 × 256 block pixels per request
 MAX_PIXELS = 512  # longest side of a relief image
@@ -24,24 +30,93 @@ _MAX_CHUNKS = 500_000
 _MAX_TILES = 32_768
 _TILE = 32  # chunks per side
 _SAMPLE = struct.Struct(f"BB{native_discovery.TERRAIN_SAMPLE_SIZE}s")
+_TILE_HEADER = struct.Struct("<iiH")  # tile x, z, number of samples
+_DIGEST_SIZE = hashlib.sha256().digest_size
 type _Tiles = dict[tuple[int, int], bytearray]
-# One immutable snapshot shared by both maps. Never retain a DB handle or raw NBT.
+type _Details = dict[tuple[int, int], bytes | None]
+# Publish complete snapshots for both maps. Never retain a DB handle or raw NBT.
 _tile_cache: tuple[object, _Tiles | None] | None = None
+_detail_cache: tuple[object, _Details] | None = None
 
 
-def _tiles(db: Any) -> _Tiles | None:
+class MapRevisionChangedError(WorldChangedWhileReadingError):
+    """The world fingerprint still matches, but another scan replaced the map snapshot."""
+
+
+def _digest(snapshot: object, payload: bytes | bytearray | memoryview) -> bytes:
+    # Bump the format when the surface sampling rules or packed layout change.
+    digest = hashlib.sha256(ascii(("terrain-v1", snapshot)).encode("ascii"))
+    digest.update(payload)
+    return digest.digest()
+
+
+def _load_tiles(path: Path, snapshot: object) -> _Tiles | None:
+    limit = _DIGEST_SIZE + _MAX_TILES * _TILE_HEADER.size + _MAX_CHUNKS * _SAMPLE.size
+    try:
+        if is_linklike(path.parent):
+            return None
+        data = read_world_metadata_file(path, limit)
+    except (OSError, ValueError):
+        return None
+    if data[:_DIGEST_SIZE] != _digest(snapshot, memoryview(data)[_DIGEST_SIZE:]):
+        return None
+    tiles: _Tiles = {}
+    pos, chunks = _DIGEST_SIZE, 0
+    while pos < len(data):
+        if len(data) - pos < _TILE_HEADER.size or len(tiles) >= _MAX_TILES:
+            return None
+        x, z, count = _TILE_HEADER.unpack_from(data, pos)
+        pos += _TILE_HEADER.size
+        end = pos + count * _SAMPLE.size
+        chunks += count
+        if not 1 <= count <= _TILE * _TILE or chunks > _MAX_CHUNKS or end > len(data) or (x, z) in tiles:
+            return None
+        tiles[x, z] = bytearray(memoryview(data)[pos:end])
+        pos = end
+    return tiles or None
+
+
+def _save_tiles(path: Path, snapshot: object, tiles: _Tiles) -> None:
+    # A single replaceable snapshot bounds disk use even across many worlds.
+    # File names and payload contain neither world paths nor raw NBT.
+    try:
+        if is_linklike(path.parent) or is_linklike(path):
+            return
+        ensure_private_parent(path)
+        data = bytearray()
+        for (x, z), packed in tiles.items():
+            data.extend(_TILE_HEADER.pack(x, z, len(packed) // _SAMPLE.size))
+            data.extend(packed)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete_on_close=False) as tmp:
+            tmp.write(_digest(snapshot, data))
+            tmp.write(data)
+            tmp.close()
+            checkpoint()
+            Path(tmp.name).replace(path)
+    except OSError:
+        # A read-only or full cache directory must not prevent map use.
+        return
+
+
+def _tiles(db: Any, cache_path: Path | None, revision: str) -> _Tiles | None:
     global _tile_cache
-    token = db.content_token() if type(db) is ReadonlyLevelDbAdapter else None
+    if type(db) is not ReadonlyLevelDbAdapter:
+        return _build_tiles(db, None)
+    token = db.content_token()
+    snapshot = (token, revision)
     cached = _tile_cache
-    if token is not None and cached and cached[0] == token:
+    if cached and cached[0] == snapshot:
         return cached[1]
-    native = native_discovery.try_scan(db, token, for_terrain=True) if token is not None else None
-    tiles = _build_tiles(db, native)
-    if token is not None:
-        checkpoint()
-        if db.content_token() != token:
-            raise WorldChangedWhileReadingError(token[0])
-        _tile_cache = (token, tiles)
+    tiles = _load_tiles(cache_path, snapshot) if cache_path is not None else None
+    rebuild = tiles is None
+    if rebuild:
+        tiles = _build_tiles(db, native_discovery.try_scan(db, token, for_terrain=True))
+    checkpoint()
+    if db.content_token() != token:
+        raise WorldChangedWhileReadingError(token[0])
+    if rebuild and tiles and cache_path is not None:
+        _save_tiles(cache_path, snapshot, tiles)
+    _tile_cache = (snapshot, tiles)
     return tiles
 
 
@@ -195,15 +270,16 @@ def _color(name: str) -> tuple[int, int, int]:
     return next((rgb for words, rgb in _COLORS if any(word in name for word in words)), (134, 139, 141))
 
 
-def _chunk(db: Any, cx: int, cz: int, pixels: bytearray, start: int, stride: int) -> bool:
+def _chunk(db: Any, cx: int, cz: int) -> bytes | None:
     base = struct.pack("<ii", cx, cz)
     data = _get_optional(db, base + b"+")
     if not data or len(data) < 512:
-        return False
+        return None
     # Data3D stores Z-major heights relative to -64. Thin blocks (stairs,
     # snow, etc.) may occupy the column just above the solid surface.
     heights = struct.unpack_from("<256H", data)
     layers: dict[int, BlockLayer | None] = {}
+    pixels = bytearray(16 * 16 * 4)
     painted = False
     for i, height in enumerate(heights):
         if not 1 <= height <= 384:
@@ -229,14 +305,53 @@ def _chunk(db: Any, cx: int, cz: int, pixels: bytearray, start: int, stride: int
             # Keep subtle surface variation anchored to the block when panning.
             grain = ((cx * 16 + x) * 71 ^ (cz * 16 + z) * 137) % 13 - 6
             shade = max(-32, min(22, slope * 10 + grain))
-            offset = start + 4 * (z * stride + x)
+            offset = 4 * i
             pixels[offset : offset + 4] = bytes((red + shade, green + shade, blue + shade, 255))
             painted = True
             break
-    return painted
+    return bytes(pixels) if painted else None
 
 
-def render(db: Any, request: dict[str, Any]) -> dict[str, Any]:
+def _detail(db: Any, x: int, z: int, width: int, height: int, revision: str) -> dict[str, Any]:
+    global _detail_cache
+    token = db.content_token() if type(db) is ReadonlyLevelDbAdapter else None
+    snapshot = (token, revision)
+    cached = _detail_cache
+    previous = cached[1] if token is not None and cached and cached[0] == snapshot else {}
+    chunks: _Details = {}
+    row_bytes = 16 * 4
+    stride = width * row_bytes
+    rgba = bytearray(stride * height * 16)
+    painted = False
+    for dz in range(height):
+        for dx in range(width):
+            checkpoint()
+            key = (x + dx, z + dz)
+            chunk = previous[key] if key in previous else _chunk(db, *key)
+            chunks[key] = chunk
+            if chunk is None:
+                continue
+            painted = True
+            for row in range(16):
+                offset = (dz * 16 + row) * stride + dx * row_bytes
+                rgba[offset : offset + row_bytes] = chunk[row * row_bytes : (row + 1) * row_bytes]
+
+    if token is not None:
+        checkpoint()
+        if db.content_token() != token:
+            raise WorldChangedWhileReadingError(token[0])
+        # Current viewport first, then recent neighbors up to 256 chunks (256 KiB).
+        for key, chunk in previous.items():
+            if len(chunks) >= MAX_SIDE * MAX_SIDE:
+                break
+            chunks.setdefault(key, chunk)
+        _detail_cache = (snapshot, chunks)
+    if not painted:
+        return {"image": None}
+    return _image(width * 16, height * 16, bytes(rgba))
+
+
+def render(db: Any, request: dict[str, Any], *, cache_path: Path | None = None, revision: str = "") -> dict[str, Any]:
     def integer(key: str) -> int:
         value = request.get(key)
         if type(value) is not int:
@@ -255,17 +370,8 @@ def render(db: Any, request: dict[str, Any]) -> dict[str, Any]:
     if min(x, z) < -MAX_CHUNK or max(x + width - 1, z + height - 1) > MAX_CHUNK:
         raise ValueError(t("Ungültiger Kartenausschnitt."))
     if step > 1:
-        tiles = _tiles(db)
+        tiles = _tiles(db, cache_path, revision)
         if tiles is None:
             return {"image": None, "overview_limited": True}
         return _overview(tiles, x, z, width, height, step)
-    stride = 16 * width
-    rgba = bytearray(stride * height * 16 * 4)
-    painted = False
-    for dz in range(height):
-        for dx in range(width):
-            checkpoint()
-            painted |= _chunk(db, x + dx, z + dz, rgba, (dz * stride + dx) * 16 * 4, stride)
-    if not painted:
-        return {"image": None}
-    return _image(stride, height * 16, bytes(rgba))
+    return _detail(db, x, z, width, height, revision)

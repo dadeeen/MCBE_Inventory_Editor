@@ -213,7 +213,8 @@ jobs:
     # The reference engine publishes no Linux wheels. Its macOS wheel lets the
     # POSIX fcntl lock and recovery run against a native engine without a compiler.
     name: POSIX LevelDB reference (macOS)
-    runs-on: macos-latest
+    # Only the capacity retry from retry-macos.yml switches architecture.
+    runs-on: ${{ github.run_attempt == '2' && github.triggering_actor == 'github-actions[bot]' && 'macos-15' || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0

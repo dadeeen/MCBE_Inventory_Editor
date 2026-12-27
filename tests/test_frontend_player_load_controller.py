@@ -937,9 +937,10 @@ def test_world_open_renders_each_player_selection_once() -> None:
                 const players = Array.from({ length: scenario === "many" ? 150 : scenario === "empty" ? 0 : 1 },
                     (_, i) => ({ player_key: "p" + i, label: "Player " + i, editable: scenario !== "export", exportable: true }));
                 const state = { worldPath: "world" };
-                const analyses = [], rows = [];
+                const analyses = [], rows = [], iconLoads = [];
                 const controller = context.window.MCBEPlayerLoadController.createPlayerLoadController({
                     elements: { playersList: { appendChild: row => rows.push(row.dataset.playerKey) } },
+                    loadLocalIconIndex: () => iconLoads.push(state.worldPath),
                     getState: () => state,
                     setState: patch => Object.assign(state, patch),
                     renderWorldAnalysis: () => analyses.push(state.currentPlayerKey),
@@ -952,6 +953,7 @@ def test_world_open_renders_each_player_selection_once() -> None:
                     },
                 });
                 assert.equal(await controller.loadWorldFromInput(), !["failed", "aborted"].includes(scenario), scenario);
+                assert.deepEqual(iconLoads, ["world"], scenario);
                 // A successful automatic selection changes the active row. Failure and
                 // cancellation must leave the new world's unselected list in place.
                 assert.deepEqual(analyses, scenario === "single" ? ["", "p0"] : [""], scenario);

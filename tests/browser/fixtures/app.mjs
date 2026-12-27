@@ -1,6 +1,17 @@
 import { expect } from "@playwright/test";
 import fs from "node:fs";
 
+export async function expectTerrainToFillFrame(map) {
+  const image = map.locator(".terrain-image");
+  await expect(image).toBeVisible();
+  const viewport = await map.boundingBox();
+  const terrain = await image.boundingBox();
+  const frame = await map.evaluate(el => el.parentElement.clientWidth);
+  expect(Math.abs(viewport.width - frame)).toBeLessThan(1);
+  expect(terrain.x).toBeLessThanOrEqual(viewport.x + 1);
+  expect(terrain.x + terrain.width).toBeGreaterThanOrEqual(viewport.x + viewport.width - 1);
+}
+
 export async function openSpecialProperties(dialog) {
   const properties = dialog.locator(".special-properties");
   await expect(properties).toBeVisible();
@@ -160,7 +171,7 @@ export async function openDragFixture(page, overrides = {}, players = null) {
   await page.route("**/api/icons/scan", route => route.fulfill({ json: { success: true, icons: {}, count: 0 } }));
   await page.route("**/api/heartbeat", route => route.fulfill({ json: { success: true, other_sessions: [] } }));
   await page.route("**/api/players", route => route.fulfill({ json: { success: true, world_name: "Drag Test World", players: players || [player] } }));
-  await page.route("**/api/player/load", route => route.fulfill({ json: {
+  await page.route("**/api/player/load", async route => route.fulfill({ json: {
     success: true, player, player_revision: "drag-revision",
     inventory: {
       0: { slot: 0, name: "minecraft:stone", count: 1, damage: 0 },
@@ -173,7 +184,7 @@ export async function openDragFixture(page, overrides = {}, players = null) {
     items_db: { "minecraft:stone": ["Stein", "Stone"], "minecraft:carrot": ["Karotte", "Carrot"], "minecraft:iron_helmet": ["Eisenhelm", "Iron Helmet"] },
     ench_db: {}, stack_limits: { __default__: 64 }, max_damage: { __default__: 0 },
     // A function answers each load with the values current at that moment.
-    ...(typeof overrides === "function" ? overrides(route.request().postDataJSON()) : overrides),
+    ...(typeof overrides === "function" ? await overrides(route.request().postDataJSON()) : overrides),
   } }));
   await openAppWithSmokeWorldScan(page);
   await page.locator(".world-card").click();

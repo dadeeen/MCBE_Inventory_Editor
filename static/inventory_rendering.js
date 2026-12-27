@@ -3,37 +3,13 @@
 
     const t = window.t || ((text, params) => String(text).replace(/\{(\w+)\}/g, (m, k) => (params && k in params ? String(params[k]) : m)));
 
-    function escapeHtml(value) {
-        if (window.MCBEHtmlUtils?.escapeHtml) return window.MCBEHtmlUtils.escapeHtml(value);
-        return String(value)
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&#39;")
-            .replace(/`/g, "&#96;");
-    }
-
-    function escapeAttr(value) {
-        if (window.MCBEHtmlUtils?.escapeAttr) return window.MCBEHtmlUtils.escapeAttr(value);
-        return escapeHtml(value);
-    }
-
-    function itemVisualHtml({ protectedKnown = false, iconUrl = "", fallbackIcon = "□", iconTint = "" } = {}) {
-        if (protectedKnown) return "<span>🔒</span>";
-        const tintAttr = iconTint ? ` data-icon-tint="${escapeAttr(iconTint)}"` : "";
-        return iconUrl
-            ? `<img src="${escapeAttr(iconUrl)}" alt="" draggable="false" loading="lazy" data-icon-fallback="${escapeAttr(fallbackIcon || "□")}"${tintAttr}>`
-            : `<span>${escapeHtml(fallbackIcon || "□")}</span>`;
-    }
-
     function createInventoryRenderer(deps) {
         const {
             buildSlotTooltipLines,
             currentSelectionState,
             entityVariantDisplayName = () => "",
             entityVariantSearchText = () => "",
-            getItemEmoji,
+            getItemFallback,
             getItemIconMeta,
             getItemIconTint = () => "",
             getMaxDamage,
@@ -46,7 +22,7 @@
             isSlotSelected,
             showSlotNumbers,
             slotAreaLabel,
-            variantItemNamesForId = () => null,
+            savedVariantNames = () => null,
         } = deps;
 
         function removeSlotChildren(slotEl) {
@@ -108,7 +84,7 @@
 
             const visualEl = document.createElement("div");
             visualEl.className = "item-visual";
-            visualEl.innerHTML = itemVisualHtml({ protectedKnown: true });
+            visualEl.innerHTML = "<span>🔒</span>";
             slotEl.appendChild(visualEl);
 
             const badgeEl = document.createElement("div");
@@ -133,14 +109,13 @@
             const visualEl = document.createElement("div");
             visualEl.className = "item-visual";
             const iconMeta = getItemIconMeta(item);
-            const emoji = unknownItem ? "❓" : getItemEmoji(item.name);
-            if (iconMeta && iconMeta.url) {
+            if (iconMeta?.url) {
                 visualEl.classList.add("has-local-icon");
-                visualEl.innerHTML = itemVisualHtml({ iconUrl: iconMeta.url, fallbackIcon: emoji, iconTint: getItemIconTint(item) });
                 slotEl.classList.add("local-icon-item");
-            } else {
-                visualEl.innerHTML = itemVisualHtml({ fallbackIcon: emoji });
             }
+            visualEl.innerHTML = window.MCBEHtmlUtils.itemIconHtml({
+                iconUrl: iconMeta?.url, fallbackIcon: getItemFallback(item), iconTint: getItemIconTint(item), lazy: true,
+            });
             slotEl.appendChild(visualEl);
 
             if (protectedKnown || unknownItem || hasUnknownEnchantments || hasProtectedNbt) {
@@ -199,8 +174,8 @@
             if (!filterLower) return true;
             if (!item || !item.name) return false;
             const knownItem = isKnownItemId(item.name);
-            const itemNames = itemNamesForId(item.name);
-            const variantNames = variantItemNamesForId(item, item.damage) || itemNames;
+            const itemNames = savedVariantNames(item.name) || itemNamesForId(item.name);
+            const variantNames = savedVariantNames(item) || itemNames;
             const deName = knownItem ? String(itemNames[0] || "").toLowerCase() : "";
             const enName = knownItem ? String(itemNames[1] || "").toLowerCase() : "";
             const variantDeName = String(variantNames[0] || "").toLowerCase();
@@ -895,7 +870,7 @@
                 buildSlotTooltipLines: renderer.buildSlotTooltipLines,
                 entityVariantDisplayName: window.MCBESlotDisplay.entityVariantDisplayName,
                 entityVariantSearchText: window.MCBESlotDisplay.entityVariantSearchText,
-                getItemEmoji: itemCatalog.getItemEmoji,
+                getItemFallback: itemCatalog.getItemFallback,
                 getItemIconMeta: itemCatalog.getItemIconMeta,
                 getItemIconTint: itemCatalog.getItemIconTint,
                 getMaxDamage: itemCatalog.getMaxDamage,
@@ -908,7 +883,7 @@
                 isSlotSelected: window.MCBESelectionState.isSlotSelected,
                 showSlotNumbers: () => helpers.getInventoryViewPreferences?.()?.getShowSlotNumbers?.(),
                 slotAreaLabel: renderer.slotAreaLabel,
-                variantItemNamesForId: itemCatalog.variantItemNamesForId,
+                savedVariantNames: itemCatalog.savedVariantNames,
             },
             getInventory: state.getInventory,
             getEnderChestInventory: state.getEnderChestInventory,

@@ -996,7 +996,7 @@
                 enchantmentTotal: currentEditingEnchantments.length,
                 enchantmentConflicts,
                 iconUrl: iconMeta?.url || "",
-                fallbackIcon: itemCatalog.getItemEmoji(itemId) || "📦",
+                fallbackIcon: itemCatalog.getItemFallback(previewItem),
                 iconTint: itemCatalog.getItemIconTint?.(itemId) || "",
             });
             window.MCBESlotDisplay.applyDetailPreviewModel({

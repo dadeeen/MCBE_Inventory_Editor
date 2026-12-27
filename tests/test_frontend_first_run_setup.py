@@ -206,12 +206,12 @@ def test_frontend_first_run_setup_offers_pending_tasks_without_opening_a_dialog(
             assert.strictEqual(c.elements.overlay.style.display, "flex");
             assert.strictEqual(c.elements.banner.style.display, "none", "Ein offener Dialog muss den Banner ausblenden");
 
-            // Completed icon setup must not retain the fallback warning while
+            // Completed icon setup must not retain the icon hint while
             // only item-data verification is still pending.
             c = controllerFor({ itemDbPending: true, iconsPending: false });
             c.controller.render();
             assert.ok(c.elements.bannerDetail.textContent.includes("Item-Datenbank"));
-            assert.ok(!c.elements.bannerDetail.textContent.includes("Ersatzsymbole"));
+            assert.ok(!c.elements.bannerDetail.textContent.includes("Pixel-Icons"));
             """
         )
     )

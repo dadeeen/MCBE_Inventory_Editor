@@ -84,7 +84,7 @@ def test_frontend_inventory_rendering_escapes_icon_and_fallback_visuals() -> Non
                 currentSelectionState: () => ({}),
                 entityVariantDisplayName: item => item?.entity_variant?.display_name_de || "",
                 entityVariantSearchText: item => item?.entity_variant?.searchText || "",
-                getItemEmoji: () => "<>",
+                getItemFallback: () => "<>",
                 getItemIconMeta: item => item.iconMeta || null,
                 getMaxDamage: () => 0,
                 isKnownItemId: () => true,
@@ -138,15 +138,16 @@ def test_frontend_inventory_rendering_escapes_icon_and_fallback_visuals() -> Non
             };
             assert.strictEqual(renderer.slotMatchesGridFilter(tropicalFish, "tropicalschoolclownfish"), true);
 
-            const emojiSlot = new FakeElement();
-            emojiSlot.attributes["data-slot"] = "2";
-            renderer.renderSlot(emojiSlot, 2, { name: "minecraft:dirt", count: 1, damage: 0 });
-            assert.strictEqual(emojiSlot.querySelector(".item-visual").innerHTML, "<span>&lt;&gt;</span>");
+            const fallbackSlot = new FakeElement();
+            fallbackSlot.attributes["data-slot"] = "2";
+            renderer.renderSlot(fallbackSlot, 2, { name: "minecraft:dirt", count: 1, damage: 0 });
+            const placeholder = '<span class="item-pixel" aria-hidden="true" style="background-position:0% 0%"></span>';
+            assert.strictEqual(fallbackSlot.querySelector(".item-visual").innerHTML, placeholder);
 
             const unknownIconRenderer = context.window.MCBEInventoryRendering.createInventoryRenderer({
                 buildSlotTooltipLines: () => ["Unbekannt", "Technik"],
                 currentSelectionState: () => ({}),
-                getItemEmoji: () => "??",
+                getItemFallback: () => 0,
                 getItemIconMeta: item => item.iconMeta || null,
                 getMaxDamage: () => 0,
                 isKnownItemId: () => false,
@@ -169,13 +170,13 @@ def test_frontend_inventory_rendering_escapes_icon_and_fallback_visuals() -> Non
             assert.ok(unknownIconSlot.classList.contains("local-icon-item"));
             assert.strictEqual(
                 unknownIconSlot.querySelector(".item-visual").innerHTML,
-                '<img src="textures/potion.png" alt="" draggable="false" loading="lazy" data-icon-fallback="❓">',
+                '<img src="textures/potion.png" alt="" draggable="false" loading="lazy" data-icon-fallback="0">',
             );
 
             const protectedRenderer = context.window.MCBEInventoryRendering.createInventoryRenderer({
                 buildSlotTooltipLines: (_slot, _container, _item, protectedKnown) => [protectedKnown ? "Geschützt" : "Bearbeitbar", "Technik"],
                 currentSelectionState: () => ({}),
-                getItemEmoji: () => "<>",
+                getItemFallback: () => "<>",
                 getItemIconMeta: () => null,
                 getMaxDamage: () => 0,
                 isKnownItemId: () => true,
@@ -199,7 +200,7 @@ def test_frontend_inventory_rendering_escapes_icon_and_fallback_visuals() -> Non
             protectedRenderer.renderSlot(duplicateSlot, 3, { name: "minecraft:diamond", count: 12, damage: 0 });
             assert.equal(duplicateSlot.getAttribute("draggable"), "false");
             assert.ok(duplicateSlot.classList.contains("protected-known-slot"));
-            assert.equal(duplicateSlot.querySelector(".item-visual").innerHTML, "<span>&lt;&gt;</span>");
+            assert.equal(duplicateSlot.querySelector(".item-visual").innerHTML, placeholder);
             assert.equal(duplicateSlot.querySelector(".item-count").innerText, 12);
             assert.equal(duplicateSlot.querySelector(".item-unknown-badge").textContent, "NBT");
             assert.match(duplicateSlot.getAttribute("aria-label"), /Geschützt/);
@@ -207,7 +208,7 @@ def test_frontend_inventory_rendering_escapes_icon_and_fallback_visuals() -> Non
             const potionRenderer = context.window.MCBEInventoryRendering.createInventoryRenderer({
                 buildSlotTooltipLines: () => ["Trank", "Technik"],
                 currentSelectionState: () => ({}),
-                getItemEmoji: () => "??",
+                getItemFallback: () => 0,
                 getItemIconMeta: () => null,
                 getMaxDamage: () => 32767,
                 itemDamageLabel: itemName => itemName === "minecraft:potion" ? "Potion-Datenwert" : "Abnutzung",
@@ -219,7 +220,7 @@ def test_frontend_inventory_rendering_escapes_icon_and_fallback_visuals() -> Non
                 isSlotSelected: () => false,
                 showSlotNumbers: () => false,
                 slotAreaLabel: () => "Slot",
-                variantItemNamesForId: () => ["Trank: Wasseratmung (verlängert)", "Potion of Water Breathing (Long)"],
+                savedVariantNames: item => item.name ? ["Trank: Wasseratmung (verlängert)", "Potion of Water Breathing (Long)"] : null,
             });
             const potionSlot = new FakeElement();
             potionSlot.attributes["data-slot"] = "5";

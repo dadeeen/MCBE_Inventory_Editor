@@ -29,7 +29,13 @@ RUNTIME_TREE_DIRS = frozenset({"mcbe_editor", "static", "templates"})
 RUNTIME_DOC_PATHS = frozenset(
     {
         "docs/assets/editor-inventory.png",
+        "docs/assets/editor-map.png",
+        "docs/assets/editor-map-de.png",
         "docs/assets/editor-overview.png",
+        "docs/assets/editor-storage.png",
+        "docs/assets/editor-terrain.png",
+        "docs/assets/editor-terrain-de.png",
+        "docs/assets/editor-villagers.png",
     }
 )
 
@@ -93,6 +99,7 @@ REQUIRED_RUNTIME_FILES = frozenset(
         "mcbe_editor/resources/item_db_source.json",
         "mcbe_editor/resources/item_db_source_history.json",
         "static/app.js",
+        "static/item-icons.png",
         "templates/index.html",
     }
 )

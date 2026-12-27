@@ -624,14 +624,6 @@
         return `<div class="no-backups">${t("Keine Items gefunden.")}</div>`;
     }
 
-    function itemIconContent({ iconUrl = "", fallbackIcon = "□", iconTint = "", lazy = false } = {}) {
-        const tintAttr = iconTint ? ` data-icon-tint="${escapeAttr(iconTint)}"` : "";
-        const loadingAttr = lazy ? ' loading="lazy"' : "";
-        return iconUrl
-            ? `<img src="${escapeAttr(iconUrl)}" alt=""${loadingAttr} data-icon-fallback="${escapeAttr(fallbackIcon || "□")}"${tintAttr}>`
-            : escapeHtml(fallbackIcon || "□");
-    }
-
     function technicalItemLabel(id, damage) {
         return damage !== null && damage !== undefined && damage !== "" && Number.isInteger(Number(damage))
             ? `${id} · ${t("Datenwert")} ${Number(damage)}`
@@ -652,7 +644,7 @@
     function autocompleteItemHtml({ id = "", de = "", en = "", damage = null } = {}, icon = {}, availability = null) {
         const names = localizedItemNamePair(de, en);
         return `
-                    <span class="autocomplete-emoji">${itemIconContent(icon)}</span>
+                    <span class="autocomplete-emoji">${window.MCBEHtmlUtils.itemIconHtml(icon)}</span>
                     <span class="autocomplete-name"><strong>${escapeHtml(names.primary)}</strong>${names.secondary ? ` (${escapeHtml(names.secondary)})` : ""}</span>
                     ${availabilityBadgeHtml(availability)}
                     <span class="item-id">${escapeHtml(technicalItemLabel(id, damage))}</span>
@@ -672,9 +664,9 @@
         return row;
     }
 
-    function browserItemCardHtml({ id = "", names = [], damage = null, iconUrl = "", fallbackIcon = "□", iconTint = "", availability = null } = {}) {
+    function browserItemCardHtml({ id = "", names = [], damage = null, iconUrl = "", fallbackIcon = 0, iconTint = "", availability = null } = {}) {
         const localizedNames = localizedItemNamePair(names[0], names[1]);
-        const iconHtml = itemIconContent({ iconUrl, fallbackIcon, iconTint, lazy: true });
+        const iconHtml = window.MCBEHtmlUtils.itemIconHtml({ iconUrl, fallbackIcon, iconTint, lazy: true });
         return `
                 <div class="browser-item-icon">${iconHtml}</div>
                 <div class="browser-item-name">${escapeHtml(localizedNames.primary)}</div>

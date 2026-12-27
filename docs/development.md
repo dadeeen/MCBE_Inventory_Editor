@@ -87,12 +87,27 @@ means no data. Keep the material lists in `terrain.rs` and `block_layer.py`
 in sync. If a height or section from another level or the WAL wins the
 merge, Python recomputes that chunk from the winning records.
 
-Both maps share a single in-memory snapshot
-keyed by the read-only database content token. It holds up to 500,000 chunks
-in at most 32,768 sparse tiles of 32 × 32 chunks. If either limit is exceeded,
+Both maps check the lightweight `world_revision` and an opaque `map_revision`
+derived from the reader's database token. The latter covers the actual log and
+manifest bytes, table identities and metadata, and the identity of `level.dat`.
+A manual rescan refreshes the shared discovery and terrain caches even after
+an in-place table overwrite with preserved timestamps. A 32-byte per-world
+`cache/map-*.stamp` shares this invalidation across processes without storing
+paths or game data. A missing or truncated stamp invalidates the old snapshot.
+Rescans stay process-local until the cache is writable again.
+
+Detail views reuse up to 256 rendered chunks, including empty ones,
+prioritizing the current viewport. The last complete nonempty overview also
+persists in a single atomically replaced `cache/terrain.bin` in the data directory.
+Its checksum covers the sampling format, world revision, database token
+(including the path) and packed samples. Bump the format in `terrain._digest`
+when sampling rules change. If the file is missing, invalid or inaccessible,
+the editor builds the overview from the database.
+The overview holds up to 500,000 chunks in at most 32,768 sparse tiles of
+32 × 32 chunks. If either limit is exceeded,
 the cache remembers that result for the snapshot. Detail views still work.
 Overview requests return at most 512 × 512 pixels. Extra layers use the other tab's scan with
-`map_only: true`, returning positions and labels for the same world revision.
+`map_only: true`, returning positions and labels for the same pair of revisions.
 Test with `python -m pytest tests/test_storage.py tests/test_storage_workflow.py tests/test_map_terrain.py tests/test_native_discovery.py -q`.
 
 Either the player list or the villager map can start an actor scan. Standalone
@@ -189,8 +204,12 @@ dependency audits use that same environment, excluding packages preinstalled on
 the runner. Missing or unloadable references fail that job before
 optional tests can silently skip. The reference engine has no Linux wheels, so a
 macOS Python 3.12 job runs the LevelDB suites against it to cover the POSIX `fcntl`
-lock and recovery. Release packaging and Docker publication depend on both jobs as
-well as the application matrix and fresh runtime setup checks.
+lock and recovery. It uses Intel by default. For same-repository runs, GitHub
+Actions retries that job once on ARM64 if it was the only failed or cancelled
+job, never started, and GitHub reports both failed runner assignment and a
+matching capacity shortage. Manual reruns use Intel. Release packaging and Docker
+publication still require both reference jobs, the application matrix and fresh
+runtime setup checks.
 
 Generate normal locks with Python 3.12 on Windows or Linux. To also regenerate or
 check the reference locks, use Windows Python 3.12 and add `--include-references`;

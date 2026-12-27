@@ -65,14 +65,16 @@
                     <span id="villagerMapConflictText" role="status"></span>
                     <button id="villagerMapResetDimension" type="button" class="btn-text">{{ t("Dimensionsfilter zurücksetzen") }}</button>
                 </div>
-                {% with prefix="villagerMap" %}{% include "map_layers.html" %}{% endwith %}
-                <div class="villager-map-canvas">
+                <div class="map-control-row">
+                    {% with prefix="villagerMap" %}{% include "map_layers.html" %}{% endwith %}
                     <div class="villager-map-zoom" role="group" aria-label="{{ t('Kartenzoom') }}">
                         <button type="button" id="villagerMapZoomIn" class="btn btn-secondary btn-sm" aria-label="{{ t('Vergrößern') }}">+</button>
                         <output id="villagerMapZoom" aria-label="{{ t('Kartenzoom') }}">100 %</output>
                         <button type="button" id="villagerMapZoomOut" class="btn btn-secondary btn-sm" aria-label="{{ t('Verkleinern') }}">−</button>
+                        <button id="villagerMapClose" type="button" class="btn btn-secondary btn-sm villager-map-close" aria-label="{{ t('Karte ausblenden') }}" title="{{ t('Karte ausblenden') }}">×</button>
                     </div>
-                    <button id="villagerMapClose" type="button" class="btn btn-secondary btn-sm villager-map-close" aria-label="{{ t('Karte ausblenden') }}" title="{{ t('Karte ausblenden') }}">×</button>
+                </div>
+                <div class="villager-map-canvas">
                     <div id="villagerMap" class="villager-map" role="group" tabindex="0" aria-label="{{ t('Dorfbewohner auf der X/Z-Ebene') }}" aria-describedby="villagerMapHelp">
                         <div id="villagerMapMarkers" class="villager-map-markers"></div>
                         <div id="villagerMapCursor" class="villager-map-cursor" aria-hidden="true" hidden></div>

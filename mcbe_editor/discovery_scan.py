@@ -16,6 +16,7 @@ from .read_operation import checkpoint
 
 LOGGER = logging.getLogger(__name__)
 _MIN_LEVEL_BYTES = 96 * 1024 * 1024
+_READ_AHEAD_BYTES = 1024 * 1024
 _GROUP_BYTES = 128 * 1024
 _GROUP_BLOCKS = 16
 _MAX_PENDING = 6
@@ -26,9 +27,13 @@ _pool_factory = getattr(futures, "InterpreterPoolExecutor", None)
 def _groups(table: db._Table) -> Iterator[tuple[bytes, ...]]:
     """Keep handles, file limits and checksum checks in the owning reader."""
     index = table._load_index()
+    data = b""
+    base = 0
     start = 0
     while start < len(index):
         checkpoint()
+        if table._closed:
+            raise RuntimeError("Datenbank ist geschlossen.")
         _, offset, size = index[start]
         end = offset + size + 5
         stop = start + 1
@@ -38,9 +43,14 @@ def _groups(table: db._Table) -> Iterator[tuple[bytes, ...]]:
                 break
             end += next_size + 5
             stop += 1
-        data = table._read_at(offset, end - offset)
+        # Amortize seek/read across groups without changing worker batches,
+        # checksum validation or the cancellation points between groups.
+        if offset < base or end > base + len(data):
+            base = offset
+            ahead = min(_READ_AHEAD_BYTES, table._size - base, db._MAX_BLOCK_BYTES + 5)
+            data = table._read_at(base, max(end - base, ahead))
         # A tuple of bytes can be shared directly with another interpreter.
-        blocks = tuple(data[pos - offset : pos - offset + length + 5] for _, pos, length in index[start:stop])
+        blocks = tuple(data[pos - base : pos - base + length + 5] for _, pos, length in index[start:stop])
         for raw in blocks:
             db._validate_block(raw)
         yield blocks
