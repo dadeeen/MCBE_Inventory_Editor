@@ -135,7 +135,12 @@ jobs:
           if-no-files-found: ignore
 
   browser-smoke:
-    name: Browser smoke tests
+    name: Browser smoke tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    # Each runner owns its three test servers, settings and synthetic worlds.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     timeout-minutes: 40
     # Keep browser dependencies on an explicitly supported Ubuntu release.
     runs-on: ubuntu-24.04
@@ -168,16 +173,17 @@ jobs:
             sudo apparmor_parser --replace "$profile"
           fi
       - name: JavaScript unit tests
+        if: matrix.shard == 1
         run: npm run test:javascript
       - name: Browser smoke tests
         env:
           MCBE_TEST_ARTIFACT_ROOT: ${{ runner.temp }}/browser-smoke
-        run: npm run test:browser
+        run: npm run test:browser -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Upload browser diagnostics
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: browser-diagnostics-${{ github.sha }}-${{ github.run_attempt }}
+          name: browser-diagnostics-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/browser-smoke/**/playwright-results/**
             ${{ runner.temp }}/browser-smoke/**/browser-smoke-server-*.log
