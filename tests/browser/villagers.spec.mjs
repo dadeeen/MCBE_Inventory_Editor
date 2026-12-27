@@ -2147,12 +2147,16 @@ test("villager counts follow their groups throughout a horizontal drag", async (
     const rect = await map.boundingBox();
     const x = rect.x + rect.width / 2, y = rect.y + rect.height / 3;
     const origin = (await badges.first().boundingBox()).x;
+    const terrain = map.locator(".terrain-image");
+    const imageX = (await terrain.boundingBox()).x;
     await page.mouse.move(x, y);
     await page.mouse.down();
     for (const dx of [9, 18, 27, 36, 45, 0]) {
         await page.mouse.move(x + dx, y);
         expect(await badges.allTextContents()).toEqual(start);
         expect((await badges.first().boundingBox()).x - origin).toBeCloseTo(dx, 0);
+        expect((await terrain.boundingBox()).x - imageX).toBeCloseTo(dx, 0);
+        await expectTerrainToFillFrame(map);
     }
     await page.mouse.up();
     await mapScreenshot(page, testInfo, "villager-map-pan.png");

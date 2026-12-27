@@ -884,6 +884,13 @@ test("terrain starts enabled, zoom reuses the image and the list follows an expl
     await expect(page.locator("#storageMapTerrainLegend")).toBeHidden();
     expect(calls[0].world_revision).toBe(sample.world_revision);
     expect(calls[0].width).toBeLessThanOrEqual(16);
+    const map = page.locator("#storageMap");
+    const initialX = (await surface.boundingBox()).x;
+    for (const [key, dx] of [["ArrowRight", -40], ["ArrowLeft", 0]]) {
+        await map.press(key);
+        await expect.poll(async () => (await surface.boundingBox()).x - initialX).toBeCloseTo(dx, 0);
+        await expectTerrainToFillFrame(map);
+    }
     const initialWidth = (await surface.boundingBox()).width;
     await page.locator("#storageMapZoomIn").click();
     await expect.poll(async () => (await surface.boundingBox()).width).toBeGreaterThan(initialWidth);

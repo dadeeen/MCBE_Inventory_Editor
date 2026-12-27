@@ -148,9 +148,8 @@ def list_players(data: dict, deps: PlayerRouteDeps):
 
 
 def map_terrain(data: dict[str, Any], deps: PlayerRouteDeps) -> Any:
-    blocked = deps.require_world_db_access_allowed()
-    if blocked:
-        return blocked
+    # Terrain only reads a revision-checked snapshot. Server status gates
+    # writes, so a stopped server must not delay every pan on both maps.
     try:
         world_path = deps.json_string(data, "world_path")
         revision = deps.json_string(data, "world_revision")

@@ -5,10 +5,12 @@ import os
 import struct
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 
-from mcbe_editor import nbt, terrain
+from mcbe_editor import nbt, server_status, terrain
 from mcbe_editor.block_icon_renderer import decode_png
 from mcbe_editor.block_layer import read_layer
 from mcbe_editor.leveldb_writer import LevelDbWriter
@@ -701,6 +703,30 @@ def test_paths_stone_bricks_and_bedrock_are_not_mistaken_for_grass_bricks_or_bed
 def test_invalid_map_bounds_rejected_before_chunk_access(change):
     with pytest.raises(ValueError):
         terrain.render(None, {**AREA, **change})
+
+
+def test_terrain_pans_skip_unresponsive_server_but_writes_still_probe(client, world, monkeypatch):
+    import main
+
+    monkeypatch.setattr(main, "APP_CONFIG", replace(main.APP_CONFIG, server_host="bedrock.invalid", require_server_offline=True, read_only=False))
+    probe = Mock(side_effect=TimeoutError)
+    monkeypatch.setattr(server_status, "_probe_server", probe)
+    query = {**AREA, "world_path": str(world), "world_revision": world_fingerprint(str(world))}
+    before = _snapshot(world)
+    for step in (1, 4, 16, 32):
+        for x in (-2, 0, -2):
+            response = client.post(URL, json={**query, "chunk_x": x, "chunk_z": -4, "width": 4, "step": step})
+            assert response.status_code == 200
+            query["map_revision"] = response.get_json()["map_revision"]
+    probe.assert_not_called()
+    assert _snapshot(world) == before
+
+    with main.app.test_request_context(method="POST", json={}):
+        assert main.require_world_write_allowed() is not None
+        probe.assert_called_once()
+        with pytest.raises(main.FinalWriteGateBlockedError):
+            main.require_final_world_write_allowed("test")
+        assert probe.call_count == 2
 
 
 def test_map_requires_csrf_valid_bounds_and_the_scanned_revision(client, world):

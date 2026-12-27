@@ -174,6 +174,56 @@ test("player loads defer terrain and an oversized overview does not block detail
     assert.equal(map.status.hidden, true);
 });
 
+test("the margin covers small pans during and after a read, in both directions", async () => {
+    for (const span of [64, 640, 4096, 12000, 48000]) {
+        const { calls, timers, move, map, finish } = harness();
+        move(0, span);
+        timers.shift()();
+        const area = calls[0].area;
+        const visible = viewport({ x: 0, z: 0, span }, 1);
+        assert.equal(area.step, visible.step);
+        assert.ok(area.chunk_x < visible.chunk_x && area.chunk_z < visible.chunk_z);
+        const shift = Math.max(16, span / 16);
+        move(shift, span);
+        await finish({ image: "padded" });
+        assert.equal(map.img.src, "padded", `span ${span}`);
+        const left = parseFloat(map.img.style.left);
+        move(-shift, span);
+        assert.ok(Math.abs(parseFloat(map.img.style.left) - left - 1000 * shift / span) < 1e-6);
+        move(0, span);
+        assert.equal(timers.length, 0);
+        move(span, span);
+        assert.equal(timers.length, 1);
+        move(0, span);
+        assert.equal(timers.length, 0);
+        assert.equal(calls.length, 1);
+    }
+});
+
+test("prefetch stays within the world, image limits and original pixel grid", () => {
+    for (const aspect of [.4, 1, 2.45]) {
+        for (const span of [4, 239, 240, 257, 2032, 8176, 16352, 40000, 20_000_000]) {
+            for (const x of [-31999999, -13.1, 31999999]) {
+                const { calls, timers, terrain, map } = harness();
+                map.clientWidth = aspect * map.clientHeight;
+                const camera = { x, z: -x, span };
+                const visible = viewport(camera, aspect);
+                terrain.draw(camera, 0, "world", "A");
+                timers.shift()();
+                const box = calls[0].area;
+                assert.equal(box.step, visible.step);
+                for (const [axis, size] of [["chunk_x", "width"], ["chunk_z", "height"]]) {
+                    assert.ok(box[axis] >= -2_000_000 && box[axis] + box[size] <= 2_000_000);
+                    assert.ok(box[axis] <= visible[axis] && box[axis] + box[size] >= visible[axis] + visible[size]);
+                    assert.ok(Number.isInteger(box[axis] * 16 / box.step));
+                    assert.ok(Number.isInteger(box[size] * 16 / box.step));
+                    assert.ok(box[size] * 16 / box.step <= (box.step === 1 ? 256 : 512));
+                }
+            }
+        }
+    }
+});
+
 test("panning during the initial projection reuses the scan, then paints only the latest viewport", async () => {
     const { calls, timers, map, terrain, move, legend } = harness();
     move(0);
@@ -187,7 +237,8 @@ test("panning during the initial projection reuses the scan, then paints only th
     assert.equal(map.img.hidden, true);
     assert.equal(timers[0].delay, 200);
     timers.shift()();
-    assert.equal(calls[1].area.chunk_x, Math.floor((3000 - 2048) / 16));
+    const latest = calls[1].area;
+    assert.equal((latest.chunk_x + latest.width / 2) * 16, 3000);
     calls[1].resolve({ success: true, image: "new", world_revision: "A" });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(map.img.src, "new");
@@ -207,7 +258,7 @@ test("detail pans coalesce without consuming cancellation slots and recover from
     await finish({ success: false });
     timers.shift()();
     assert.equal(calls.length, 2);
-    assert.equal(calls[1].area.chunk_x, 68);
+    assert.equal(calls[1].area.chunk_x + calls[1].area.width / 2, 70);
     await finish({ image: "latest" });
     assert.equal(map.img.src, "latest");
     move(0, 64);
