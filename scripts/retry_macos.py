@@ -1,14 +1,12 @@
-"""Retry the CI macOS reference job once after a GitHub runner shortage."""
+"""Retry the macOS reference job once when GitHub could not assign an Intel runner."""
 
 import json
 import os
-import re
 import subprocess
 from typing import Any
 
 JOB = "POSIX LevelDB reference (macOS)"
 UNASSIGNED = "The job was not acquired by Runner of type hosted even after multiple attempts"
-CAPACITY = re.compile(r"Due to capacity constraints, jobs targeting macOS (?:(?:Intel|x64|x86_64) )?runners\b", re.IGNORECASE)
 
 
 def api(path: str) -> Any:
@@ -38,9 +36,9 @@ def retry(run_id: int) -> None:
     annotations = api(f"check-runs/{check_id}/annotations?per_page=100")
     if len(annotations) >= 100:
         return  # A further page could contain an unrelated failure.
+    # GitHub sometimes reports the assignment failure without a capacity notice.
     failures = [(a["path"], a["message"]) for a in annotations if a["annotation_level"] == "failure"]
-    shortage = any(a["annotation_level"] == "notice" and a["path"] == ".github" and CAPACITY.match(a["message"]) for a in annotations)
-    if failures != [(".github", UNASSIGNED)] or not shortage:
+    if failures != [(".github", UNASSIGNED)]:
         return
 
     # The first completion event can be stale if a maintainer already retried.
