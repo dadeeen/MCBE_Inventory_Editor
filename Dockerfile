@@ -1,6 +1,5 @@
-# Multi-architecture digest for python:3.12-slim.
-# Refresh deliberately with: docker buildx imagetools inspect python:3.12-slim
-ARG PYTHON_BASE_IMAGE=python:3.12-slim@sha256:dd29372629eeba2dd003fd9e9d35a5b8236c44727875a0364254b5127af88e65
+# Refresh the multi-architecture digest together with the release interpreter.
+ARG PYTHON_BASE_IMAGE=python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
 FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS scan-builder
 WORKDIR /scan
@@ -90,7 +89,8 @@ COPY mcbe_editor/ ./mcbe_editor/
 COPY static/ ./static/
 COPY templates/ ./templates/
 COPY scripts/__init__.py scripts/update_db.py scripts/update_icons.py ./scripts/
-RUN python -m mcbe_editor.distribution --write-manifest /app \
+RUN python -m mcbe_editor.runtime_versions \
+ && python -m mcbe_editor.distribution --write-manifest /app \
  && python -c "from mcbe_editor.distribution import distribution_snapshot; status = distribution_snapshot(); assert status['kind'] == 'release', status" \
  && python -c "from mcbe_editor.leveldb_readonly import _native_crc32c, _crc32c; assert _native_crc32c is not None and _crc32c(b'123456789') == 0xE3069283" \
  && mkdir -p /worlds /data/cache/item_update /data/backups /data/audit \

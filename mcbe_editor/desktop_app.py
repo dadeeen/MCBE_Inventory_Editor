@@ -281,8 +281,10 @@ def _diagnose(application, server) -> dict:
     """Offline check of packaged assets, the scanner and both updater entry points."""
     import urllib.request
 
+    from .runtime_versions import runtime_description
+
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    checks = {}
+    checks: dict[str, object] = {"runtime": runtime_description()}
     for path in ("/healthz", "/", "/static/app.js", "/static/i18n/en.json"):
         with opener.open(f"http://127.0.0.1:{server.port}{path}", timeout=30) as response:
             body = response.read()

@@ -2493,6 +2493,8 @@ def create_local_server(host: str, port: int, *, debug: bool = False):
 
 
 if __name__ == "__main__":
+    from mcbe_editor.runtime_versions import local_runtime_notice
+
     parser = argparse.ArgumentParser(description="MCBE Inventory Editor")
     parser.add_argument("--host", default=APP_CONFIG.host, help=f"Host (default: {APP_CONFIG.host})")
     parser.add_argument("--port", type=int, default=APP_CONFIG.port, help=f"Port (default: {APP_CONFIG.port})")
@@ -2501,6 +2503,8 @@ if __name__ == "__main__":
     parser.add_argument("--version", action="version", version=_get_version(), help="show the version")
     args = parser.parse_args()
 
+    if notice := local_runtime_notice():
+        LOGGER.warning("%s", notice)
     HOST = args.host.strip()
     if not HOST:
         parser.error("--host must not be empty")

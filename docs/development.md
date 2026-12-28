@@ -193,7 +193,7 @@ on exit. This check also runs on ordinary Docker build jobs.
 
 Python 3.12, 3.13 and 3.14 are supported. CI runs the application suite on all
 three versions on Windows and Linux without Amulet libraries. Docker uses a
-pinned Python 3.12 base image. Python 3.15 is not enabled implicitly.
+pinned Python 3.14 base image. Python 3.15 is not enabled implicitly.
 
 The project-owned NBT codec and Bedrock LevelDB reader/writer use only the standard
 library. Runtime and ordinary dev installs contain no Amulet, NumPy or Cython.
@@ -260,7 +260,7 @@ process. Setup uses published wheels without source builds or LevelDB bundles.
 CI builds the runtime ZIP on Windows, extracts it and installs it in a fresh environment on
 each supported Python version. It runs the packaged scanner on a synthetic block,
 checks that Amulet, NumPy and Cython are absent and verifies the release manifest.
-The ZIP tested with Python 3.12 passes through archive validation to publication. Repeat using an extracted
+The ZIP tested with the pinned Python 3.14 interpreter passes through archive validation to publication. Repeat using an extracted
 runtime ZIP or a separate clean checkout:
 
 ```powershell
@@ -315,7 +315,7 @@ Docker uses a wheel-download stage with hash verification and installs those whe
 
 A separate digest-pinned Rust stage builds the scanner with `Cargo.lock`. Only the executable, checksum and license notices enter the runtime image. The build tests a synthetic block as the app user.
 
-Both Python stages use the same multi-architecture digest for `python:3.12-slim`. During a deliberate dependency or release refresh, inspect the current official digest with `docker buildx imagetools inspect python:3.12-slim`, review the reported Python/Debian version, update the single `PYTHON_BASE_IMAGE` argument in `Dockerfile`, and run the complete Docker and release checks. A digest update is a reviewed dependency change, not an automatic side effect of an ordinary build.
+Both Python stages use the same multi-architecture digest. For a runtime update, inspect the official image with `docker buildx imagetools inspect python:3.14-slim-trixie`. Review the Python patch, Debian base and OpenSSL version. Keep `PYTHON_BASE_IMAGE`, `mcbe_editor/runtime_versions.py` and the Windows setup and desktop jobs in CI in sync. Run the complete Docker and release checks, including the read-only container probe.
 
 ## Frontend tests and Node.js
 
@@ -569,7 +569,7 @@ scripts\release_windows.bat --replace-existing --no-pause
 
 The replacement is built under a temporary name and validated completely before it atomically replaces the old ZIP. The option refuses replacement when the matching local version tag already exists. Never replace an artifact for a published version; bump the version instead. Playwright is not shipped; if `node_modules/` is missing, `npm.cmd ci --ignore-scripts` must be run once.
 
-The portable EXE has a separate Windows x64/Python 3.12 build described in [Desktop build](desktop.md#build). `release_windows.bat` does not build it. CI's `desktop` job creates its ZIP and checksum and runs the packaged startup probe.
+The portable EXE has a separate Windows x64/Python 3.14 build described in [Desktop build](desktop.md#build). `release_windows.bat` does not build it. CI's `desktop` job creates its ZIP and checksum and runs the packaged startup probe.
 
 The Windows x64 release build uses stable Rust. To build a Python-only archive
 on any platform, omit `--windows-scan` from both commands.

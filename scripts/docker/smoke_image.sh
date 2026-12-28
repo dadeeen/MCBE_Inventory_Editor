@@ -31,6 +31,7 @@ for _ in {1..30}; do
 done
 [[ "$ready" == true ]] || { echo "Container did not become ready." >&2; exit 1; }
 
+timeout 5 docker exec "$container" python -m mcbe_editor.runtime_versions
 timeout 5 docker exec "$container" python -c 'from pathlib import Path; assert not Path("/app/.gunicorn").exists()'
 timeout 5 docker exec "$container" python -c 'import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ("leveldb", "amulet_nbt", "numpy", "Cython"))'
 timeout 5 docker exec "$container" python -c '

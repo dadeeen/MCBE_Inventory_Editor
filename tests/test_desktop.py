@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from mcbe_editor import desktop_app, desktop_window, desktop_worker, gui_dialogs, update_script_runner
+from mcbe_editor import desktop_app, desktop_window, desktop_worker, gui_dialogs, runtime_versions, update_script_runner
 from scripts import build_desktop, build_scan
 from scripts.build_desktop import verify_bundle
 
@@ -241,7 +241,7 @@ def test_desktop_bundle_requires_embedded_python_and_assets(tmp_path):
 
 
 def test_desktop_bundle_requires_offline_icons_and_screenshots(tmp_path):
-    for name in ("MCBEInventoryEditor.exe", "_internal/python312.dll", "_internal/templates/index.html", "_internal/static/app.js"):
+    for name in ("MCBEInventoryEditor.exe", "_internal/python314.dll", "_internal/templates/index.html", "_internal/static/app.js"):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
@@ -337,6 +337,7 @@ def test_frozen_diagnose_requires_a_working_native_crc32c(monkeypatch, tmp_path,
     if backend in ("native", "disabled_scan"):
         result = desktop_app._diagnose(application, server)
         assert result["ok"] is True
+        assert result["checks"]["runtime"] == runtime_versions.runtime_description()
         assert result["checks"]["native_crc32c"] is True
         assert result["checks"]["native_scan"] == ("disabled" if backend == "disabled_scan" else True)
         assert probe.call_count == int(backend == "native")
@@ -349,18 +350,18 @@ def test_frozen_diagnose_requires_a_working_native_crc32c(monkeypatch, tmp_path,
         workers.assert_not_called()
 
 
-@pytest.mark.parametrize("check", ["native_crc32c", "native_scan"])
+@pytest.mark.parametrize("check", ["native_crc32c", "native_scan", "runtime"])
 @pytest.mark.parametrize("status", [True, False, None, "disabled"])
-def test_bundle_smoke_requires_explicit_native_success(monkeypatch, tmp_path, check, status):
+def test_bundle_smoke_requires_native_checks_and_matching_runtime(monkeypatch, tmp_path, check, status):
     bundle = tmp_path / "bundle"
     temporary = tmp_path / "smoke"
     bundle.mkdir()
     temporary.mkdir()
     monkeypatch.setenv("SYSTEMROOT", str(tmp_path / "Windows"))
-    checks = {"native_close": True, "native_crc32c": True, "native_scan": True}
+    checks = {"native_close": True, "native_crc32c": True, "native_scan": True, "runtime": runtime_versions.runtime_description()}
     if status is None:
         del checks[check]
-    else:
+    elif status is not True:
         checks[check] = status
 
     def run(command, **kwargs):

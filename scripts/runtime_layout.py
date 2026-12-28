@@ -93,6 +93,7 @@ REQUIRED_RUNTIME_FILES = frozenset(
     set(RUNTIME_EXACT_PATHS)
     | {
         "mcbe_editor/__init__.py",
+        "mcbe_editor/runtime_versions.py",
         "mcbe_editor/resources/enchantment_max_levels.json",
         "mcbe_editor/resources/item_availability.json",
         "mcbe_editor/resources/item_db.json",

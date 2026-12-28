@@ -5,6 +5,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from mcbe_editor.runtime_versions import RELEASE_PYTHON
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -313,6 +315,16 @@ def test_ci_release_artifacts_are_revision_specific_and_tags_match_project_versi
     workflow = _read(".github/workflows/ci.yml")
 
     setup = workflow.split("  windows-setup:", 1)[1].split("  package:", 1)[0]
+    release_python = ".".join(map(str, RELEASE_PYTHON))
+    assert f'RELEASE_PYTHON: "{release_python}"' in workflow
+    assert 'python: ["3.12", "3.13", "3.14"]' in setup
+    assert "matrix.python == '3.14' && env.RELEASE_PYTHON" in setup
+    assert setup.count("if: matrix.python == '3.14'") == 2
+    assert setup.index("python.exe -m mcbe_editor.runtime_versions") < setup.index("actions/upload-artifact@")
+    assert (
+        "scripts/compile_lockfiles.py --check --include-references --include-desktop"
+        in workflow.split("  native-reference:", 1)[1].split("  posix-reference:", 1)[0]
+    )
     package = workflow.split("  package:", 1)[1].split("  desktop:", 1)[0]
     assert 'scripts/make_release_zip.py --output "$zip" --windows-scan' in setup
     assert setup.index("_probe_native_scan()") < setup.index("actions/upload-artifact@")
@@ -328,6 +340,7 @@ def test_ci_release_artifacts_are_revision_specific_and_tags_match_project_versi
     assert "desktop/*_windows_x64.zip \\" in release_job
     assert "desktop/*_windows_x64.zip.sha256 \\" in release_job
     desktop_job = workflow.split("  desktop:", 1)[1].split("  docker-build:", 1)[0]
+    assert "python-version: ${{ env.RELEASE_PYTHON }}" in desktop_job
     assert "python -m venv .tmp/desktop-build" in desktop_job
     assert "shell: bash" in desktop_job
     assert "          python -m pip" not in desktop_job
@@ -547,11 +560,14 @@ def test_runtime_dependencies_are_hash_locked_wheels_and_offline_at_runtime():
 
 def test_docker_base_image_is_pinned_once_by_multiarch_digest():
     dockerfile = _read("Dockerfile")
-    match = re.search(r"^ARG PYTHON_BASE_IMAGE=python:3\.12-slim@sha256:([0-9a-f]{64})$", dockerfile, re.MULTILINE)
+    version = re.escape(".".join(map(str, RELEASE_PYTHON)))
+    match = re.search(rf"^ARG PYTHON_BASE_IMAGE=python:{version}-slim-trixie@sha256:([0-9a-f]{{64}})$", dockerfile, re.MULTILINE)
 
     assert match is not None
     assert dockerfile.count("FROM ${PYTHON_BASE_IMAGE}") == 2
-    assert "FROM python:3.12-slim" not in dockerfile
+    assert "FROM python:" not in dockerfile
+    assert "python -m mcbe_editor.runtime_versions" in dockerfile
+    assert "python -m mcbe_editor.runtime_versions" in _read("scripts/docker/smoke_image.sh")
     assert re.search(r"^FROM rust:[\w.-]+@sha256:[0-9a-f]{64} AS scan-builder$", dockerfile, re.MULTILINE)
     assert "cargo build --release --locked" in dockerfile
     assert dockerfile.index("USER app") < dockerfile.index("_probe_native_scan()")

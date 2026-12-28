@@ -10,6 +10,8 @@ import sysconfig
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(ROOT))
 
 
 def supported_python() -> bool:
@@ -40,7 +42,9 @@ def install(root: Path) -> None:
     for name in requirements:
         if not all((root / "requirements" / f"{name}.{suffix}").is_file() for suffix in ("lock", "txt")):
             raise ValueError(f"Missing hash-locked requirements/{name}.lock or {name}.txt")
-    print(f"Installing runtime wheels for Python {platform.python_version()}", flush=True)
+    from mcbe_editor.runtime_versions import local_runtime_notice, runtime_description
+
+    print(local_runtime_notice() or runtime_description(), flush=True)
     for name in requirements:
         subprocess.run(
             [sys.executable, "-m", "pip", "install", "--only-binary=:all:", "--require-hashes", "-r", f"requirements/{name}.lock"],

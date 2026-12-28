@@ -91,12 +91,12 @@ Startfehler findest du in `data/desktop.log`. Bei unterbrochenen Wiederherstellu
 2. Lade die Datei mit der Endung `_runtime.zip` herunter. Die automatisch erzeugten **Source code**-Archive sind keine startfertigen Pakete.
 3. **Optional:** Lade die zugehörige `.sha256`-Datei herunter und vergleiche die Prüfsumme mit dem Ergebnis von `Get-FileHash <runtime.zip> -Algorithm SHA256` in PowerShell.
 4. Beende Minecraft oder den Server und kopiere den vollständigen Weltordner an einen unabhängigen Ort.
-5. Installiere bei Bedarf [Python für Windows](https://www.python.org/downloads/windows/) in Version **3.12–3.14**. Aktiviere den Python Launcher oder **Add Python to PATH**.
+5. Für neue Installationen empfehlen wir die aktuelle [Python-Version der Reihe 3.14 für Windows](https://www.python.org/downloads/windows/). Python 3.12 und 3.13 werden weiter unterstützt. Aktiviere den Python Launcher oder **Add Python to PATH**.
 6. Entpacke das Runtime-ZIP, führe einmal `setup.bat` aus und starte danach mit `start.bat`. Der Editor öffnet sich automatisch im Browser. Falls nicht, öffne `http://127.0.0.1:5000` selbst.
 
 Lass das von `start.bat` geöffnete Kommandozeilenfenster während der Nutzung offen. Ein geschlossener Browser-Tab beendet den Editor nicht. Speichere deine Änderungen und beende ihn anschließend mit **Strg+C** im Kommandozeilenfenster.
 
-Im Quellcode-Checkout gelten dieselben Startbefehle. Einstellungen, Backups und heruntergeladene Icons liegen unter `data/`.
+`setup.bat` behält eine vorhandene `.venv` bei. Für den Wechsel auf Python 3.14 entpacke das ZIP in einen neuen Ordner und übernimm bei beendetem Editor nur den bisherigen Ordner `data/`. Im Quellcode-Checkout gelten dieselben Startbefehle.
 
 Mit Python 3.14 kann der Editor die erste Spielersuche in großen Welten auf mehrere Prozessorkerne verteilen. Das geschieht automatisch, wenn die Datenbank dafür geeignet ist. Die Suche erfasst auch Spieler mit ungewöhnlichen Datenbankschlüsseln.
 

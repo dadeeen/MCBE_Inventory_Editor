@@ -1,6 +1,8 @@
 -r runtime.in
 -r crc32c.in
 pytest>=9,<10
+# Windows pytest and build need this in the shared, cross-platform lock.
+colorama==0.4.6
 coverage>=7,<8
 ruff>=0.15.22,<0.16
 mypy>=1.20,<2

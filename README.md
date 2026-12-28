@@ -91,12 +91,12 @@ Startup errors are recorded in `data/desktop.log`. For interrupted restores, fol
 2. Download the asset ending in `_runtime.zip`. The automatically generated **Source code** archives are not ready-to-run packages.
 3. **Optional:** Download the matching `.sha256` file and compare its checksum with the output of `Get-FileHash <runtime.zip> -Algorithm SHA256` in PowerShell.
 4. Stop Minecraft or the server and copy the complete world folder to an independent location.
-5. Install [Python for Windows](https://www.python.org/downloads/windows/) version **3.12–3.14** if needed. Enable the Python launcher or **Add Python to PATH**.
+5. For new installations, use the latest [Python 3.14 for Windows](https://www.python.org/downloads/windows/). Python 3.12 and 3.13 remain supported. Enable the Python launcher or **Add Python to PATH**.
 6. Extract the runtime ZIP, run `setup.bat` once, then start with `start.bat`. The editor opens automatically in your browser. If it does not, open `http://127.0.0.1:5000` yourself.
 
 Keep the command-line window opened by `start.bat` open while using the editor. Closing a browser tab does not stop the editor. Save your changes, then stop it with **Ctrl+C** in the command-line window.
 
-The same startup commands work in a source checkout. Settings, backups and downloaded icons live under `data/`.
+`setup.bat` keeps an existing `.venv`. To switch to Python 3.14, extract the ZIP into a fresh folder and copy only your existing `data/` folder while the editor is closed. The same startup commands work in a source checkout.
 
 With Python 3.14, the editor can use multiple CPU cores for the first player scan of a large world. It does this automatically when the database layout allows it. The scan still covers players with unusual database keys.
 

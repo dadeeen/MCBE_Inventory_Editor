@@ -2,7 +2,7 @@
 
 The Windows x64 edition hosts the existing Flask application in a pywebview
 window using the installed WebView2 Runtime. Release builds use PyInstaller to
-bundle CPython 3.12, dependencies and the shared frontend in an onedir package.
+bundle CPython 3.14, dependencies and the shared frontend in an onedir package.
 There is one editor implementation across desktop, browser and Docker.
 
 ## Ownership
@@ -113,14 +113,15 @@ an existing output path and never merges a build into a user installation.
 ## Build
 
 Release builds use Windows x64, a stable MSVC Rust toolchain with Cargo and
-CPython 3.12 in a clean, isolated environment,
+standard CPython 3.14 in a clean, isolated environment,
 matching the desktop CI job and the hash-locked build dependencies. This is the
 reference desktop build configuration; the browser/source runtime supports
 CPython 3.12–3.14. A clean build environment prevents optional GUI frameworks from
 being collected accidentally. From the repository root:
 
 ```powershell
-py -3.12 -m venv .tmp/desktop-build
+py -3.14 -m venv .tmp/desktop-build
+.tmp/desktop-build/Scripts/python.exe -m mcbe_editor.runtime_versions
 .tmp/desktop-build/Scripts/python.exe -m pip install --require-hashes -r requirements/bootstrap.lock
 .tmp/desktop-build/Scripts/python.exe -m pip install --require-hashes --only-binary=:all: -r requirements/dev.lock
 .tmp/desktop-build/Scripts/python.exe -m pip install --require-hashes --only-binary=:all: --no-binary=proxy-tools --no-build-isolation -r requirements/desktop-build.lock
@@ -139,9 +140,10 @@ Its source hash is pinned; it is built using the already locked setuptools/wheel
 environment with build isolation disabled. Other packages use wheels. No build
 tool or package installation runs on the end user's machine.
 
-Local builds can use CPython 3.12 distributions with additional runtime data when
-the packaging rules include those required files. Their EXEs must pass the same
-packaged window, updater and recovery checks as release builds.
+The [release runtime check](../mcbe_editor/runtime_versions.py) requires the same
+Python patch as CI and a minimum patch of OpenSSL 3.5 LTS. The packaged EXE
+reports its loaded Python and OpenSSL versions during the startup probe.
+They must match the build environment, regardless of DLL naming.
 
 The packaging rules conditionally include `codex-rejected-cas.pem` when it is
 present beside the build interpreter's `ssl.py`. This supports the runtime CA

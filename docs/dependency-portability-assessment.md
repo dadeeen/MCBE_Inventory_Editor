@@ -22,12 +22,9 @@ free-threaded CPython and alternative interpreters require separate validation.
   Existing supported virtual environments are retained. See
   [development.md](development.md) for fresh-install and reference-test procedures.
 - Requirement sources and hash-locked outputs are under `requirements/`.
-  Canonical lock generation uses Python 3.12. Docker uses a pinned
-  Python 3.12 base image; CI checks Python 3.12–3.14 on Windows and Linux.
-  Windows desktop release builds use a separate CPython 3.12 environment.
-  Conditional runtime-file packaging for local CPython 3.12 distributions and
-  the shared EXE validation requirements are described in the
-  [desktop build guide](desktop.md#build).
+  Canonical lock generation uses Python 3.12. CI checks Python 3.12–3.14 on
+  Windows and Linux. Docker and the [Windows desktop build](desktop.md#build)
+  use the same CPython 3.14 patch and check the loaded OpenSSL 3.5 LTS library.
 
 ## Codec contract
 

@@ -29,6 +29,7 @@ if not exist ".venv\Scripts\python.exe" (
     goto :failed
 )
 set "PYTHON=.venv\Scripts\python.exe"
+"%PYTHON%" -m mcbe_editor.runtime_versions || goto :failed
 
 for /f "delims=" %%V in ('"%PYTHON%" main.py --version') do set "VERSION=%%V"
 if not defined VERSION (

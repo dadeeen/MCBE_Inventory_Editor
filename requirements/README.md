@@ -26,9 +26,8 @@ The editor supports Python 3.12–3.14. Shared locks are generated on Python 3.1
   one-line compatibility includes. Change `.in` sources deliberately, then
   regenerate and validate; do not edit the generated files or broadly upgrade pins.
 
-Colorama is an explicit pin because Click needs it on Windows. Keeping it
-in the shared inputs makes the same hash-locked requirements installable on both
-Windows and Linux without maintaining separate platform locks.
+Colorama stays in the shared development lock for pytest and build on Windows.
+The application uses Click 8.5 or later, which has no Colorama dependency.
 
 Generate and check normal locks on Python 3.12:
 

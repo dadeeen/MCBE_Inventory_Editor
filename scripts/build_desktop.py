@@ -6,11 +6,11 @@ import argparse
 import hashlib
 import json
 import os
-import platform
 import shutil
 import ssl
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import tomllib
 import zipfile
@@ -45,7 +45,7 @@ def verify_bundle(directory: Path) -> None:
             raise ValueError(f"Unexpected file in desktop bundle: {relative}")
     for name in (
         "MCBEInventoryEditor.exe",
-        "_internal/python312.dll",
+        "_internal/python314.dll",
         "_internal/templates/index.html",
         "_internal/static/app.js",
         "_internal/static/item-icons.png",
@@ -60,6 +60,8 @@ def verify_bundle(directory: Path) -> None:
 
 
 def smoke_bundle(directory: Path, temporary: Path) -> None:
+    from mcbe_editor.runtime_versions import runtime_description
+
     env = dict(os.environ)
     for key in tuple(env):
         if key.startswith(("MCBE_", "PYTHON", "WEBVIEW2_")) or key == "VIRTUAL_ENV":
@@ -99,6 +101,7 @@ def smoke_bundle(directory: Path, temporary: Path) -> None:
     if (
         proc.returncode
         or result.get("ok") is not True
+        or result.get("checks", {}).get("runtime") != runtime_description()
         or result.get("checks", {}).get("native_close") is not True
         or result.get("checks", {}).get("native_crc32c") is not True
         or result.get("checks", {}).get("native_scan") is not True
@@ -159,10 +162,12 @@ def smoke_recovery(executable: Path, temporary: Path, env: dict[str, str]) -> No
 
 def build(output: Path) -> Path:
     from mcbe_editor.distribution import build_manifest
+    from mcbe_editor.runtime_versions import check_release_runtime
     from scripts.runtime_layout import RUNTIME_DOC_PATHS
 
-    if sys.platform != "win32" or sys.version_info[:2] != (3, 12) or platform.machine().lower() not in {"amd64", "x86_64"}:
-        raise RuntimeError("Build the Windows x64 desktop package with standard CPython 3.12 x64.")
+    if sys.platform != "win32" or sysconfig.get_platform() != "win-amd64":
+        raise RuntimeError("Build the desktop package with Windows x64 Python.")
+    print(check_release_runtime(), flush=True)
     archive = output.parent / f"{output.name}.zip"
     if output.exists() or archive.exists() or archive.with_suffix(".zip.sha256").exists():
         raise FileExistsError(f"Output already exists; choose a new --output directory: {output}")

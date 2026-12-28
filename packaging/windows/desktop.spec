@@ -18,7 +18,7 @@ for path in iter_runtime_files(ROOT):
     relative = path.relative_to(ROOT)
     if relative.parts[0] in {"static", "templates", "mcbe_editor"} and path.suffix != ".py" and should_include(path):
         data.append((str(path), str(relative.parent)))
-for package in ("flask", "waitress", "colorama", "pywebview", "google-crc32c"):
+for package in ("flask", "waitress", "pywebview", "google-crc32c"):
     data += copy_metadata(package, recursive=True)
 
 a = Analysis(

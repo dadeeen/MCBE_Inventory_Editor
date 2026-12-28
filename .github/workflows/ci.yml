@@ -18,6 +18,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  RELEASE_PYTHON: "3.14.11"
+
 jobs:
   lint:
     name: Lint
@@ -148,7 +151,7 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
-          python-version: "3.12"
+          python-version: ${{ env.RELEASE_PYTHON }}
           cache: "pip"
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
@@ -208,8 +211,8 @@ jobs:
           .venv/Scripts/python -m pip install --require-hashes -r requirements/bootstrap.lock
           .venv/Scripts/python -m pip install --only-binary=:all: --require-hashes -r requirements/dev.lock
           .venv/Scripts/python -m pip install --only-binary=:all: --require-hashes -r requirements/leveldb-reference.lock -r requirements/nbt-reference.lock
-      - name: Verify all locks including reference wheels
-        run: .venv/Scripts/python scripts/compile_lockfiles.py --check --include-references
+      - name: Verify all locks with the canonical Windows Python 3.12 compiler
+        run: .venv/Scripts/python scripts/compile_lockfiles.py --check --include-references --include-desktop
       - name: Audit independent references
         run: .venv/Scripts/python scripts/security_check.py --require-pip-audit --requirements requirements/leveldb-reference.txt --requirements requirements/nbt-reference.txt
       - name: Full suite with mandatory loadable references
@@ -251,7 +254,7 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
-          python-version: ${{ matrix.python }}
+          python-version: ${{ matrix.python == '3.14' && env.RELEASE_PYTHON || matrix.python }}
       - name: Create and extract runtime ZIP
         run: |
           zip="dist/mcbe_inventory_editor_${GITHUB_SHA}_runtime.zip"
@@ -265,8 +268,12 @@ jobs:
           .venv/Scripts/python.exe -c "from mcbe_editor.desktop_app import _probe_native_scan; _probe_native_scan()"
           .venv/Scripts/python.exe -c "import importlib.util; assert all(importlib.util.find_spec(name) is None for name in ('leveldb', 'amulet_nbt', 'numpy', 'Cython'))"
           .venv/Scripts/python.exe -c "import main; from mcbe_editor.distribution import distribution_snapshot; assert distribution_snapshot()['kind'] == 'release'; assert main.app.test_client().get('/healthz').status_code == 200"
+      - name: Check the release interpreter in the extracted runtime
+        if: matrix.python == '3.14'
+        working-directory: .tmp/runtime-package/mcbe_inventory_editor
+        run: .venv/Scripts/python.exe -m mcbe_editor.runtime_versions
       - name: Upload the tested runtime ZIP
-        if: matrix.python == '3.12'
+        if: matrix.python == '3.14'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: mcbe-inventory-editor-runtime-${{ github.sha }}
@@ -281,7 +288,7 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
-          python-version: "3.12"
+          python-version: ${{ env.RELEASE_PYTHON }}
           cache: "pip"
       - name: Verify release tag matches project version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -312,7 +319,7 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
-          python-version: "3.12"
+          python-version: ${{ env.RELEASE_PYTHON }}
           architecture: x64
       - name: Install isolated desktop build dependencies
         run: |
@@ -321,9 +328,8 @@ jobs:
           .tmp/desktop-build/Scripts/python.exe -m pip install --require-hashes --only-binary=:all: -r requirements/dev.lock
           .tmp/desktop-build/Scripts/python.exe -m pip install --require-hashes --only-binary=:all: --no-binary=proxy-tools --no-build-isolation -r requirements/desktop-build.lock
           .tmp/desktop-build/Scripts/python.exe -m pip check
-      - name: Verify desktop lock and build the executable
+      - name: Check desktop dependencies and build the executable
         run: |
-          .tmp/desktop-build/Scripts/python.exe scripts/compile_lockfiles.py --check --include-desktop
           .tmp/desktop-build/Scripts/python.exe scripts/check_lockfiles.py
           .tmp/desktop-build/Scripts/python.exe scripts/security_check.py --require-pip-audit --requirements requirements/desktop-build.txt
           .tmp/desktop-build/Scripts/python.exe -m tests.test_desktop_navigation --native
