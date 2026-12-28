@@ -252,6 +252,28 @@ def test_desktop_bundle_requires_offline_icons_and_screenshots(tmp_path):
         verify_bundle(tmp_path)
 
 
+def test_desktop_notices_use_installed_components_and_supplement_missing_wheel_files(tmp_path, monkeypatch):
+    build = tmp_path / "build"
+    build.mkdir()
+    (build / "LICENSE.txt").write_bytes(b"CPython notice")
+    (build / "COPYING.txt").write_bytes(b"PyInstaller terms and bootloader exception")
+    monkeypatch.setattr(sys, "base_prefix", str(build))
+    entry = SimpleNamespace(name="COPYING.txt", locate=lambda: build / "COPYING.txt")
+    monkeypatch.setattr(build_desktop, "distribution", lambda name: SimpleNamespace(files=[entry] if name == "pyinstaller" else []))
+    bundle = tmp_path / "bundle"
+    (bundle / "_internal").mkdir(parents=True)
+
+    build_desktop.copy_licenses(bundle)
+
+    assert (bundle / "_internal/PYTHON_LICENSE.txt").read_bytes() == (build / "LICENSE.txt").read_bytes()
+    assert (bundle / "licenses/PyInstaller.txt").read_bytes() == (build / "COPYING.txt").read_bytes()
+    for name, owner in (("WebView2.txt", "Microsoft Corporation"), ("proxy_tools.txt", "Jonathan Tushman")):
+        notice = (bundle / "licenses" / name).read_bytes()
+        assert notice == (ROOT / "packaging/windows/licenses" / name).read_bytes()
+        assert owner.encode() in notice
+        assert b"Redistribution and use" in notice
+
+
 @pytest.mark.parametrize("has_policy", [False, True])
 def test_desktop_bundles_the_build_runtimes_ssl_policy_without_other_certificates(tmp_path, monkeypatch, has_policy):
     runtime = tmp_path / "Lib"

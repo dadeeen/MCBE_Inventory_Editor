@@ -260,6 +260,9 @@ jobs:
           zip="dist/mcbe_inventory_editor_${GITHUB_SHA}_runtime.zip"
           python scripts/make_release_zip.py --output "$zip" --windows-scan
           python -m zipfile -e "$zip" .tmp/runtime-package
+      - name: Check the packaged scanner's Windows properties
+        shell: pwsh
+        run: ./tests/check_windows_version.ps1 -Paths .tmp/runtime-package/mcbe_inventory_editor/native/scan/bin/mcbe-scan.exe
       - name: Install extracted runtime in a fresh environment
         working-directory: .tmp/runtime-package/mcbe_inventory_editor
         run: |
@@ -334,6 +337,11 @@ jobs:
           .tmp/desktop-build/Scripts/python.exe scripts/security_check.py --require-pip-audit --requirements requirements/desktop-build.txt
           .tmp/desktop-build/Scripts/python.exe -m tests.test_desktop_navigation --native
           .tmp/desktop-build/Scripts/python.exe scripts/build_desktop.py
+      - name: Check both desktop executables' Windows properties
+        shell: pwsh
+        run: |
+          $app = (Get-Item -Path dist/*_windows_x64 -ErrorAction Stop).FullName
+          ./tests/check_windows_version.ps1 -Paths "$app/MCBEInventoryEditor.exe", "$app/_internal/native/scan/bin/mcbe-scan.exe"
       - name: Upload validated portable desktop
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -391,6 +399,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      attestations: write
+      id-token: write
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Set up Docker Buildx
@@ -464,6 +474,20 @@ jobs:
           revision="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")"
           test "$revision" = "$GITHUB_SHA"
           bash scripts/docker/smoke_image.sh "$image"
+      - name: Attest the verified container digest
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_REPOSITORY }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Verify container provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        run: bash scripts/verify_attestation.sh "$BUNDLE" "oci://${IMAGE_REPOSITORY}@${DIGEST}"
 
   release:
     name: GitHub release
@@ -473,6 +497,8 @@ jobs:
     permissions:
       actions: read
       contents: write
+      attestations: write
+      id-token: write
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - name: Download validated runtime ZIP
@@ -485,24 +511,45 @@ jobs:
         with:
           name: mcbe-inventory-editor-desktop-${{ github.sha }}
           path: dist/desktop
-      - name: Publish tagged release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prepare final release ZIPs
+        id: archives
         run: |
+          set -euo pipefail
           cd dist
           source_name="mcbe_inventory_editor_${GITHUB_SHA}_runtime.zip"
           release_name="mcbe_inventory_editor_${GITHUB_REF_NAME}_runtime.zip"
+          desktop_name="mcbe_inventory_editor_${GITHUB_REF_NAME#v}_windows_x64.zip"
+          mv -- "$source_name" "$release_name"
+          sha256sum "$release_name" > "${release_name}.sha256"
+          # Compare the exact file and name, allowing the Windows line ending.
+          (cd desktop && sha256sum --text "$desktop_name" | diff --strip-trailing-cr "${desktop_name}.sha256" -)
+          echo "runtime=dist/$release_name" >> "$GITHUB_OUTPUT"
+          echo "desktop=dist/desktop/$desktop_name" >> "$GITHUB_OUTPUT"
+      - name: Attest both release ZIPs
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ steps.archives.outputs.runtime }}
+            ${{ steps.archives.outputs.desktop }}
+      - name: Verify provenance and publish tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          RUNTIME_ZIP: ${{ steps.archives.outputs.runtime }}
+          DESKTOP_ZIP: ${{ steps.archives.outputs.desktop }}
+        run: |
+          set -euo pipefail
+          bash scripts/verify_attestation.sh "$BUNDLE" "$RUNTIME_ZIP" "$DESKTOP_ZIP"
           release_flags=()
           if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             release_flags+=(--prerelease)
           fi
-          mv -- "$source_name" "$release_name"
-          sha256sum "$release_name" > "${release_name}.sha256"
           gh release create "$GITHUB_REF_NAME" \
-            "$release_name" \
-            "${release_name}.sha256" \
-            desktop/*_windows_x64.zip \
-            desktop/*_windows_x64.zip.sha256 \
+            "$RUNTIME_ZIP" \
+            "${RUNTIME_ZIP}.sha256" \
+            "$DESKTOP_ZIP" \
+            "${DESKTOP_ZIP}.sha256" \
             --verify-tag \
             --title "MCBE Inventory Editor ${GITHUB_REF_NAME}" \
             --notes-file "${GITHUB_WORKSPACE}/.github/release_notes.md" \

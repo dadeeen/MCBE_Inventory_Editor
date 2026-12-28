@@ -12,13 +12,30 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
-import tomllib
 import zipfile
+from importlib.metadata import distribution
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+WINDOWS_NOTICES = ("WebView2.txt", "proxy_tools.txt")
+
+
+def copy_licenses(directory: Path) -> None:
+    """Include the notices not supplied by the frozen packages' own metadata."""
+    shutil.copyfile(Path(sys.base_prefix) / "LICENSE.txt", directory / "_internal" / "PYTHON_LICENSE.txt")
+    notices = directory / "licenses"
+    notices.mkdir()
+    for name in WINDOWS_NOTICES:
+        shutil.copyfile(ROOT / "packaging/windows/licenses" / name, notices / name)
+    for entry in distribution("pyinstaller").files or ():
+        if entry.name == "COPYING.txt":
+            shutil.copyfile(entry.locate(), notices / "PyInstaller.txt")
+            break
+    else:
+        raise FileNotFoundError("PyInstaller's COPYING.txt is missing from the build environment")
 
 
 def ssl_runtime_data_files() -> list[tuple[str, str]]:
@@ -54,6 +71,10 @@ def verify_bundle(directory: Path) -> None:
         "_internal/native/scan/bin/mcbe-scan.sha256",
         "_internal/native/scan/bin/adler2-LICENSE.txt",
         "_internal/native/scan/bin/miniz_oxide-LICENSE.txt",
+        "_internal/mcbe_editor/resources/CRC32C-LICENSE.txt",
+        "_internal/PYTHON_LICENSE.txt",
+        "licenses/PyInstaller.txt",
+        *(f"licenses/{name}" for name in WINDOWS_NOTICES),
     ):
         if not (directory / name).is_file():
             raise ValueError(f"Missing desktop bundle file: {name}")
@@ -164,6 +185,7 @@ def build(output: Path) -> Path:
     from mcbe_editor.distribution import build_manifest
     from mcbe_editor.runtime_versions import check_release_runtime
     from scripts.runtime_layout import RUNTIME_DOC_PATHS
+    from scripts.windows_version import project_version
 
     if sys.platform != "win32" or sysconfig.get_platform() != "win-amd64":
         raise RuntimeError("Build the desktop package with Windows x64 Python.")
@@ -171,7 +193,7 @@ def build(output: Path) -> Path:
     archive = output.parent / f"{output.name}.zip"
     if output.exists() or archive.exists() or archive.with_suffix(".zip.sha256").exists():
         raise FileExistsError(f"Output already exists; choose a new --output directory: {output}")
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    version = project_version()
     temporary_root = ROOT / ".tmp"
     temporary_root.mkdir(exist_ok=True)
     # TemporaryDirectory owns only a newly created child of the ignored workspace.
@@ -200,7 +222,7 @@ def build(output: Path) -> Path:
             destination = staged / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, destination)
-        shutil.copy2(Path(sys.base_prefix) / "LICENSE.txt", staged / "_internal" / "PYTHON_LICENSE.txt")
+        copy_licenses(staged)
         verify_bundle(staged)
         smoke_bundle(staged, temporary)
         verify_bundle(staged)
@@ -223,8 +245,10 @@ def build(output: Path) -> Path:
 
 
 def main() -> int:
+    from scripts.windows_version import project_version
+
     parser = argparse.ArgumentParser(description=__doc__)
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    version = project_version()
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / f"mcbe_inventory_editor_{version}_windows_x64")
     args = parser.parse_args()
     print(build(args.output.expanduser().resolve()))

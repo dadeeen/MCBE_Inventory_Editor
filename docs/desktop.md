@@ -69,6 +69,7 @@ MCBEInventoryEditor/
   _internal/              # Python, DLLs, packaged modules and shared UI
   RELEASE_MANIFEST.json
   README.md / README.de.md / SECURITY.md / SECURITY.de.md / LICENSE
+  licenses/               # additional Windows dependency notices
   docs/assets/            # screenshots referenced by the README files
   data/                  # created on first start; absent from the download
 ```
@@ -112,7 +113,8 @@ an existing output path and never merges a build into a user installation.
 
 ## Build
 
-Release builds use Windows x64, a stable MSVC Rust toolchain with Cargo and
+Release builds use Windows x64, a stable MSVC Rust toolchain with Cargo,
+the Windows SDK resource compiler (`rc.exe`) and
 standard CPython 3.14 in a clean, isolated environment,
 matching the desktop CI job and the hash-locked build dependencies. This is the
 reference desktop build configuration; the browser/source runtime supports
@@ -128,12 +130,21 @@ py -3.14 -m venv .tmp/desktop-build
 .tmp/desktop-build/Scripts/python.exe scripts/build_desktop.py
 ```
 
-The builder compiles the [read-only scanner](development.md#optional-native-player-discovery)
-from the locked Rust sources into the staging area. Its executable, checksum
+The builder compiles the [read-only scanner](development.md#optional-native-world-scans)
+from the locked Rust sources into the staging area. Both executables take their
+Windows product version from `pyproject.toml`. The numeric file version adds a
+fourth zero to the release numbers. The scanner executable, checksum
 and license notices are covered by the desktop manifest. The build embeds the
 expected scanner digest in the main executable. The packaged startup probe
 requires the helper to decode a compressed synthetic block and return the
 expected result. A Python fallback fails this build check. Users do not need Rust.
+
+The build copies license files from CPython, PyInstaller and the packaged
+Python distributions. `packaging/windows/licenses/` supplies the notices missing
+from the wheels for [WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3856.49/License)
+and [proxy_tools](https://github.com/jtushman/proxy_tools/blob/db43f1e/LICENSE.txt).
+The [native CRC32C notice](https://github.com/google/crc32c/blob/main/LICENSE)
+ships in `mcbe_editor/resources/` across distributions.
 
 The small pure-Python `proxy-tools` dependency publishes only a source archive.
 Its source hash is pinned; it is built using the already locked setuptools/wheel
@@ -197,8 +208,8 @@ Minecraft compatibility.
 WebView2 Evergreen is an external prerequisite and updates independently. The app
 does not install it silently. Offline machines need Microsoft's offline Runtime
 installer prepared separately. The ZIP does not include a fixed WebView2
-distribution. Builds are unsigned unless a release signing process is configured;
-checksums establish file integrity, not publisher identity.
+distribution. The executables are unsigned. See [release verification](../SECURITY.md#releases-and-recovery)
+for GitHub build attestations.
 
 Maintenance covers the Windows build, bundled CPython security updates,
 deliberate pywebview/PyInstaller lock updates and native window checks.

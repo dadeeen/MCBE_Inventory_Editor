@@ -149,6 +149,8 @@ def test_release_builder_uses_stable_root_and_excludes_coverage_artifacts(tmp_pa
     from scripts.runtime_layout import iter_runtime_files
 
     assert ARCHIVE_ROOT == "mcbe_inventory_editor"
+    assert should_include(ROOT / "mcbe_editor/resources/CRC32C-LICENSE.txt")
+    assert not should_include(ROOT / "packaging/windows/licenses/WebView2.txt")
     assert should_include(ROOT / ".coverage") is False
     assert should_include(ROOT / ".coverage.local") is False
     assert should_include(ROOT / "coverage.xml") is False

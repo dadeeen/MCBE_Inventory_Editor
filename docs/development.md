@@ -571,7 +571,7 @@ The replacement is built under a temporary name and validated completely before 
 
 The portable EXE has a separate Windows x64/Python 3.14 build described in [Desktop build](desktop.md#build). `release_windows.bat` does not build it. CI's `desktop` job creates its ZIP and checksum and runs the packaged startup probe.
 
-The Windows x64 release build uses stable Rust. To build a Python-only archive
+The Windows x64 release build uses stable MSVC Rust and the Windows SDK resource compiler (`rc.exe`). To build a Python-only archive
 on any platform, omit `--windows-scan` from both commands.
 
 ```bash
@@ -593,7 +593,9 @@ A tagged GitHub Release attaches four build assets:
 - `mcbe_inventory_editor_v<version>_runtime.zip` and its `.sha256` file;
 - `mcbe_inventory_editor_<version>_windows_x64.zip` and its `.sha256` file.
 
-GitHub also supplies its own source snapshots. Both application ZIPs contain the README screenshots. After pushing to GHCR, CI pulls the image by digest, checks its commit label and reruns the read-only container and scanner tests. The GitHub Release waits for `package`, `docker-publish` and `desktop`. A failure blocks the release but leaves an already pushed GHCR image in place.
+GitHub also supplies its own source snapshots. Both application ZIPs contain the README screenshots. After pushing to GHCR, CI pulls the image by digest, checks its commit label and reruns the read-only container and scanner tests.
+
+On a version tag push, CI generates GitHub build attestations for the tested image digest and the two final ZIPs. Before creating the GitHub Release, it verifies all three against the repository, workflow, tag and commit using the bundles from the same run. A failure blocks the release but leaves an already pushed GHCR image in place. See [release verification](../SECURITY.md#releases-and-recovery).
 
 Exclude development environments, Git metadata, caches, coverage reports and
 previous build outputs. Runtime `data/`, `.env*`, private fixtures, real worlds,

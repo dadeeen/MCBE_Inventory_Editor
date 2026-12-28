@@ -83,11 +83,22 @@ Die Abhängigkeiten für Python 3.12–3.14 sind hashgebunden. Das Windows-Brows
 
 Mitwirkende sollten betroffene Pakete gezielt aktualisieren und die [Test- und Abhängigkeitsprüfungen](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docs/development.md#local-check-round) in der Entwicklungsumgebung des Quellcode-Checkouts ausführen. Audits bieten keinen Laufzeitschutz; vermeide breite automatische Upgrades.
 
-Normales Bearbeiten und der Start benötigen keinen ausgehenden Internetzugriff. Optionale Item-Daten- und Icon-Downloads verwenden zugelassene HTTPS-Quellen und Größenlimits; konfigurierte Serverstatus-Prüfungen kontaktieren den Server.
+### Daten und Netzwerkverbindungen
+
+Beim Bearbeiten bleiben die Weltdaten auf dem Editor-Host und im verbundenen Browser. Backups, Einstellungen und Protokolle liegen standardmäßig in `data/` (Docker `/data`). Der Browser speichert unter anderem Ansichtsoptionen und die letzte Weltauswahl. Die Desktop-App verwendet ein WebView2-Profil unter `data/webview`. Für die WebView2-Laufzeit gilt die [Datenschutzerklärung von Microsoft](https://privacy.microsoft.com/de-de/privacystatement).
+
+Start und Bearbeitung funktionieren offline. Der Editor sendet keine Telemetrie. Statusprüfungen kontaktieren den konfigurierten Bedrock-Server. Optionale Item- und Icon-Aktualisierungen sowie die standardmäßig deaktivierte Verbindungsprüfung beim Start kontaktieren je nach Funktion GitHub und Microsoft Learn. Die Kommandozeilenoption `--check-wiki` fragt zusätzlich das Minecraft Wiki ab. Diese Dienste sehen die IP-Adresse der Anfrage. Der Editor lädt dort keine Welten, Spielerdaten oder Backups hoch.
 
 ## Releases und Wiederherstellung
 
-Offizielle Browser- und Desktop-ZIPs werden über die [GitHub Releases](https://github.com/dadeeen/MCBE_Inventory_Editor/releases) des ursprünglichen Repositorys veröffentlicht; Docker-Images verwenden `ghcr.io/dadeeen/mcbe-inventory-editor`. Jedes Release-ZIP besitzt eine separate SHA-256-Prüfsummendatei und enthält ein Dateimanifest. Diese erkennen Übertragungsfehler oder Änderungen, sind aber keine unabhängige kryptografische Signatur.
+Lade die Browser- und Desktop-ZIPs aus den [GitHub Releases](https://github.com/dadeeen/MCBE_Inventory_Editor/releases) und Docker-Images von `ghcr.io/dadeeen/mcbe-inventory-editor`. Zu jedem ZIP gibt es eine separate SHA-256-Prüfsumme. Das ZIP enthält ein Dateimanifest. Die Windows-Programme haben keine Authenticode-Signatur.
+
+Bei Releases mit GitHub-Herkunftsnachweis kannst du mit der [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) prüfen, ob das heruntergeladene ZIP oder das konkrete Docker-Image zum Release-Workflow und zum erwarteten Tag gehört. Ersetze `FILE.zip`, `DIGEST` und `vX.Y.Z` durch die tatsächlichen Werte.
+
+```text
+gh attestation verify FILE.zip --repo dadeeen/MCBE_Inventory_Editor --signer-workflow dadeeen/MCBE_Inventory_Editor/.github/workflows/ci.yml --source-ref refs/tags/vX.Y.Z
+gh attestation verify oci://ghcr.io/dadeeen/mcbe-inventory-editor@sha256:DIGEST --repo dadeeen/MCBE_Inventory_Editor --signer-workflow dadeeen/MCBE_Inventory_Editor/.github/workflows/ci.yml --source-ref refs/tags/vX.Y.Z
+```
 
 Gewährleistung und Haftung richten sich für den eigenen Projektcode nach der [MIT-Lizenz](LICENSE). Abhängigkeiten besitzen eigene Lizenzbedingungen.
 

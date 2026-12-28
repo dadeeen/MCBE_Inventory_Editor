@@ -102,6 +102,10 @@ With Python 3.14, the editor can use multiple CPU cores for the first player sca
 
 **Updating:** Stop the editor, extract the new version into a new directory and copy your existing `data` directory into it. Run `setup.bat` again there, then start with `start.bat`.
 
+### Uninstalling either Windows package
+
+Close the editor. Back up `data/` (settings and backups) and any worlds or exports stored in the application folder to a separate location. Then delete only the extracted editor folder. Custom data directories outside that folder remain in place. Other applications may still need Python and WebView2. For the browser package, you can also clear site data for the local editor address.
+
 ## Docker and trusted LANs
 
 For a straightforward setup, use `latest` to pull the current stable image:
@@ -142,6 +146,8 @@ docker compose up -d
 Then open `http://<Docker-Host>:8088` in your browser.
 
 To update, finish your edits and run the same commands again; the data volume is retained. In a stack manager, pull the image and redeploy the stack. `latest` does not update running containers automatically.
+
+To uninstall, remove the editor container. For a dedicated editor Compose project, run `docker compose down` in its directory. This keeps the named data volume with your backups and the mounted world directory.
 
 The commented [Compose example on GitHub](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docker-compose.example.yml) adds log rotation and container restrictions.
 
@@ -343,6 +349,8 @@ The Mounts view lets you stage mounts near the player in the Overworld. The plac
 Player changes and staged mounts are written to the world together when you save. This feature is experimental; test it on expendable world copies first.
 
 ## Data safety and privacy
+
+The editor sends no usage statistics. It processes world and player data on the machine running the editor. On a LAN, the connected browser also receives the data it displays. The [privacy notes](SECURITY.md#data-and-network-connections) describe storage and external connections.
 
 - Editing works offline. Online checks for the **Item DB** and **Vanilla icons** use HTTPS. After an Item DB update, the editor checks the installed icons locally. If they still match, it shows **Already up to date**. Otherwise, **Icons → Check for updates** offers to reuse the matching source archive or download it. You can retry a failed check.
 - The **Item DB** can update even when Mojang omits a translation. A later official translation can replace a fallback. Your own catalog names are kept separately for German and English. Open **Show details** to see where a name comes from or why part of an update was skipped. A skipped section keeps its previous data.

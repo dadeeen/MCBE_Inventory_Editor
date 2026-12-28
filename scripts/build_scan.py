@@ -7,6 +7,8 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "native" / "scan"
@@ -27,15 +29,27 @@ def _windows_build_env() -> dict[str, str]:
     return env
 
 
-def build_scan(destination: Path = SOURCE / "bin") -> Path:
-    result = subprocess.run(
-        ["cargo", "build", "--release", "--locked", "--message-format=json-render-diagnostics"],
+def _cargo(*args: str) -> bytes:
+    return subprocess.run(
+        ["cargo", *args],
         cwd=SOURCE,
         env=_windows_build_env() if os.name == "nt" else None,
         check=True,
         stdout=subprocess.PIPE,
-    )
-    artifacts = {event["target"]["name"]: event for line in result.stdout.splitlines() if (event := json.loads(line)).get("reason") == "compiler-artifact"}
+    ).stdout
+
+
+def build_scan(destination: Path = SOURCE / "bin") -> Path:
+    flags = ["--release", "--locked", "--message-format=json-render-diagnostics"]
+    if os.name == "nt":
+        from scripts.windows_version import scanner_resource
+
+        with tempfile.TemporaryDirectory(prefix="mcbe-scan-") as work:
+            resource = scanner_resource(Path(work))
+            output = _cargo("rustc", *flags, "--bin", "mcbe-scan", "--", f"-Clink-arg={resource}")
+    else:
+        output = _cargo("build", *flags)
+    artifacts = {event["target"]["name"]: event for line in output.splitlines() if (event := json.loads(line)).get("reason") == "compiler-artifact"}
     binary = Path(artifacts["mcbe-scan"]["executable"])
     destination.mkdir(parents=True, exist_ok=True)
     for crate, notice in (("adler2", "LICENSE-MIT"), ("miniz_oxide", "LICENSE-MIT.md")):
@@ -58,4 +72,5 @@ def desktop_scan_files(work: Path) -> tuple[list[tuple[str, str]], Path]:
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(SOURCE.parents[1]))
     print(build_scan())

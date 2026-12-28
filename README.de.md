@@ -102,6 +102,10 @@ Mit Python 3.14 kann der Editor die erste Spielersuche in großen Welten auf meh
 
 **Programmupdate:** Beende den Editor, entpacke die neue Version in einen neuen Ordner und kopiere deinen bisherigen `data`-Ordner hinein. Führe dort erneut `setup.bat` aus und starte mit `start.bat`.
 
+### Beide Windows-Pakete deinstallieren
+
+Beende den Editor. Sichere `data/` mit Einstellungen und Backups sowie alle im Programmordner gespeicherten Welten und Exporte an einem anderen Ort. Lösche anschließend nur den entpackten Editorordner. Datenordner außerhalb dieses Ordners bleiben erhalten. Andere Programme können Python und WebView2 weiterhin benötigen. Beim Browser-Paket kannst du zusätzlich die Websitedaten der lokalen Editor-Adresse löschen.
+
 ## Docker und vertrauenswürdiges LAN
 
 Für einen einfachen Einstieg verwendest du `latest`, um das aktuelle stabile Image zu laden:
@@ -142,6 +146,8 @@ docker compose up -d
 Öffne anschließend `http://<Docker-Host>:8088` im Browser.
 
 Für ein Update schließe deine Bearbeitungen ab und führe dieselben Befehle erneut aus; das Datenvolume bleibt erhalten. In einer Stack-Verwaltung lädst du das Image neu und stellst den Stack erneut bereit. `latest` aktualisiert laufende Container nicht automatisch.
+
+Zum Deinstallieren entfernst du den Editor-Container. Bei einem eigenen Compose-Projekt für den Editor genügt `docker compose down` im Projektordner. Das benannte Datenvolume mit den Backups und der eingebundene Weltordner bleiben erhalten.
 
 Das ausführlich kommentierte [Compose-Beispiel auf GitHub](https://github.com/dadeeen/MCBE_Inventory_Editor/blob/main/docker-compose.example.yml) ergänzt Log-Rotation und Container-Beschränkungen.
 
@@ -343,6 +349,8 @@ In der Mount-Ansicht kannst du Reittiere nahe dem Spieler in der Oberwelt vormer
 Erst beim Speichern werden Spieleränderungen und vorgemerkte Reittiere gemeinsam in die Welt geschrieben. Die Funktion ist experimentell; teste sie zuerst auf entbehrlichen Weltkopien.
 
 ## Datensicherheit und Datenschutz
+
+Der Editor sendet keine Nutzungsstatistiken. Welt- und Spielerdaten verarbeitet er auf dem Rechner, auf dem er läuft. Im LAN erhält auch der verbundene Browser die angezeigten Daten. Die [Datenschutzhinweise](SECURITY.de.md#daten-und-netzwerkverbindungen) beschreiben lokale Speicherung und externe Verbindungen.
 
 - Bearbeiten funktioniert offline. Online-Prüfungen für **Item-DB** und **Vanilla-Icons** nutzen HTTPS. Nach einem Item-DB-Update prüft der Editor die installierten Icons lokal. Passen sie noch, meldet er **Bereits aktuell**. Andernfalls kannst du unter **Icons → Aktualität prüfen** das passende Quellarchiv wiederverwenden oder herunterladen. Fehlgeschlagene Prüfungen lassen sich wiederholen.
 - Die **Item-DB** lässt sich auch aktualisieren, wenn bei Mojang eine Übersetzung fehlt. Eine spätere offizielle Übersetzung kann einen Ersatznamen ablösen. Deine eigenen Katalognamen bleiben für Deutsch und Englisch getrennt erhalten. Unter **Details anzeigen** siehst du, woher ein Name stammt oder weshalb nur ein Teil des Updates übernommen wurde. Übersprungene Bereiche behalten ihre bisherigen Daten.

@@ -337,8 +337,10 @@ def test_ci_release_artifacts_are_revision_specific_and_tags_match_project_versi
     assert "needs: [package, docker-publish, desktop]" in workflow
     release_job = workflow.split("  release:", 1)[1]
     assert "name: mcbe-inventory-editor-desktop-${{ github.sha }}" in release_job
-    assert "desktop/*_windows_x64.zip \\" in release_job
-    assert "desktop/*_windows_x64.zip.sha256 \\" in release_job
+    assert 'desktop_name="mcbe_inventory_editor_${GITHUB_REF_NAME#v}_windows_x64.zip"' in release_job
+    for archive in ("RUNTIME_ZIP", "DESKTOP_ZIP"):
+        assert f'"${archive}" \\' in release_job
+        assert f'"${{{archive}}}.sha256" \\' in release_job
     desktop_job = workflow.split("  desktop:", 1)[1].split("  docker-build:", 1)[0]
     assert "python-version: ${{ env.RELEASE_PYTHON }}" in desktop_job
     assert "python -m venv .tmp/desktop-build" in desktop_job
@@ -346,6 +348,8 @@ def test_ci_release_artifacts_are_revision_specific_and_tags_match_project_versi
     assert "          python -m pip" not in desktop_job
     assert ".tmp/desktop-build/Scripts/python.exe scripts/build_desktop.py" in desktop_job
     assert ".tmp/desktop-build/Scripts/python.exe -m tests.test_desktop_navigation --native" in desktop_job
+    for job in (setup, desktop_job):
+        assert job.index("tests/check_windows_version.ps1") < job.index("actions/upload-artifact@")
     assert 'gh release create "$GITHUB_REF_NAME"' in workflow
     assert 'sha256sum "$release_name"' in workflow
     assert "release_flags+=(--prerelease)" in workflow
@@ -597,6 +601,27 @@ def test_ci_checks_the_published_image_by_digest_before_release():
     assert 'image="${IMAGE_REPOSITORY}@${DIGEST}"' in verify
     assert verify.index('docker pull "$image"') < verify.index('test "$revision" = "$GITHUB_SHA"') < verify.index('bash scripts/docker/smoke_image.sh "$image"')
     assert "_probe_native_scan()" in _read("scripts/docker/smoke_image.sh")
+
+
+def test_ci_attests_only_tagged_builds_and_verifies_the_published_bytes():
+    workflow = _read(".github/workflows/ci.yml")
+    other, tagged = workflow.split("  docker-publish:", 1)
+    docker, release = tagged.split("  release:", 1)
+    for permission in ("attestations: write", "id-token: write"):
+        assert permission not in other
+        assert permission in docker and permission in release
+    for job in (docker, release):
+        assert "github.event_name == 'push' &&" in job and "startsWith(github.ref, 'refs/tags/v')" in job
+        assert job.index("uses: actions/attest@") < job.index("BUNDLE: ${{ steps.provenance.outputs.bundle-path }}")
+        assert "continue-on-error" not in job
+    assert "subject-name: ${{ env.IMAGE_REPOSITORY }}" in docker
+    assert "subject-digest: ${{ steps.publish.outputs.digest }}" in docker
+    assert "push-to-registry: true" in docker
+    assert docker.index('bash scripts/docker/smoke_image.sh "$image"') < docker.index("uses: actions/attest@")
+    assert 'bash scripts/verify_attestation.sh "$BUNDLE" "oci://${IMAGE_REPOSITORY}@${DIGEST}"' in docker
+    assert release.index('mv -- "$source_name" "$release_name"') < release.index("uses: actions/attest@")
+    assert "subject-path: |\n            ${{ steps.archives.outputs.runtime }}\n            ${{ steps.archives.outputs.desktop }}" in release
+    assert release.index('bash scripts/verify_attestation.sh "$BUNDLE" "$RUNTIME_ZIP" "$DESKTOP_ZIP"') < release.index("gh release create")
 
 
 def test_lockfile_check_ignores_platform_specific_piptools_annotations(tmp_path):
