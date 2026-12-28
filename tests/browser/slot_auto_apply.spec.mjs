@@ -115,6 +115,62 @@ test("entity edits survive subsequent slot changes and ender chest edits apply d
   expect(await page.evaluate(() => inventory[0].entity_variant_edit)).toMatchObject({ variant: 4, is_baby: true });
 });
 
+for (const locale of ["de", "en"]) {
+  test(`crossbow shows preserved bow enchantments without disabled selectors (${locale})`, async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.context().addCookies([{ name: "mcbe_locale", value: locale, url: NORMAL_BASE_URL }]);
+    const enchantments = [{ id: 35, lvl: 3 }, { id: 17, lvl: 3 }, { id: 22, lvl: 1 }, { id: 19, lvl: 5 }];
+    await openSpecialFixture(page, { 2: { slot: 2, name: "minecraft:crossbow", count: 1, damage: 12, enchantments } }, {
+      items_db: { "minecraft:crossbow": ["Armbrust", "Crossbow"] },
+      addable_items: ["minecraft:crossbow"], stack_limits: { "minecraft:crossbow": 1 }, max_damage: { "minecraft:crossbow": 464 },
+      ench_db: {
+        35: { name_de: "Schnelles Laden", name_en: "Quick Charge", max_lvl: 3 },
+        17: { name_de: "Haltbarkeit", name_en: "Unbreaking", max_lvl: 3 },
+        22: { name_de: "Unendlichkeit", name_en: "Infinity", max_lvl: 1 },
+        19: { name_de: "Stärke", name_en: "Power", max_lvl: 5 },
+      },
+      enchantment_compatibility: {
+        item_slots: { "minecraft:crossbow": ["crossbow"] },
+        compatible_slots: { 35: ["crossbow"], 17: ["bow", "crossbow"], 22: ["bow"], 19: ["bow"] },
+      },
+    });
+    await page.locator('.inventory-slot[data-slot="2"]').click();
+    await page.locator('[data-tab="tabEnchants"]').click();
+    const panel = page.locator("#enchantsContainer");
+    const hint = locale === "de" ? "Nur für Bögen · bleibt erhalten" : "Bows only · preserved";
+    await expect(panel.locator(".ench-compatibility")).toHaveText([hint, hint]);
+    await expect(panel.locator(".ench-level")).toHaveCount(2);
+    for (const [id, level] of [[22, 1], [19, 5]]) {
+      const row = panel.locator(`[data-enchantment-id="${id}"]`);
+      await expect(row).toContainText(locale === "de" ? `Stufe ${level} von ${level}` : `Level ${level} of ${level}`);
+      await expect(row.locator("select")).toHaveCount(0);
+      await expect(row.locator(".ench-remove")).toBeEnabled();
+    }
+    for (const width of [1680, 1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 960 });
+      await expect(panel).toBeVisible();
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      if (process.env.MCBE_QA_SLOT_DIR) {
+        mkdirSync(process.env.MCBE_QA_SLOT_DIR, { recursive: true });
+        await page.locator("#detailEditorPanel").screenshot({ path: `${process.env.MCBE_QA_SLOT_DIR}/${locale}-${width}-enchants.png`, animations: "disabled" });
+      }
+    }
+    expect(await page.evaluate(() => inventory[2].enchantments)).toEqual(enchantments);
+    await expect(page.locator("#btnUndo")).toBeDisabled();
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.locator("#btnQuickRepairSlot").click();
+    expect(await page.evaluate(() => inventory[2])).toMatchObject({ damage: 0, enchantments });
+    await page.locator('[data-tab="tabEnchants"]').click();
+    await panel.locator('[data-enchantment-id="22"] .ench-remove').press("Enter");
+    await panel.locator('[data-enchantment-id="19"] .ench-remove').click();
+    expect(await page.evaluate(() => inventory[2].enchantments)).toEqual(enchantments.slice(0, 2));
+    await page.locator("#btnUndo").click();
+    expect(await page.evaluate(() => inventory[2].enchantments)).toEqual(enchantments);
+    expect(errors).toEqual([]);
+  });
+}
+
 test("equipment wear and enchantments apply directly and undo separately", async ({ page }) => {
   await openSpecialFixture(page, { 103: { slot: 103, name: "minecraft:diamond_helmet", count: 1, damage: 16 } }, {
     items_db: { "minecraft:diamond_helmet": ["Diamanthelm", "Diamond Helmet"] },

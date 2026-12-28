@@ -387,6 +387,7 @@
                 enchRows.replaceChildren(window.MCBEEnchantmentsView.enchantmentEditorElement({
                     itemName: id, enchantments, enchantmentsDb: getEnchantments(),
                     isCompatible: catalog.isEnchantmentCompatibleWithItem,
+                    getCompatibleSlots: catalog.compatibleSlotsForEnchantment,
                     canChange: () => current() && canEdit(),
                     onChange: entries => { enchantments = entries; },
                 }, doc));

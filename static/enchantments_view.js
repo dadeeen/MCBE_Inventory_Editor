@@ -45,7 +45,13 @@
         return note;
     }
 
-    function enchantmentRowModel({ id = 0, info = {}, activeEnchantment = null, compatible = true } = {}) {
+    function preservationHint(slots) {
+        if (slots?.size === 1 && slots.has("bow")) return t("Nur für Bögen · bleibt erhalten");
+        if (slots?.size === 1 && slots.has("crossbow")) return t("Nur für Armbrüste · bleibt erhalten");
+        return t("Nicht für dieses Item · bleibt erhalten");
+    }
+
+    function enchantmentRowModel({ id = 0, info = {}, activeEnchantment = null, compatible = true, getCompatibleSlots } = {}) {
         const isActive = Boolean(activeEnchantment);
         const currentLevel = isActive ? activeEnchantment.lvl : 1;
         const maxLevel = Math.max(1, Number(info.max_lvl) || 1);
@@ -65,24 +71,34 @@
             isActive,
             controlsDisabled,
             levelDisabled: !isActive || controlsDisabled || !Number.isInteger(currentLevel) || currentLevel < 1 || currentLevel > maxLevel,
-            compatibilitySuffix: controlsDisabled ? ` · ${t("unpassend, wird erhalten")}` : "",
+            compatibilityNote: controlsDisabled ? preservationHint(getCompatibleSlots?.(id)) : "",
         };
     }
 
     function enchantmentRowHtml(model = {}) {
-        const levels = Array.from({ length: model.maxLevel }, (_, i) => i + 1);
-        if (!levels.includes(model.currentLevel)) levels.unshift(model.currentLevel);
+        const levelText = model.controlsDisabled
+            ? t("Stufe {level} von {max}", { level: model.currentLevel, max: model.maxLevel })
+            : `Max: ${model.maxLevel}`;
         return `
             <div class="ench-info">
                 <span class="ench-name">${escapeHtml(model.primaryName)}</span>
-                <span class="ench-name-en">${model.secondaryName ? `${escapeHtml(model.secondaryName)} · ` : ""}Max: ${escapeHtml(model.maxLevel)}${escapeHtml(model.compatibilitySuffix || "")}</span>
+                <span class="ench-name-en">${model.secondaryName ? `${escapeHtml(model.secondaryName)} · ` : ""}${escapeHtml(levelText)}</span>
+                ${model.compatibilityNote ? `<span class="ench-compatibility">${escapeHtml(model.compatibilityNote)}</span>` : ""}
             </div>
+            ${model.controlsDisabled ? "" : enchantmentLevelHtml(model)}
+            <button type="button" class="btn btn-secondary btn-sm ench-remove" aria-label="${escapeHtml(t("{name} entfernen", { name: model.primaryName }))}">${escapeHtml(t("Entfernen"))}</button>
+        `;
+    }
+
+    function enchantmentLevelHtml(model) {
+        const levels = Array.from({ length: model.maxLevel }, (_, i) => i + 1);
+        if (!levels.includes(model.currentLevel)) levels.unshift(model.currentLevel);
+        return `
             <label class="ench-level-field">${escapeHtml(t("Stufe"))}
                 <select class="ench-level" aria-label="${escapeHtml(t("Stufe"))}" ${model.levelDisabled ? "disabled" : ""}>
                     ${levels.map(level => `<option value="${escapeHtml(level)}" ${level === model.currentLevel ? "selected" : ""}>${escapeHtml(level)}</option>`).join("")}
                 </select>
             </label>
-            <button type="button" class="btn btn-secondary btn-sm ench-remove" aria-label="${escapeHtml(t("{name} entfernen", { name: model.primaryName }))}">${escapeHtml(t("Entfernen"))}</button>
         `;
     }
 
@@ -96,7 +112,7 @@
         return row;
     }
 
-    function enchantmentEditorElement({ itemName, enchantments = [], enchantmentsDb = {}, isCompatible,
+    function enchantmentEditorElement({ itemName, enchantments = [], enchantmentsDb = {}, isCompatible, getCompatibleSlots,
         canChange = () => true, onChange }, doc = document) {
         const root = doc.createElement("div");
         root.className = "ench-editor";
@@ -123,11 +139,11 @@
             }
             entries.forEach((entry, index) => {
                 const info = enchantmentsDb[entry.id];
-                const model = enchantmentRowModel({ id: entry.id, info: info || {}, activeEnchantment: entry,
+                const model = enchantmentRowModel({ id: entry.id, info: info || {}, activeEnchantment: entry, getCompatibleSlots,
                     compatible: Boolean(info) && isCompatible(entry.id, itemName) });
                 const row = enchantmentRowElement(model, doc);
                 const level = row.querySelector(".ench-level");
-                level.addEventListener("change", () => {
+                level?.addEventListener("change", () => {
                     const next = Number(level.value);
                     if (model.levelDisabled || !Number.isInteger(next) || next < 1 || next > model.maxLevel || !canChange()) {
                         level.value = String(entries[index].lvl); return;

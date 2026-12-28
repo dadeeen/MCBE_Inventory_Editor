@@ -1201,6 +1201,7 @@
                 itemName,
                 enchantments: currentEditingEnchantments,
                 isCompatible: itemCatalog.isEnchantmentCompatibleWithItem,
+                getCompatibleSlots: itemCatalog.compatibleSlotsForEnchantment,
                 canChange: () => !guardEditingAction(),
                 onChange: entries => {
                     currentEditingEnchantments = entries;

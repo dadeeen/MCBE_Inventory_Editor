@@ -66,12 +66,19 @@ def test_frontend_enchantments_view_row_model_and_html_escape_values() -> None:
             assert.strictEqual(model.levelDisabled, true);
             assert.ok(html.includes("Schärfe &lt;S&gt;"));
             assert.ok(html.includes("Sharpness &amp; More"));
-            assert.ok(html.includes("unpassend, wird erhalten"));
-            assert.ok(html.includes('value="3"'));
-            assert.ok(html.includes("selected"));
+            assert.ok(html.includes("Nicht für dieses Item · bleibt erhalten"));
+            assert.ok(html.includes("Stufe 3 von 5"));
+            assert.ok(!html.includes("<select"));
             assert.ok(html.includes('ench-remove"'));
-            assert.ok(html.includes("disabled"));
             assert.ok(!html.includes("Schärfe <S>"));
+
+            const noteFor = (...slots) => view.enchantmentRowModel({
+                id: 7, compatible: false, activeEnchantment: { id: 7, lvl: 1 },
+                getCompatibleSlots: id => new Set(id === 7 ? slots : []),
+            }).compatibilityNote;
+            assert.strictEqual(noteFor("bow"), "Nur für Bögen · bleibt erhalten");
+            assert.strictEqual(noteFor("crossbow"), "Nur für Armbrüste · bleibt erhalten");
+            assert.strictEqual(noteFor("bow", "crossbow"), "Nicht für dieses Item · bleibt erhalten");
             """
         )
     )

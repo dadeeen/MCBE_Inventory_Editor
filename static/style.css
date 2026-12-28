@@ -1568,9 +1568,9 @@ body {
 }
 .ench-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 76px 94px;
+    grid-template-columns: minmax(0, 1fr) 3.625rem max-content;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     padding: 12px 0;
     border-bottom: 1px solid var(--border-color);
 }
@@ -1585,6 +1585,7 @@ body {
     gap: 2px;
     min-width: 0;
     overflow-wrap: anywhere;
+    text-wrap: balance;
 }
 .ench-name {
     font-size: 0.88rem;
@@ -1594,6 +1595,9 @@ body {
     font-size: 0.75rem;
     color: var(--text-secondary);
 }
+.ench-compatibility { font-size: .78rem; color: var(--warning-text); }
+.ench-row.readonly { grid-template-columns: minmax(0, 1fr) max-content; }
+.ench-row.readonly .ench-remove { align-self: center; }
 .ench-editor { container: enchantments / inline-size; min-width: 0; }
 .ench-editor [hidden] { display: none !important; }
 .ench-level-field, .ench-add { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: .8rem; }
@@ -1603,16 +1607,16 @@ body {
     padding: 9px 10px; border: 1px solid var(--border-color); border-radius: 6px;
     background: var(--control-bg); color: var(--text-primary); font: inherit;
 }
-.ench-level { font-size: .9rem; }
+.ench-level { font-size: .9rem; padding-inline: 8px; }
 .ench-level:disabled { opacity: .65; }
 .ench-remove { align-self: end; min-height: 44px; }
 .ench-add { margin-top: 16px; }
 .ench-empty { margin: 0; color: var(--text-secondary); font-size: .85rem; }
 .ench-editor :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .lore-hint { display: block; margin-top: 6px; color: var(--text-secondary); font-size: .75rem; line-height: 1.5; }
-@container enchantments (max-width: 360px) {
-    .ench-row { grid-template-columns: minmax(0, 1fr) 94px; gap: 8px 12px; }
-    .ench-info { grid-column: 1 / -1; }
+@container enchantments (max-width: 16.5rem) {
+    .ench-row { grid-template-columns: minmax(0, 1fr) max-content; }
+    .ench-row:not(.readonly) .ench-info { grid-column: 1 / -1; }
     .ench-level-field { max-width: 100px; }
     .ench-add select { font-size: 16px; }
 }

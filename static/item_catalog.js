@@ -716,10 +716,14 @@
             return enchantmentSlotsForItem(itemName).length > 0;
         }
 
+        function compatibleSlotsForEnchantment(enchantmentId) {
+            return expandEnchantmentSlotGroups(slotList(enchantmentCompatibility().compatible_slots, String(Number(enchantmentId))));
+        }
+
         function isEnchantmentCompatibleWithItem(enchantmentId, itemName) {
             const itemSlots = new Set(enchantmentSlotsForItem(itemName));
             if (itemSlots.size === 0) return false;
-            const compatibleSlots = expandEnchantmentSlotGroups(slotList(enchantmentCompatibility().compatible_slots, String(Number(enchantmentId))));
+            const compatibleSlots = compatibleSlotsForEnchantment(enchantmentId);
             for (const slot of itemSlots) {
                 if (compatibleSlots.has(slot)) return true;
             }
@@ -737,6 +741,7 @@
             canonicalItemId,
             clampFiniteNumber,
             clampNumber,
+            compatibleSlotsForEnchantment,
             enchantmentSlotsForItem,
             expandEnchantmentSlotGroups,
             finiteNumber,

@@ -1,3 +1,7 @@
+## Unreleased
+
+- **Enchantments** — The editor now identifies bow-only and crossbow-only enchantments on incompatible items. It shows their saved levels as text and preserves them when you repair the item.
+
 ## What's changed in v0.14.5
 
 - **Windows** — File properties identify the editor and its separate Rust scanner and show the project version in both Windows packages. The executables remain unsigned.
