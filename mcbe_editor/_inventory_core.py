@@ -2,7 +2,7 @@ import math
 import re
 from collections.abc import Mapping
 from heapq import nsmallest
-from typing import Any, TypedDict
+from typing import Any, NamedTuple, NotRequired, TypedDict
 
 from mcbe_editor import item_data as _item_data
 from mcbe_editor import nbt
@@ -272,6 +272,7 @@ class ParsedItemSlot(TypedDict):
     display_name: str
     lore: list[str]
     enchantments: list[EnchantmentEntry]
+    locked_enchantment_ids: NotRequired[list[int]]
     has_unknown_enchantments: bool
     has_protected_nbt: bool
     has_preserved_nbt: bool
@@ -1101,46 +1102,48 @@ def _editable_known_enchantment_values(ench_tag, enchantments_db=None) -> tuple[
     return ench_id, ench_level
 
 
-def _extract_known_enchantments(ench_list, enchantments_db=None, seen_ids=None):
-    if enchantments_db is None:
-        enchantments_db = _item_data.catalog_values()["ENCHANTMENTS"]
-    enchantments = []
-    seen_ids = seen_ids if seen_ids is not None else set()
-    if not _is_list_tag(ench_list):
-        return enchantments
-    for ench in ench_list:
-        editable_values = _editable_known_enchantment_values(ench, enchantments_db)
-        if editable_values is None:
-            continue
-        e_id, e_level = editable_values
-        if e_id in seen_ids:
-            continue
-        enchantments.append({"id": e_id, "lvl": e_level})
-        seen_ids.add(e_id)
-    return enchantments
+class _EnchantmentState(NamedTuple):
+    levels: dict[int, int]
+    locked_ids: set[int]
+    has_unknown: bool
+
+    def entries(self) -> list[EnchantmentEntry]:
+        return [{"id": key, "lvl": level} for key, level in self.levels.items()]
 
 
-def _item_known_enchantments(item, enchantments_db=None):
-    if enchantments_db is None:
-        enchantments_db = _item_data.catalog_values()["ENCHANTMENTS"]
-    enchantments = []
-    seen_enchantment_ids = set()
-    if not hasattr(item, "get") or "tag" not in item:
-        return enchantments
-    tag_compound = item["tag"]
+def _enchantment_state(tag_compound, enchantments_db=None) -> _EnchantmentState:
+    """Expose the first valid level per ID, reserving ambiguous IDs across both lists."""
+    levels: dict[int, int] = {}
+    locked_ids: set[int] = set()
+    has_unknown = False
     if not _is_compound_tag(tag_compound):
-        return enchantments
-    if "ench" in tag_compound:
-        enchantments.extend(_extract_known_enchantments(tag_compound["ench"], enchantments_db=enchantments_db, seen_ids=seen_enchantment_ids))
-    if "enchantments" in tag_compound:
-        enchantments.extend(_extract_known_enchantments(tag_compound["enchantments"], enchantments_db=enchantments_db, seen_ids=seen_enchantment_ids))
-    return enchantments
-
-
-def _enchantments_match_original(item, enchantments, enchantments_db=None) -> bool:
+        return _EnchantmentState(levels, locked_ids, has_unknown)
     if enchantments_db is None:
         enchantments_db = _item_data.catalog_values()["ENCHANTMENTS"]
-    return _item_known_enchantments(item, enchantments_db=enchantments_db) == enchantments
+    for name in ("ench", "enchantments"):
+        if name not in tag_compound:
+            continue
+        entries = tag_compound[name]
+        if not _is_list_tag(entries):
+            has_unknown = True
+            continue
+        for entry in entries:
+            values = _editable_known_enchantment_values(entry, enchantments_db)
+            if values is None:
+                # An opaque level still occupies its known ID. Do not invent
+                # a level for the UI or let a new entry shadow this one.
+                key = _enchantment_integer(entry.get("id")) if _is_compound_tag(entry) else None
+                if key is not None and key in enchantments_db:
+                    locked_ids.add(key)
+                else:
+                    has_unknown = True
+                continue
+            key, level = values
+            if key in levels:
+                locked_ids.add(key)
+            else:
+                levels[key] = level
+    return _EnchantmentState(levels, locked_ids, has_unknown)
 
 
 def _copy_enchantment_tag_with_level(original_tag, ench_id: int, ench_lvl: int):
@@ -1150,14 +1153,6 @@ def _copy_enchantment_tag_with_level(original_tag, ench_id: int, ench_lvl: int):
     _set_numeric_tag_preserving_type(ench_tag, "id", ench_id, nbt.ShortTag)
     _set_numeric_tag_preserving_type(ench_tag, "lvl", ench_lvl, nbt.ShortTag)
     return ench_tag
-
-
-def _has_unknown_enchantments(ench_list, enchantments_db=None) -> bool:
-    if enchantments_db is None:
-        enchantments_db = _item_data.catalog_values()["ENCHANTMENTS"]
-    if not _is_list_tag(ench_list):
-        return True
-    return any(_enchantment_id_from_tag(ench) not in enchantments_db for ench in ench_list)
 
 
 def _compound_has_extra_keys(compound, allowed_keys: set[str]) -> bool:
@@ -1239,62 +1234,8 @@ def _preserved_item_tag_keys(item) -> list[str]:
     return sorted(key for key in tag_compound if key in known_preserved_keys and key not in editable_keys)
 
 
-def _item_has_protected_nbt(item) -> bool:
-    """Return True when an item has data the visible editor does not own.
-
-    The save path preserves this data whenever the item identity can be traced
-    back to an original source item. Exposing this flag lets the browser mark
-    slots as not fully WYSIWYG instead of pretending every preserved field is
-    visible in the form.
-    """
-
-    if _compound_has_extra_keys(item, _allowed_item_root_keys(item)):
-        return True
-    if _item_control_field_type_issues(item):
-        return True
-    if "tag" not in item:
-        return False
-
-    tag_compound = item["tag"]
-    if not _is_compound_tag(tag_compound):
-        return True
-    allowed_tag_keys = _allowed_item_tag_keys(item) | _known_preserved_item_tag_keys(item)
-    if _compound_has_extra_keys(tag_compound, allowed_tag_keys):
-        return True
-    if "Damage" in tag_compound and not isinstance(tag_compound["Damage"], INTEGER_TAG_TYPES):
-        return True
-
-    if "display" in tag_compound:
-        display_tag = tag_compound["display"]
-        if not _is_compound_tag(display_tag) or _compound_has_extra_keys(display_tag, {"Name", "Lore"}):
-            return True
-        if "Name" in display_tag and not isinstance(display_tag["Name"], nbt.StringTag):
-            return True
-        if "Lore" in display_tag:
-            lore_tag = display_tag["Lore"]
-            if not _is_list_tag(lore_tag) or any(not isinstance(line, nbt.StringTag) for line in lore_tag):
-                return True
-
-    seen_editable_enchantment_ids = set()
-    for list_name in ("ench", "enchantments"):
-        if list_name not in tag_compound:
-            continue
-        if not _is_list_tag(tag_compound[list_name]):
-            return True
-        for ench in tag_compound[list_name]:
-            if _compound_has_extra_keys(ench, {"id", "lvl"}):
-                return True
-            editable_values = _editable_known_enchantment_values(ench)
-            ench_id = _enchantment_id_from_tag(ench)
-            if ench_id in _item_data.catalog_values()["ENCHANTMENTS"]:
-                if editable_values is None or ench_id in seen_editable_enchantment_ids:
-                    return True
-                seen_editable_enchantment_ids.add(ench_id)
-
-    return False
-
-
-def _item_protected_nbt_summary(item) -> list[str]:
+def _item_protected_nbt_summary(item, locked_enchantment_ids: set[int]) -> list[str]:
+    """Describe protected fields using the same locks as the editor and writer."""
     summary = []
     try:
         root_extra = sorted(set(item.keys()) - _allowed_item_root_keys(item))
@@ -1333,7 +1274,6 @@ def _item_protected_nbt_summary(item) -> list[str]:
                 if not _is_list_tag(lore_tag) or any(not isinstance(line, nbt.StringTag) for line in lore_tag):
                     summary.append("Lore hat einen unerwarteten NBT-Typ")
 
-    seen_editable_enchantment_ids = set()
     protected_enchantment_count = 0
     for list_name in ("ench", "enchantments"):
         if list_name not in tag_compound:
@@ -1345,13 +1285,8 @@ def _item_protected_nbt_summary(item) -> list[str]:
         for ench in tag_compound[list_name]:
             if _compound_has_extra_keys(ench, {"id", "lvl"}):
                 extra_count += 1
-            editable_values = _editable_known_enchantment_values(ench)
-            ench_id = _enchantment_id_from_tag(ench)
-            if ench_id in _item_data.catalog_values()["ENCHANTMENTS"]:
-                if editable_values is None or ench_id in seen_editable_enchantment_ids:
-                    protected_enchantment_count += 1
-                else:
-                    seen_editable_enchantment_ids.add(ench_id)
+            if _enchantment_id_from_tag(ench) in locked_enchantment_ids:
+                protected_enchantment_count += 1
         if extra_count:
             summary.append(t("{count} Verzauberungseintrag/Einträge mit Zusatzfeldern", count=extra_count))
     if protected_enchantment_count:
@@ -2046,33 +1981,13 @@ def _parse_item_slot(item, *, special_depth=0, special_budget=None) -> ParsedIte
     count = _safe_int_from_tag(item.get("Count"), 0)
     damage = _read_editable_item_damage(item, name.strip().lower())
 
-    display_name = ""
-    lore = []
-    enchantments = []
-    has_unknown_enchantments = False
-
-    if "tag" in item:
-        tag_compound = item["tag"]
-        if _is_compound_tag(tag_compound):
-            if "display" in tag_compound and _is_compound_tag(tag_compound["display"]):
-                display_comp = tag_compound["display"]
-                display_name = str(get_tag_value(display_comp.get("Name"), ""))
-                lore_list = display_comp.get("Lore")
-                if _is_list_tag(lore_list):
-                    lore = [str(get_tag_value(x, "")) for x in lore_list]
-
-            seen_enchantment_ids = set()
-            if "ench" in tag_compound:
-                enchantments.extend(_extract_known_enchantments(tag_compound["ench"], seen_ids=seen_enchantment_ids))
-                has_unknown_enchantments = _has_unknown_enchantments(tag_compound["ench"])
-            if "enchantments" in tag_compound:
-                enchantments.extend(_extract_known_enchantments(tag_compound["enchantments"], seen_ids=seen_enchantment_ids))
-                has_unknown_enchantments = has_unknown_enchantments or _has_unknown_enchantments(tag_compound["enchantments"])
+    display_name, lore = _original_display_fields(item)
+    enchantments = _enchantment_state(item.get("tag"))
 
     entity_variant = _item_entity_variant(item)
     preserved_nbt_summary = _item_preserved_nbt_summary(item)
-    protected_nbt_summary = _item_protected_nbt_summary(item)
-    return {
+    protected_nbt_summary = _item_protected_nbt_summary(item, enchantments.locked_ids)
+    parsed: ParsedItemSlot = {
         "slot": slot,
         # Opaque same-container origin marker used to preserve future/add-on NBT
         # when an existing item is moved or copied to another known slot.  The
@@ -2084,9 +1999,9 @@ def _parse_item_slot(item, *, special_depth=0, special_budget=None) -> ParsedIte
         "damage": damage,
         "display_name": display_name,
         "lore": lore,
-        "enchantments": enchantments,
-        "has_unknown_enchantments": has_unknown_enchantments,
-        "has_protected_nbt": _item_has_protected_nbt(item),
+        "enchantments": enchantments.entries(),
+        "has_unknown_enchantments": enchantments.has_unknown,
+        "has_protected_nbt": bool(protected_nbt_summary),
         "has_preserved_nbt": bool(preserved_nbt_summary or protected_nbt_summary),
         "item_tag_opaque": "tag" in item and not _is_compound_tag(item["tag"]),
         "entity_variant": entity_variant,
@@ -2096,6 +2011,9 @@ def _parse_item_slot(item, *, special_depth=0, special_budget=None) -> ParsedIte
         "nbt_view": _nbt_view_value(item),
         "special_item": special_items.describe(item, _parse_contained_item, depth=special_depth, budget=special_budget),
     }
+    if enchantments.locked_ids:
+        parsed["locked_enchantment_ids"] = sorted(enchantments.locked_ids)
+    return parsed
 
 
 def _parse_contained_item(item, depth, budget):
@@ -2615,7 +2533,7 @@ def validate_inventory_item(item_data, enchantments_db, is_ender_chest=False, *,
 
 
 def _original_display_fields(item) -> tuple[str, list[str]]:
-    """Return the display name and Lore exactly as :func:`_parse_item_slot` reads them."""
+    """Read display name and Lore without normalizing original text."""
 
     tag_compound = item.get("tag") if hasattr(item, "get") else None
     if not _is_compound_tag(tag_compound):
@@ -2655,7 +2573,7 @@ def item_payload_matches_original(base_item_tag, validated_item, enchantments_db
     original_name, original_lore = _original_display_fields(base_item_tag)
     if original_name != validated_item["display_name"] or original_lore != validated_item["lore"]:
         return False
-    return _item_known_enchantments(base_item_tag, enchantments_db or _item_data.catalog_values()["ENCHANTMENTS"]) == validated_item["enchantments"]
+    return _enchantment_state(base_item_tag.get("tag"), enchantments_db).entries() == validated_item["enchantments"]
 
 
 OPAQUE_ENCHANTMENT_TAG_ERROR = "Verzauberungen können nicht bearbeitet werden, weil vorhandene Enchantment-Tags einen unbekannten NBT-Typ verwenden."
@@ -2676,10 +2594,21 @@ def _default_enchantment_list_name(tag_comp, original_known_ids_by_list, list_is
 
 
 def apply_editable_item_tags(item_compound, item_data, enchantments_db=None):
-    enchantments_db = enchantments_db or _item_data.catalog_values()["ENCHANTMENTS"]
+    if enchantments_db is None:
+        enchantments_db = _item_data.catalog_values()["ENCHANTMENTS"]
     display_name = item_data["display_name"]
     lore = item_data["lore"]
     enchantments = item_data["enchantments"]
+
+    # Derive locks from the resolved NBT before changing even display fields.
+    # A missing visible row means removal, except for a wholly opaque entry
+    # which has no row to echo and must remain absent in the request.
+    original = _enchantment_state(item_compound.get("tag"), enchantments_db)
+    if original.locked_ids:
+        requested = {entry["id"]: entry["lvl"] for entry in enchantments}
+        for key in sorted(original.locked_ids):
+            if requested.get(key) != original.levels.get(key):
+                raise ValueError(t("Verzauberung {id} ist im Original mehrdeutig oder ungültig und muss unverändert bleiben.", id=key))
 
     # An empty container that was already there is not something the user removed.
     # Cleaning it up during an unrelated edit would change an untouched structure.
@@ -3117,21 +3046,25 @@ def _original_item_slot_sets(original_sequence, valid_slots) -> tuple[set[int], 
 
 
 def _check_item_enchantment_compatibility(name, validated_item, base_item_tag, enchantments_db, duplicate_label, slot):
-    incompatible_enchantments = [ench for ench in validated_item["enchantments"] if not is_enchantment_compatible_with_item(ench["id"], name)]
-    if validated_item["enchantments"] and not is_enchantable_item_id(name):
-        if base_item_tag is None or not _enchantments_match_original(base_item_tag, validated_item["enchantments"], enchantments_db):
-            raise ValueError(
-                f"{duplicate_label}-Slot {slot}: {name} ist nach den Editor-Regeln nicht verzauberbar. "
-                "Vorhandene ungewöhnliche Enchantment-NBT wird nur unverändert erhalten."
-            )
-    elif incompatible_enchantments and (
-        base_item_tag is None or not _enchantments_match_original(base_item_tag, validated_item["enchantments"], enchantments_db)
-    ):
-        incompatible_ids = ", ".join(str(ench["id"]) for ench in incompatible_enchantments)
+    incompatible = [ench for ench in validated_item["enchantments"] if not is_enchantment_compatible_with_item(ench["id"], name)]
+    if not incompatible:
+        return
+    # Only each surviving incompatible entry needs an exact original. Removing
+    # another entry or editing a compatible sibling does not recreate this one.
+    original = _enchantment_state(base_item_tag.get("tag"), enchantments_db).levels if base_item_tag is not None else {}
+    changed = [ench["id"] for ench in incompatible if original.get(ench["id"]) != ench["lvl"]]
+    if not changed:
+        return
+    if not is_enchantable_item_id(name):
         raise ValueError(
-            f"{duplicate_label}-Slot {slot}: Verzauberung(en) {incompatible_ids} passen nicht zu {name}. "
+            f"{duplicate_label}-Slot {slot}: {name} ist nach den Editor-Regeln nicht verzauberbar. "
             "Vorhandene ungewöhnliche Enchantment-NBT wird nur unverändert erhalten."
         )
+    incompatible_ids = ", ".join(map(str, changed))
+    raise ValueError(
+        f"{duplicate_label}-Slot {slot}: Verzauberung(en) {incompatible_ids} passen nicht zu {name}. "
+        "Vorhandene ungewöhnliche Enchantment-NBT wird nur unverändert erhalten."
+    )
 
 
 def reject_non_addable_new_item(name: str, base_item_tag, duplicate_label: str, slot: int) -> None:

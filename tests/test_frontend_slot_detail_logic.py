@@ -610,7 +610,7 @@ def test_frontend_slot_detail_logic_rejects_incompatible_new_enchantments() -> N
             assert.strictEqual(result.ok, false);
             assert.strictEqual(
                 result.error,
-                "Stein ist nach Vanilla-Regeln nicht verzauberbar. Entferne die Verzauberungen oder wähle ein verzauberbares Item.",
+                "Für Stein erlaubt der Editor nur vorhandene Verzauberungen mit unveränderter Stufe.",
             );
             """
         )
@@ -955,6 +955,37 @@ def test_shared_item_form_validates_capacity_variants_and_preserves_originals() 
         assert.notStrictEqual(unchanged.item, original);
         unchanged.item.lore.push('Only the draft');
         assert.strictEqual(original.lore.length, 1);
+        """
+    )
+
+
+def test_shared_form_preserves_unusual_enchantments_by_identity_and_rejects_locked_edits() -> None:
+    run_node(
+        r"""
+        const assert = require('node:assert/strict');
+        const context = {window: {}};
+        require('node:vm').runInNewContext(require('node:fs').readFileSync('static/slot_detail_logic.js', 'utf8'), context);
+        const logic = context.window.MCBESlotDetailLogic;
+        const power = {id: 19, lvl: 4}, infinity = {id: 22, lvl: 1}, quick = {id: 35, lvl: 1};
+        const previousItem = {slot: 0, name: 'minecraft:crossbow', count: 1, damage: 0,
+            enchantments: [quick, power, infinity], locked_enchantment_ids: [17, 35]};
+        const build = (enchantments, rawName = previousItem.name) => logic.buildDetailItemFromForm({
+            previousItem, slotId: 0, rawName, enchantments,
+            isEnchantmentCompatible: id => [17, 35].includes(id),
+        });
+        const partial = build([{lvl: 4, id: 19}, quick]);
+        assert.equal(partial.ok, true);
+        assert.deepEqual(Array.from(partial.item.locked_enchantment_ids), [17, 35]);
+        assert.equal(build([quick]).ok, true);
+        assert.equal(build([quick, {...power, lvl: 5}]).ok, false);
+        assert.equal(build([quick, power, power]).ok, false);
+        assert.equal(build([quick, power], 'minecraft:trident').ok, false);
+        assert.match(build([power]).error, /35/);
+        assert.match(build([{...quick, lvl: 3}]).error, /35/);
+        assert.match(build([quick, {id: 17, lvl: 1}]).error, /17/);
+        const replacement = build([{id: 17, lvl: 1}], 'minecraft:trident');
+        assert.equal(replacement.ok, true);
+        assert.equal(replacement.item.locked_enchantment_ids, undefined);
         """
     )
 

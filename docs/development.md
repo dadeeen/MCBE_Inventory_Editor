@@ -204,10 +204,12 @@ dependency audits use that same environment, excluding packages preinstalled on
 the runner. Missing or unloadable references fail that job before
 optional tests can silently skip. The reference engine has no Linux wheels, so a
 macOS Python 3.12 job runs the LevelDB suites against it to cover the POSIX `fcntl`
-lock and recovery. It uses Intel by default. For same-repository runs, GitHub
-Actions retries that job once on ARM64 if it was the only failed or cancelled
-job, never started, and GitHub reports both failed runner assignment and a
-matching capacity shortage. Manual reruns use Intel. Release packaging and Docker
+lock and recovery. It uses Intel by default. For the latest same-repository CI
+run on a branch or tag, GitHub Actions retries this job once on ARM64 if it was
+the only unsuccessful, non-skipped job and GitHub reports that it could not
+assign a runner. The job must have been cancelled before any steps started.
+Manual reruns use Intel. Reruns have a separate concurrency group per run ID
+so they cannot cancel new work on the same branch or pull request. Release packaging and Docker
 publication still require both reference jobs, the application matrix and fresh
 runtime setup checks.
 
@@ -331,7 +333,9 @@ Browser specifications are grouped by feature, with shared setup helpers in `tes
 
 The regular browser suite runs only in managed Chromium. Playwright is pinned per project, and its matching Chromium binaries use the shared per-user Playwright cache. Browser tests use fresh contexts and enable Chromium's process sandbox. Personal Chrome profiles and installed Chrome/Edge channels are independent of this test configuration. Linux runners must support unprivileged Chromium sandboxing. On Ubuntu runners with AppArmor user-namespace restrictions, `scripts/browser_sandbox.py` generates allowances for the exact installed Chromium executables, and CI loads them for its ephemeral runner. Other programs and system-wide restrictions stay unchanged. A container requires a non-root user and the user-namespace permissions described in the [Playwright Docker guide](https://playwright.dev/docs/docker). The sandbox protects browser subprocesses; trusted test scripts still run with the test account's permissions.
 
-Dependabot proposes weekly npm updates to `package.json` and `package-lock.json` with a seven-day cooldown for version updates; security updates are exempt from that cooldown. Python requirement sources and hash locks retain their deliberate compilation workflow. CI installs npm packages with scripts disabled, audits all npm test dependencies at the high-severity threshold, and verifies registry signatures and available provenance before running package programs. Playwright updates include installation of the matching browser binaries and validation of the complete browser suite.
+Dependabot proposes weekly npm updates with a seven-day cooldown for version updates. Security fixes may be proposed sooner. Before either browser shard installs dependencies, the integrity job runs `python -I scripts/check_npm_age.py`. It checks every version in `package-lock.json`, including optional dependencies and security updates, against the public npm registry. The tarball and SHA-512 digest must match and at least seven full days must have passed since publication. Missing or unverifiable metadata blocks installation. Run the same command locally before `npm ci --ignore-scripts`.
+
+CI audits all npm test dependencies at the high-severity threshold and verifies registry signatures and available provenance before running package programs. Playwright updates include installation of the matching browser binaries and validation of the complete browser suite.
 
 The authoritative Python, coverage, and managed browser runners keep per-run data under the operating system's temporary directory (`mcbe-inventory-editor-tests`) instead of the checkout. Set `MCBE_TEST_ARTIFACT_ROOT` to another external directory when required. Successful runs remove their unique runtime directories immediately; failed runs retain them for diagnosis and print their location. At runner startup, expired directories with a recognized project-generated name are removed after seven days, except when their owning process is still active. Unknown entries, links, junctions, and the current run directory are never pruned.
 

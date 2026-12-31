@@ -1,7 +1,7 @@
 # Refresh the multi-architecture digest together with the release interpreter.
 ARG PYTHON_BASE_IMAGE=python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
-FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS scan-builder
+FROM rust:1.101.0-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS scan-builder
 WORKDIR /scan
 COPY native/scan/Cargo.toml native/scan/Cargo.lock ./
 COPY native/scan/src/main.rs native/scan/src/actors.rs native/scan/src/terrain.rs ./src/

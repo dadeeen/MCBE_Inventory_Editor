@@ -1596,6 +1596,7 @@ body {
     color: var(--text-secondary);
 }
 .ench-compatibility { font-size: .78rem; color: var(--warning-text); }
+.ench-locked { margin: 0 0 12px; color: var(--warning-text); font-size: .85rem; overflow-wrap: anywhere; }
 .ench-row.readonly { grid-template-columns: minmax(0, 1fr) max-content; }
 .ench-row.readonly .ench-remove { align-self: center; }
 .ench-editor { container: enchantments / inline-size; min-width: 0; }

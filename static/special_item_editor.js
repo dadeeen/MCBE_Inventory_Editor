@@ -370,7 +370,9 @@
                     damage.value = logic.dataVariantSelectionPlan({
                         itemName: plan.nextName, damageValue: 0, variants: catalog.dataValueVariantsForId(plan.nextName),
                     }).selectedDamage;
-                    custom.value = ""; lore.value = ""; enchantments.length = 0;
+                    custom.value = ""; lore.value = "";
+                    const lockedIds = logic.lockedEnchantmentIds(item, plan.nextName);
+                    enchantments = (item.enchantments || []).filter(entry => lockedIds.has(entry.id));
                 }
             }
             function selectItem(selected) {
@@ -383,9 +385,10 @@
             }
             function drawEnchantments() {
                 const id = normalizedName();
-                enchBox.hidden = !catalog.isEnchantableItemForEditor(id) && !enchantments.length;
+                const lockedIds = logic.lockedEnchantmentIds(item, id);
+                enchBox.hidden = !catalog.isEnchantableItemForEditor(id) && !enchantments.length && !lockedIds.size;
                 enchRows.replaceChildren(window.MCBEEnchantmentsView.enchantmentEditorElement({
-                    itemName: id, enchantments, enchantmentsDb: getEnchantments(),
+                    itemName: id, enchantments, lockedIds, enchantmentsDb: getEnchantments(),
                     isCompatible: catalog.isEnchantmentCompatibleWithItem,
                     getCompatibleSlots: catalog.compatibleSlotsForEnchantment,
                     canChange: () => current() && canEdit(),

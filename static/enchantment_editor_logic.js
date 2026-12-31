@@ -16,17 +16,20 @@
         return localized ? localized.primary : info.name_de || info.name_en || "";
     }
 
-    function countMaxableEnchantments({
-        enchantments = [],
+    function targetLevel(enchantment, {
         itemName = "",
         enchantmentsDb = {},
         isCompatible = () => false,
-    } = {}) {
-        return enchantments.filter(enchantment => {
-            const id = Number(enchantment.id);
-            const info = enchantmentsDb[id];
-            return info && isCompatible(id, itemName) && Number(enchantment.lvl || 0) < Number(info.max_lvl || 1);
-        }).length;
+        lockedIds,
+    }) {
+        const id = Number(enchantment.id);
+        const maxLevel = Number(enchantmentsDb[id]?.max_lvl);
+        return !lockedIds?.has(id) && enchantment.lvl < maxLevel && isCompatible(id, itemName)
+            ? maxLevel : null;
+    }
+
+    function countMaxableEnchantments({ enchantments = [], ...options } = {}) {
+        return enchantments.filter(entry => targetLevel(entry, options) !== null).length;
     }
 
     function enchantmentRowsForItem({
@@ -87,29 +90,25 @@
     function maxAllEnchantmentsPlan({
         itemName = "",
         enchantments = [],
-        enchantmentsDb = {},
         isEnchantableItem = () => false,
-        isCompatible = () => false,
+        ...options
     } = {}) {
         const normalizedName = normalizedItemName(itemName);
         if (!isEnchantableItem(normalizedName)) {
             return {
                 ok: false,
                 toast: {
-                    message: t("Dieses Item ist nach Vanilla-Regeln nicht verzauberbar."),
+                    message: t("Der Editor kann die Verzauberungen dieses Items nicht erhöhen."),
                     type: "warning",
                     ms: 3000,
                 },
             };
         }
         let changed = 0;
+        const criteria = { ...options, itemName: normalizedName };
         const nextEnchantments = enchantments.map(enchantment => {
-            const id = Number(enchantment.id);
-            const info = enchantmentsDb[id];
-            if (!info || !isCompatible(id, normalizedName)) return { ...enchantment };
-            const maxLevel = Number(info.max_lvl || 1);
-            const currentLevel = Number(enchantment.lvl || 1);
-            if (currentLevel >= maxLevel) return { ...enchantment };
+            const maxLevel = targetLevel(enchantment, criteria);
+            if (maxLevel === null) return { ...enchantment };
             changed += 1;
             return { ...enchantment, lvl: maxLevel };
         });

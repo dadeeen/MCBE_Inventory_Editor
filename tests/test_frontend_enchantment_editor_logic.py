@@ -117,13 +117,28 @@ def test_frontend_enchantment_editor_logic_updates_toggles_and_maxes() -> None:
             assert.deepStrictEqual(JSON.parse(JSON.stringify(plan.enchantments)), [{ id: 1, lvl: 5 }, { id: 2, lvl: 4 }]);
             assert.strictEqual(plan.toast, null);
 
+            const options = {
+                itemName: "minecraft:diamond_helmet",
+                enchantments: [{ id: 0, lvl: 1 }, { id: 17, lvl: 1 }],
+                lockedIds: new Set([0]),
+                enchantmentsDb: { 0: { max_lvl: 4 }, 17: { max_lvl: 3 } },
+                isEnchantableItem: () => true,
+                isCompatible: () => true,
+            };
+            const unlocked = logic.maxAllEnchantmentsPlan(options);
+            assert.strictEqual(logic.countMaxableEnchantments(options), 1);
+            assert.strictEqual(unlocked.changed, 1);
+            assert.deepStrictEqual(JSON.parse(JSON.stringify(unlocked.enchantments)), [{ id: 0, lvl: 1 }, { id: 17, lvl: 3 }]);
+            assert.strictEqual(logic.countMaxableEnchantments({...options, enchantments: unlocked.enchantments}), 0);
+            assert.strictEqual(options.enchantments[1].lvl, 1);
+
             const blocked = logic.maxAllEnchantmentsPlan({
                 itemName: "minecraft:stone",
                 enchantments: [{ id: 1, lvl: 1 }],
                 isEnchantableItem: () => false,
             });
             assert.strictEqual(blocked.ok, false);
-            assert.strictEqual(blocked.toast.message, "Dieses Item ist nach Vanilla-Regeln nicht verzauberbar.");
+            assert.strictEqual(blocked.toast.message, "Der Editor kann die Verzauberungen dieses Items nicht erhöhen.");
             """
         )
     )

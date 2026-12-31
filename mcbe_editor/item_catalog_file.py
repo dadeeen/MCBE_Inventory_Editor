@@ -189,20 +189,18 @@ def _validated_item_components(raw: Any, slot_groups: dict[str, set[str]]) -> di
                     known_slots.update(slots)
                 if slot not in known_slots or type(component.get("value")) is not int:
                     raise ValueError(f"Ungültige Verzauberbarkeits-Komponente: {label}")
-            elif component_name == "allow_off_hand":
-                if type(component.get("value")) is not bool:
-                    raise ValueError(f"Ungültige Nebenhand-Komponente: {label}")
-            elif component_name == "wearable":
-                if str(component.get("slot", "")).strip() not in {
-                    "slot.armor.body",
-                    "slot.armor.chest",
-                    "slot.armor.feet",
-                    "slot.armor.head",
-                    "slot.armor.legs",
-                    "slot.weapon.mainhand",
-                    "slot.weapon.offhand",
-                }:
-                    raise ValueError(f"Ungültige Tragbar-Komponente: {label}")
+            elif component_name == "allow_off_hand" and type(component.get("value")) is not bool:
+                raise ValueError(f"Ungültige Nebenhand-Komponente: {label}")
+            elif component_name == "wearable" and str(component.get("slot", "")).strip() not in {
+                "slot.armor.body",
+                "slot.armor.chest",
+                "slot.armor.feet",
+                "slot.armor.head",
+                "slot.armor.legs",
+                "slot.weapon.mainhand",
+                "slot.weapon.offhand",
+            }:
+                raise ValueError(f"Ungültige Tragbar-Komponente: {label}")
             normalized[item_id] = component
         result[component_name] = normalized
     return result

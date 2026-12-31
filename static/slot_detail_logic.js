@@ -192,20 +192,18 @@
         }
     }
 
+    function lockedEnchantmentIds(item, name) {
+        return new Set(item && normalizedItemName(item.name) === name ? item.locked_enchantment_ids : []);
+    }
+
     function buildItemForm({ catalog, enchantmentsDb = {}, countLimit = null, ...fields }) {
         const name = normalizedItemName(fields.rawName);
         if (name && name !== "minecraft:air") {
             const model = itemFormModel({ catalog, countLimit, ...fields });
             if (model.countError || model.damageError) return { ok: false, error: model.countError || model.damageError };
-            const unchanged = normalizedItemName(fields.previousItem?.name) === name
-                && JSON.stringify(fields.previousItem?.enchantments || []) === JSON.stringify(fields.enchantments || []);
-            if (!unchanged && (fields.enchantments || []).some(entry => !Number.isInteger(entry.lvl) || entry.lvl < 1
-                || !enchantmentsDb[entry.id] || entry.lvl > enchantmentsDb[entry.id].max_lvl)) {
-                return { ok: false, error: t("Die Verzauberungsstufe liegt außerhalb des erlaubten Bereichs.") };
-            }
         }
         return buildDetailItemFromForm({
-            ...fields, rawCount: Number(fields.rawCount), rawDamage: Number(fields.rawDamage),
+            ...fields, enchantmentsDb, rawCount: Number(fields.rawCount), rawDamage: Number(fields.rawDamage),
             maxStack: catalog.getMaxStack(name), maxDamage: catalog.getMaxDamage(name),
             stackLimitVerified: catalog.hasVerifiedStackLimit(name), isValidItemId: catalog.isValidItemId,
             isAddableItemId: catalog.isAddableItemId, isEnchantableItem: catalog.isEnchantableItemForEditor,
@@ -223,6 +221,7 @@
         rawCustomName = "",
         rawLore = "",
         enchantments = [],
+        enchantmentsDb = null,
         currentPlayerKey = "",
         worldPath = "",
         maxStack = 64,
@@ -304,17 +303,31 @@
         const lore = preserveLore ? cloneJson(previousLore) : requestedLore;
         const currentEnchantments = cloneJson(enchantments || []);
 
-        const previousEnchantments = previousItem ? (previousItem.enchantments || []) : [];
-        const preservesExistingUnusualEnchantments = sameItem
-            && JSON.stringify(previousEnchantments) === JSON.stringify(currentEnchantments || []);
-        const incompatibleEnchantments = currentEnchantments.filter(e => !isEnchantmentCompatible(e.id, name));
-        if (currentEnchantments.length && !isEnchantableItem(name) && !preservesExistingUnusualEnchantments) {
+        // A preserved level belongs to this item and this ID, independent of
+        // list order or changes to its neighbours. Opaque IDs have no UI level.
+        const previous = new Map((sameItem ? previousItem.enchantments || [] : []).map(e => [e.id, e.lvl]));
+        const current = new Map(currentEnchantments.map(e => [e.id, e.lvl]));
+        if (current.size !== currentEnchantments.length) {
+            return { ok: false, error: t("Jede Verzauberung darf nur einmal hinzugefügt werden.") };
+        }
+        for (const id of lockedEnchantmentIds(previousItem, name)) {
+            if (previous.has(id) !== current.has(id) || previous.get(id) !== current.get(id)) {
+                return { ok: false, error: t("Verzauberung {id} ist im Original mehrdeutig oder ungültig und muss unverändert bleiben.", { id }) };
+            }
+        }
+        const changed = currentEnchantments.filter(e => !previous.has(e.id) || previous.get(e.id) !== e.lvl);
+        if (enchantmentsDb && changed.some(entry => !Number.isInteger(entry.lvl) || entry.lvl < 1
+            || !enchantmentsDb[entry.id] || entry.lvl > enchantmentsDb[entry.id].max_lvl)) {
+            return { ok: false, error: t("Die Verzauberungsstufe liegt außerhalb des erlaubten Bereichs.") };
+        }
+        if (changed.length && !isEnchantableItem(name)) {
             return {
                 ok: false,
-                error: t("{item} ist nach Vanilla-Regeln nicht verzauberbar. Entferne die Verzauberungen oder wähle ein verzauberbares Item.", { item: detailItemLabel(name, "", damage) }),
+                error: t("Für {item} erlaubt der Editor nur vorhandene Verzauberungen mit unveränderter Stufe.", { item: detailItemLabel(name, "", damage) }),
             };
         }
-        if (incompatibleEnchantments.length && !preservesExistingUnusualEnchantments) {
+        const incompatibleEnchantments = changed.filter(e => !isEnchantmentCompatible(e.id, name));
+        if (incompatibleEnchantments.length) {
             const labels = incompatibleEnchantments
                 .map(e => enchantmentLabel(e.id))
                 .join(", ");
@@ -365,6 +378,7 @@
                 "has_protected_nbt",
                 "has_preserved_nbt",
                 "has_unknown_enchantments",
+                "locked_enchantment_ids",
                 "item_tag_opaque",
                 "entity_variant",
                 "entity_variant_edit",
@@ -504,6 +518,7 @@
         applySingleSlotPlan,
         buildDetailItemFromForm,
         buildItemForm,
+        lockedEnchantmentIds,
         itemFormModel,
         applyItemFormConstraints,
         dataVariantSelectionPlan,
@@ -1157,21 +1172,25 @@
             }
         }
 
-        function countMaxableExistingEnchantments(itemName) {
-            return window.MCBEEnchantmentEditorLogic.countMaxableEnchantments({
+        function currentLockedIds(itemName = logic.normalizedItemName(elements.detailItemSearch?.value)) {
+            const target = currentDetailTarget();
+            return logic.lockedEnchantmentIds(target?.source[target.slotId], itemName);
+        }
+
+        function updateEnchantmentActionButtons(itemName, lockedIds) {
+            const maxableCount = window.MCBEEnchantmentEditorLogic.countMaxableEnchantments({
                 enchantments: currentEditingEnchantments,
                 itemName,
+                lockedIds,
                 enchantmentsDb: enchDb(),
                 isCompatible: itemCatalog.isEnchantmentCompatibleWithItem,
             });
-        }
-
-        function updateEnchantmentActionButtons(itemName = String(elements.detailItemSearch?.value || "").trim().toLowerCase()) {
-            const enchantable = itemCatalog.isEnchantableItemForEditor(itemName);
+            const removableCount = currentEditingEnchantments.filter(entry => !lockedIds.has(entry.id)).length;
             const model = window.MCBEEnchantmentsView.enchantmentActionButtonsModel({
-                enchantmentCount: currentEditingEnchantments.length,
-                enchantable,
-                maxableCount: countMaxableExistingEnchantments(itemName),
+                enchantmentCount: removableCount + lockedIds.size,
+                lockedCount: lockedIds.size,
+                enchantable: itemCatalog.isEnchantableItemForEditor(itemName),
+                maxableCount,
             });
             window.MCBEEnchantmentsView.applyEnchantmentActionButtonsModel({
                 count: elements.diagCountEl,
@@ -1186,26 +1205,29 @@
             container.innerHTML = "";
             const itemName = window.MCBEEnchantmentEditorLogic.normalizedItemName(elements.detailItemSearch?.value);
             const enchantable = itemCatalog.isEnchantableItemForEditor(itemName);
-            updateEnchantmentActionButtons(itemName);
+            const lockedIds = currentLockedIds(itemName);
+            updateEnchantmentActionButtons(itemName, lockedIds);
 
             if (!enchantable) {
+                const hasExistingEnchantments = currentEditingEnchantments.length > 0 || lockedIds.size > 0;
                 container.appendChild(window.MCBEEnchantmentsView.unavailableEnchantmentsElement({
-                    hasExistingEnchantments: currentEditingEnchantments.length > 0,
+                    hasExistingEnchantments,
                     itemName,
                 }));
-                if (currentEditingEnchantments.length === 0) return;
+                if (!hasExistingEnchantments) return;
             }
 
             container.appendChild(window.MCBEEnchantmentsView.enchantmentEditorElement({
                 enchantmentsDb: enchDb(),
                 itemName,
+                lockedIds,
                 enchantments: currentEditingEnchantments,
                 isCompatible: itemCatalog.isEnchantmentCompatibleWithItem,
                 getCompatibleSlots: itemCatalog.compatibleSlotsForEnchantment,
                 canChange: () => !guardEditingAction(),
                 onChange: entries => {
                     currentEditingEnchantments = entries;
-                    updateEnchantmentActionButtons(itemName);
+                    updateEnchantmentActionButtons(itemName, lockedIds);
                     updateDetailPreview();
                     applyCurrentSingleSlot();
                 },
@@ -1229,9 +1251,10 @@
             if (elements.detailDamage) elements.detailDamage.value = 0;
             if (elements.detailCustomName) elements.detailCustomName.value = "";
             if (elements.detailLore) elements.detailLore.value = "";
-            currentEditingEnchantments = [];
-            updateDataVariantEditor(itemName, 0);
             const sourceItem = target.source?.[target.slotId] || null;
+            const lockedIds = logic.lockedEnchantmentIds(sourceItem, plan.nextName);
+            currentEditingEnchantments = (sourceItem?.enchantments || []).filter(entry => lockedIds.has(entry.id));
+            updateDataVariantEditor(itemName, 0);
             updateEntityVariantEditor(itemName, logic.normalizedItemName(sourceItem?.name) === plan.nextName ? sourceItem : null);
             buildEnchantmentsList();
             updateDetailPreview();
@@ -1421,6 +1444,7 @@
                 const itemName = window.MCBEEnchantmentEditorLogic.normalizedItemName(elements.detailItemSearch?.value);
                 const plan = window.MCBEEnchantmentEditorLogic.maxAllEnchantmentsPlan({
                     itemName,
+                    lockedIds: currentLockedIds(itemName),
                     enchantments: currentEditingEnchantments,
                     enchantmentsDb: enchDb(),
                     isEnchantableItem: itemCatalog.isEnchantableItemForEditor,
@@ -1440,7 +1464,8 @@
 
             elements.btnClearAllEnch?.addEventListener("click", () => {
                 if (guardEditingAction()) return;
-                currentEditingEnchantments = [];
+                const lockedIds = currentLockedIds();
+                currentEditingEnchantments = currentEditingEnchantments.filter(entry => lockedIds.has(entry.id));
                 buildEnchantmentsList();
                 updateDetailPreview();
                 applyCurrentSingleSlot();

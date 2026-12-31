@@ -23,6 +23,7 @@ class GitHubStub(NamedTuple):
     annotations: list[dict[str, str]]
     run: dict[str, Any]
     page: dict[str, Any]
+    latest: list[dict[str, int]]
     post: Mock
 
 
@@ -40,14 +41,22 @@ def github(monkeypatch: pytest.MonkeyPatch) -> GitHubStub:
         "check_run_url": "https://api.github.com/repos/example/editor/check-runs/456",
     }
     annotations = [ASSIGNMENT_ERROR.copy()]
-    run = {"run_attempt": 1, "status": "completed", "conclusion": "failure"}
+    run = {"run_attempt": 1, "status": "completed", "conclusion": "failure", "head_branch": "main"}
     page = {"total_count": 3, "jobs": [job, {"conclusion": "success"}, {"conclusion": "skipped"}]}
-    responses = {"actions/runs/99/attempts/1/jobs?per_page=100": page, "check-runs/456/annotations?per_page=100": annotations, "actions/runs/99": run}
+    latest = [{"id": 99}]
+    responses = {
+        "actions/runs/99/attempts/1/jobs?per_page=100": page,
+        "check-runs/456/annotations?per_page=100": annotations,
+        "actions/runs/99": run,
+        "actions/workflows/ci.yml/runs?branch=main&per_page=1": {"workflow_runs": latest},
+        "actions/workflows/ci.yml/runs?branch=v1.2.3&per_page=1": {"workflow_runs": [{"id": 99}]},
+        "actions/workflows/ci.yml/runs?branch=fix%2Fa%26b&per_page=1": {"workflow_runs": [{"id": 99}]},
+    }
     post = Mock()
     monkeypatch.setenv("GITHUB_REPOSITORY", "example/editor")
     monkeypatch.setattr(retry_macos, "api", responses.__getitem__)
     monkeypatch.setattr(retry_macos, "subprocess", Mock(run=post))
-    return GitHubStub(job, annotations, run, page, post)
+    return GitHubStub(job, annotations, run, page, latest, post)
 
 
 def test_full_annotation_page_cannot_rule_out_another_failure(github: GitHubStub) -> None:
@@ -109,11 +118,33 @@ def test_retry_does_not_hide_unrelated_failures_or_incomplete_results(github: Gi
     github.post.assert_not_called()
 
 
-@pytest.mark.parametrize("changes", [{"run_attempt": 2}, {"status": "queued"}, {"conclusion": "cancelled"}, {"conclusion": "success"}])
+@pytest.mark.parametrize("changes", [{"run_attempt": 2}, {"status": "queued"}, {"conclusion": "cancelled"}, {"conclusion": "success"}, {"head_branch": None}])
 def test_stale_completion_event_is_ignored(github: GitHubStub, changes: dict[str, object]) -> None:
     github.run.update(changes)
     retry_macos.retry(99)
     github.post.assert_not_called()
+
+
+@pytest.mark.parametrize("latest", [[], [{"id": 100}]])
+def test_missing_or_superseded_run_never_retries(github: GitHubStub, latest: list[dict[str, int]]) -> None:
+    github.latest[:] = latest
+    retry_macos.retry(99)
+    github.post.assert_not_called()
+
+
+@pytest.mark.parametrize("ref", ["v1.2.3", "fix/a&b"])
+def test_unrelated_main_run_does_not_prevent_a_retry(github: GitHubStub, ref: str) -> None:
+    github.latest[:] = [{"id": 100}]
+    github.run["head_branch"] = ref
+    retry_macos.retry(99)
+    github.post.assert_called_once()
+
+
+def test_late_reruns_do_not_share_a_concurrency_group_with_new_work() -> None:
+    ci = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    concurrency = ci.split("\nconcurrency:\n", 1)[1].split("\n\n", 1)[0]
+    assert "github.run_attempt == '1' && format('ref-{0}', github.event.pull_request.number || github.ref) || format('rerun-{0}', github.run_id)" in concurrency
+    assert "cancel-in-progress: true" in concurrency
 
 
 def test_only_the_automatic_second_attempt_uses_arm_and_retry_uses_trusted_code() -> None:

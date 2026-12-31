@@ -9,6 +9,17 @@ from tests import project_consistency_base as _base
 from tests.project_consistency_base import *  # noqa: F403
 
 
+def test_ci_checks_npm_age_before_either_browser_shard_can_install():
+    workflow = _base._read(".github/workflows/ci.yml")
+    integrity = workflow.split("  integrity:", 1)[1].split("  tests:", 1)[0]
+    browser = workflow.split("  browser-smoke:", 1)[1].split("  native-reference:", 1)[0]
+    assert "run: python -I scripts/check_npm_age.py" in integrity
+    assert "    needs: integrity\n" in browser
+    assert workflow.count("npm ci ") == 1
+    assert browser.index("npm ci --ignore-scripts") < browser.index("npm audit --audit-level=high") < browser.index("npm audit signatures")
+    assert "min-release-age=7" in _base._read(".npmrc").splitlines()
+
+
 def test_ci_checks_rustsec_with_verified_tool_outside_checkout():
     workflow = _base._read(".github/workflows/ci.yml")
     integrity = workflow.split("  integrity:", 1)[1].split("  tests:", 1)[0]
@@ -32,7 +43,7 @@ def test_ci_and_docker_bootstrap_pip_from_a_hash_locked_file():
         "pip install --no-cache-dir --no-index --only-binary=:all: --find-links=/wheelhouse/bootstrap --require-hashes -r requirements/bootstrap.lock"
     )
     assert docker_bootstrap in dockerfile
-    assert "pip==26.2.2" in bootstrap_source
+    assert "pip==26.3.1" in bootstrap_source
     assert bootstrap_source.count("--hash=sha256:") == 2
     assert bootstrap_wrapper == "-r bootstrap.txt\n"
     check_script = _base._read("scripts/check_lockfiles.py")

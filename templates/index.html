@@ -1025,6 +1025,7 @@
                         <button class="tab-btn active" data-tab="tabGeneral">{{ t("Allgemein") }}</button>
                         <button class="tab-btn" data-tab="tabEnchants">{{ t("Verzauberungen (") }}<span id="enchCount">0</span>)</button>
                     </div>
+                    <p class="field-note" id="detailFormError" role="alert" hidden></p>
 
                     <!-- Tab General -->
                     <div class="tab-content active" id="tabGeneral">
@@ -1043,7 +1044,6 @@
                             </div>
                         </div>
                         <small class="field-note" id="detailDamageNote" aria-live="polite" hidden></small>
-                        <p class="field-note" id="detailFormError" role="alert" hidden></p>
                         <div class="entity-variant-editor" id="detailEntityVariantPanel" style="display:none;" aria-live="polite">
                             <div class="entity-variant-editor-header">
                                 <div>

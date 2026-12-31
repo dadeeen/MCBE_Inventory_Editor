@@ -132,7 +132,8 @@ def test_non_damageable_item_tag_damage_is_preservation_relevant() -> None:
     first = nbt.CompoundTag({**_base_item(nbt), "tag": nbt.CompoundTag({"Damage": nbt.IntTag(1)})})
     changed = nbt.CompoundTag({**_base_item(nbt), "tag": nbt.CompoundTag({"Damage": nbt.IntTag(2)})})
 
-    assert inventory._core._item_has_protected_nbt(first) is True
+    player = nbt.CompoundTag({"Inventory": nbt.ListTag([first])})
+    assert inventory.nbt_to_json(player)[0][5]["has_protected_nbt"] is True
     assert inventory._item_source_digest(first) != inventory._item_source_digest(changed)
 
 

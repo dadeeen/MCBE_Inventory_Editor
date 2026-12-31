@@ -379,6 +379,7 @@ def _same_edit_data(kind, requested, current):
         "entity_variant",
         "entity_variant_state",
         "has_unknown_enchantments",
+        "locked_enchantment_ids",
         "has_protected_nbt",
         "has_preserved_nbt",
         "preserved_nbt_summary",

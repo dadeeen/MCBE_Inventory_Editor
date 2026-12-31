@@ -227,9 +227,8 @@ def _canonical_nbt_name(compound, key):
     return key if raw == encoded else ["raw-name", raw.hex()]
 
 
-def _canonical_preserved_enchantments(list_tag, seen_ids=None):
+def _canonical_preserved_enchantments(list_tag, locked_ids):
     entries = []
-    seen_ids = seen_ids if seen_ids is not None else set()
     if not _core._is_list_tag(list_tag):
         return _canonical_nbt(list_tag)
     for enchantment in list_tag:
@@ -237,13 +236,12 @@ def _canonical_preserved_enchantments(list_tag, seen_ids=None):
             entries.append(_canonical_nbt(enchantment))
             continue
         editable_values = _core._editable_known_enchantment_values(enchantment)
-        if editable_values is None or editable_values[0] in seen_ids:
-            # Unknown/malformed entries and additional known-ID occurrences are
-            # copied verbatim. None of their bytes are owned by the visible form.
+        if editable_values is None or editable_values[0] in locked_ids:
+            # Include every occurrence of an ambiguous ID, even its first
+            # visible level. No part of a locked entry belongs to the form.
             entries.append(_canonical_nbt(enchantment))
             continue
         enchantment_id, _level = editable_values
-        seen_ids.add(enchantment_id)
         extra_keys = sorted((key for key in enchantment if str(key) not in {"id", "lvl"}), key=str)
         id_tag = enchantment.get("id")
         level_tag = enchantment.get("lvl")
@@ -263,7 +261,7 @@ def _canonical_preserved_item_tag(tag_compound, item_name: str):
     if not _core._is_compound_tag(tag_compound):
         return _canonical_nbt(tag_compound)
     entries = []
-    seen_enchantment_ids = set()
+    locked_ids = _core._enchantment_state(tag_compound).locked_ids
     for key in sorted(tag_compound.keys(), key=str):
         key_name = str(key)
         value = tag_compound[key]
@@ -293,9 +291,7 @@ def _canonical_preserved_item_tag(tag_compound, item_name: str):
                 )
             continue
         if key_name in {"ench", "enchantments"}:
-            # Sorted keys visit ench before enchantments, matching the parser's
-            # precedence when a known ID occurs in both families.
-            preserved = _canonical_preserved_enchantments(value, seen_enchantment_ids)
+            preserved = _canonical_preserved_enchantments(value, locked_ids)
             entries.append([key_name, preserved])
             continue
         entries.append([_canonical_nbt_name(tag_compound, key), _canonical_nbt(value)])

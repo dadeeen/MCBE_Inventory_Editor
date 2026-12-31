@@ -4,4 +4,6 @@
 -c runtime.txt
 -c dev.txt
 pywebview==6.2.1 ; sys_platform == "win32"
+# Require Bottle's charset handling fix for pywebview's HTTP server.
+bottle>=0.13.5,<0.14 ; sys_platform == "win32"
 pyinstaller==6.22.3 ; sys_platform == "win32"

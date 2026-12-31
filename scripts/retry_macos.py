@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 from typing import Any
+from urllib.parse import quote
 
 JOB = "POSIX LevelDB reference (macOS)"
 UNASSIGNED = "The job was not acquired by Runner of type hosted even after multiple attempts"
@@ -44,6 +45,14 @@ def retry(run_id: int) -> None:
     # The first completion event can be stale if a maintainer already retried.
     run = api(run_path)
     if run["run_attempt"] != 1 or run["status"] != "completed" or run["conclusion"] != "failure":
+        return
+    # GitHub's branch filter also accepts the original tag on a release push.
+    # The separate rerun concurrency group covers a push racing with this check.
+    if not run.get("head_branch"):
+        return
+    ref = quote(run["head_branch"], safe="")
+    latest = api(f"actions/workflows/ci.yml/runs?branch={ref}&per_page=1")["workflow_runs"]
+    if not latest or latest[0]["id"] != run_id:
         return
     print(f"Retrying unassigned macOS job {job['id']} on ARM64.")
     subprocess.run(["gh", "api", "--method", "POST", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/jobs/{job['id']}/rerun"], check=True)

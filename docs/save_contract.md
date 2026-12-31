@@ -319,7 +319,8 @@ For items with original NBT that must be preserved, these rules continue to appl
 - Unknown durability and authoritative nested entity-variant tag types must not be replaced through ordinary durability or bucket-variant edits. Unchanged and unrelated edits retain those fields byte-for-byte.
 - Newly entered or changed display text uses literal UTF-8. A visible `␛x41` is user text, not an instruction to write byte `0x41`; existing escaped raw-byte strings retain their original codec behavior.
 - Preservation digests include the wire bytes of opaque fields, including declared empty-list types, raw strings/names and floating-point bit patterns. Even a reorder inside an opaque compound invalidates a copied source. Editable display text, counts and durability values retain their existing exemptions; empty Lore with an incompatible element type and empty enchantment list types remain preservation-relevant.
-- Only actually editable enchantment entries may omit their values from provenance digests. Protected out-of-range levels, unknown types and additional duplicate entries remain fully preservation-relevant.
+- The editor checks saved enchantments by ID and level on the resolved source item. Incompatible entries can be retained or removed individually. Changing other entries does not require removing them.
+- Known IDs with invalid levels or multiple occurrences across `ench` and `enchantments` are read-only. The response includes `locked_enchantment_ids` for these IDs and shows the first valid level if one exists. Writes derive locks from the original NBT. All occurrences of a locked ID, including any visible level, are covered by the provenance digest.
 - Opaque inventory/ender chest lists must not be replaced.
 
 ## Required regression tests

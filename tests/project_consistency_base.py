@@ -366,17 +366,22 @@ def test_ci_release_artifacts_are_revision_specific_and_tags_match_project_versi
 
 
 def test_ci_external_actions_are_immutably_pinned_with_version_comments():
-    workflow = _read(".github/workflows/ci.yml")
-    uses_lines = [line.strip() for line in workflow.splitlines() if "uses:" in line]
+    pins = {}
+    for path in (ROOT / ".github/workflows").iterdir():
+        if path.suffix not in {".yml", ".yaml"}:
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "uses:" not in line:
+                continue
+            match = re.fullmatch(r"-?\s*uses:\s+([^@\s]+)@([0-9a-f]{40})\s+#\s+(v\d+\.\d+\.\d+)", line.strip())
+            assert match is not None, f"{path.name}: Action is not immutably pinned: {line}"
+            action, sha, version = match.groups()
+            expected = pins.setdefault(action, (sha, version))
+            assert (sha, version) == expected, f"{path.name}: Inconsistent pin for {action}"
 
-    assert uses_lines
-    for line in uses_lines:
-        match = re.fullmatch(r"-?\s*uses:\s+([^@\s]+)@([0-9a-f]{40})\s+#\s+(v\d+\.\d+\.\d+)", line)
-        assert match is not None, f"Action is not immutably pinned: {line}"
-
-    assert "actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0" in workflow
-    assert "docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0" in workflow
-    assert "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1" in workflow
+    assert pins["actions/checkout"] == ("3d3c42e5aac5ba805825da76410c181273ba90b1", "v7.0.1")
+    assert pins["docker/build-push-action"] == ("c3c9e263c25d99ce0380d002d59b67737d91b0dc", "v7.4.0")
+    assert pins["actions/download-artifact"] == ("9000827ccba6bdab643e8b6fd33ac0654aef8333", "v8.0.2")
 
 
 def test_docker_runtime_uses_an_explicit_allowlist_and_validated_manifest():
@@ -572,7 +577,7 @@ def test_docker_base_image_is_pinned_once_by_multiarch_digest():
     assert "FROM python:" not in dockerfile
     assert "python -m mcbe_editor.runtime_versions" in dockerfile
     assert "python -m mcbe_editor.runtime_versions" in _read("scripts/docker/smoke_image.sh")
-    assert re.search(r"^FROM rust:[\w.-]+@sha256:[0-9a-f]{64} AS scan-builder$", dockerfile, re.MULTILINE)
+    assert re.search(r"^FROM rust:\d+\.\d+\.\d+-slim-trixie@sha256:[0-9a-f]{64} AS scan-builder$", dockerfile, re.MULTILINE)
     assert "cargo build --release --locked" in dockerfile
     assert dockerfile.index("USER app") < dockerfile.index("_probe_native_scan()")
 

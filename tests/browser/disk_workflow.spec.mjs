@@ -115,6 +115,19 @@ test("real browser authenticates, saves with backup, rejects stale/CSRF writes a
   expect(resumed.status()).toBe(200);
   expect((await resumed.json()).success).toBe(true);
   expect(resumed.request().postDataJSON().world_path).toBe(request.world_path);
+  const crossbow = {
+    locked_enchantment_ids: [19, 35],
+    enchantments: [{ id: 19, lvl: 4 }, { id: 17, lvl: 3 }, { id: 22, lvl: 1 }],
+  };
+  await test.step("maximize only editable levels on a crossbow loaded from LevelDB", async () => {
+    expect(before.crossbow).toEqual([[35, 4], [19, 4], [17, 1], [19, 5], [22, 1]]);
+    await page.locator('.inventory-slot[data-slot="2"]').click();
+    await page.locator('[data-tab="tabEnchants"]').click();
+    await expect(page.locator("#enchantsContainer .ench-locked")).toBeVisible();
+    await expect(page.locator('#enchantsContainer .ench-add option[value="35"]')).toHaveCount(0);
+    await page.locator("#btnMaxAllEnch").click();
+    expect(await page.evaluate(() => inventory[2])).toMatchObject(crossbow);
+  });
   await page.locator('.inventory-slot[data-slot="0"]').click();
   await page.locator("#detailCount").fill("7");
   expect(await page.evaluate(() => inventory[0].count)).toBe(7);
@@ -127,6 +140,8 @@ test("real browser authenticates, saves with backup, rejects stale/CSRF writes a
   expect(saved.backup_file).toBeTruthy();
   const after = inspectDisk();
   expect(after.count).toBe(7);
+  expect(after.crossbow).toEqual([[35, 4], [19, 4], [17, 3], [19, 5], [22, 1]]);
+  expect(await page.evaluate(() => inventory[2])).toMatchObject(crossbow);
   expect(after.preserved).toBe("preserve-me");
   const playerKey = Buffer.from("~local_player").toString("hex");
   expect(after.records[playerKey]).not.toBe(before.records[playerKey]);
@@ -157,6 +172,8 @@ test("real browser authenticates, saves with backup, rejects stale/CSRF writes a
   expect(afterSecondSave.backups[savedAgain.backup_file]).toBeTruthy();
   const fresh = await post(page, "/api/player/load", request);
   expect(fresh.body.inventory[0].count).toBe(9);
+  expect(fresh.body.inventory[2]).toMatchObject(crossbow);
+  expect(afterSecondSave.crossbow).toEqual(after.crossbow);
   expect(fresh.body.player_revision).not.toBe(loaded.player_revision);
   const stale = await post(page, "/api/player/save", {
     ...request, session_id: resumed.request().postDataJSON().session_id, base_revision: loaded.player_revision, stats: { xp_level: 31 },

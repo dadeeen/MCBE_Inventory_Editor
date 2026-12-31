@@ -27,7 +27,7 @@ def test_frontend_enchantments_view_unavailable_text_matches_item_state() -> Non
             assert.ok(existing.includes("Vorhandene ungewöhnliche Enchantment-NBT"));
             assert.strictEqual(
                 view.unavailableEnchantmentsText({ itemName: "minecraft:book" }),
-                "Ein normales Buch speichert keine Verzauberungen. Wähle „Verzaubertes Buch“, um Verzauberungen zu bearbeiten.",
+                "Der Editor erhält vorhandene Verzauberungen auf normalen Büchern. Für neue Verzauberungen wähle „Verzaubertes Buch“.",
             );
             """
         )
@@ -206,7 +206,7 @@ def test_frontend_enchantments_view_action_buttons_model_and_applier() -> None:
             view.applyEnchantmentActionButtonsModel(elements, unavailable);
             assert.strictEqual(elements.count.innerText, "0");
             assert.strictEqual(elements.maxAllButton.disabled, true);
-            assert.strictEqual(elements.maxAllButton.title, "Dieses Item ist nach Vanilla-Regeln nicht verzauberbar");
+            assert.strictEqual(elements.maxAllButton.title, "Der Editor kann die Verzauberungen dieses Items nicht erhöhen.");
             assert.strictEqual(elements.clearAllButton.disabled, true);
             """
         )

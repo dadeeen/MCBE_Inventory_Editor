@@ -32,11 +32,25 @@ def create_world(world: Path, *, winter_experiment: bool = False, deep_freeze: b
         raw = save_player_nbt(nbt.NamedTag(rules))
         (world / "level.dat").write_bytes(struct.pack("<II", 10, len(raw)) + raw)
     item = nbt.CompoundTag({"Name": nbt.StringTag("minecraft:stone"), "Count": nbt.ByteTag(1), "Damage": nbt.ShortTag(0), "Slot": nbt.ByteTag(0)})
+    # Quick Charge is out of range, Power is duplicated and Infinity is
+    # incompatible. Only Unbreaking can be raised on this crossbow.
+    enchantments = nbt.ListTag(
+        [nbt.CompoundTag({"id": nbt.ShortTag(key), "lvl": nbt.ShortTag(level)}) for key, level in [(35, 4), (19, 4), (17, 1), (19, 5), (22, 1)]]
+    )
+    crossbow = nbt.CompoundTag(
+        {
+            "Name": nbt.StringTag("minecraft:crossbow"),
+            "Count": nbt.ByteTag(1),
+            "Damage": nbt.ShortTag(0),
+            "Slot": nbt.ByteTag(2),
+            "tag": nbt.CompoundTag({"ench": enchantments}),
+        }
+    )
     player = save_player_nbt(
         nbt.NamedTag(
             nbt.CompoundTag(
                 {
-                    "Inventory": nbt.ListTag([item], 10),
+                    "Inventory": nbt.ListTag([item, crossbow], 10),
                     "PlayerGameType": nbt.IntTag(0),
                     "XPLevel": nbt.IntTag(17),
                     "Health": nbt.FloatTag(20),
@@ -73,6 +87,7 @@ def inspect(root: Path) -> dict:
             str(path.relative_to(world)).replace("\\", "/"): hashlib.sha256(path.read_bytes()).hexdigest() for path in world.rglob("*") if path.is_file()
         },
         "count": int(player["Inventory"][0]["Count"].py_data),
+        "crossbow": [[entry["id"].py_data, entry["lvl"].py_data] for entry in player["Inventory"][1]["tag"]["ench"]],
         "preserved": str(player["SyntheticPreserved"].py_data),
         "backups": backups,
     }

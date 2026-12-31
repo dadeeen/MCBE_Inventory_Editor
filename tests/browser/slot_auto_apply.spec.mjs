@@ -115,29 +115,42 @@ test("entity edits survive subsequent slot changes and ender chest edits apply d
   expect(await page.evaluate(() => inventory[0].entity_variant_edit)).toMatchObject({ variant: 4, is_baby: true });
 });
 
+const enchantmentCatalog = {
+  items_db: {
+    "minecraft:crossbow": ["Armbrust", "Crossbow"],
+    "minecraft:book": ["Buch", "Book"],
+    "minecraft:undyed_shulker_box": ["Shulkerkiste", "Shulker Box"],
+  },
+  addable_items: ["minecraft:crossbow", "minecraft:book", "minecraft:undyed_shulker_box"],
+  stack_limits: { "minecraft:crossbow": 1, "minecraft:book": 64, "minecraft:undyed_shulker_box": 1 },
+  max_damage: { "minecraft:crossbow": 464 },
+  ench_db: {
+    35: { name_de: "Schnelles Laden", name_en: "Quick Charge", max_lvl: 3 },
+    17: { name_de: "Haltbarkeit", name_en: "Unbreaking", max_lvl: 3 },
+    22: { name_de: "Unendlichkeit", name_en: "Infinity", max_lvl: 1 },
+    19: { name_de: "Stärke", name_en: "Power", max_lvl: 5 },
+  },
+  enchantment_compatibility: {
+    item_slots: { "minecraft:crossbow": ["crossbow"] },
+    compatible_slots: { 35: ["crossbow"], 17: ["bow", "crossbow"], 22: ["bow"], 19: ["bow"] },
+  },
+};
+
+async function openEnchantedSlot(page, enchantments, overrides = {}) {
+  const item = { slot: 2, name: "minecraft:crossbow", count: 1, damage: 12, enchantments, ...overrides };
+  await openSpecialFixture(page, { 2: item }, enchantmentCatalog);
+  await page.locator('.inventory-slot[data-slot="2"]').click();
+  await page.locator('[data-tab="tabEnchants"]').click();
+  return page.locator("#enchantsContainer");
+}
+
 for (const locale of ["de", "en"]) {
   test(`crossbow shows preserved bow enchantments without disabled selectors (${locale})`, async ({ page }) => {
     const errors = collectBrowserErrors(page);
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.context().addCookies([{ name: "mcbe_locale", value: locale, url: NORMAL_BASE_URL }]);
     const enchantments = [{ id: 35, lvl: 3 }, { id: 17, lvl: 3 }, { id: 22, lvl: 1 }, { id: 19, lvl: 5 }];
-    await openSpecialFixture(page, { 2: { slot: 2, name: "minecraft:crossbow", count: 1, damage: 12, enchantments } }, {
-      items_db: { "minecraft:crossbow": ["Armbrust", "Crossbow"] },
-      addable_items: ["minecraft:crossbow"], stack_limits: { "minecraft:crossbow": 1 }, max_damage: { "minecraft:crossbow": 464 },
-      ench_db: {
-        35: { name_de: "Schnelles Laden", name_en: "Quick Charge", max_lvl: 3 },
-        17: { name_de: "Haltbarkeit", name_en: "Unbreaking", max_lvl: 3 },
-        22: { name_de: "Unendlichkeit", name_en: "Infinity", max_lvl: 1 },
-        19: { name_de: "Stärke", name_en: "Power", max_lvl: 5 },
-      },
-      enchantment_compatibility: {
-        item_slots: { "minecraft:crossbow": ["crossbow"] },
-        compatible_slots: { 35: ["crossbow"], 17: ["bow", "crossbow"], 22: ["bow"], 19: ["bow"] },
-      },
-    });
-    await page.locator('.inventory-slot[data-slot="2"]').click();
-    await page.locator('[data-tab="tabEnchants"]').click();
-    const panel = page.locator("#enchantsContainer");
+    const panel = await openEnchantedSlot(page, enchantments);
     const hint = locale === "de" ? "Nur für Bögen · bleibt erhalten" : "Bows only · preserved";
     await expect(panel.locator(".ench-compatibility")).toHaveText([hint, hint]);
     await expect(panel.locator(".ench-level")).toHaveCount(2);
@@ -163,13 +176,182 @@ for (const locale of ["de", "en"]) {
     expect(await page.evaluate(() => inventory[2])).toMatchObject({ damage: 0, enchantments });
     await page.locator('[data-tab="tabEnchants"]').click();
     await panel.locator('[data-enchantment-id="22"] .ench-remove').press("Enter");
+    const withoutInfinity = enchantments.filter(entry => entry.id !== 22);
+    expect(await page.evaluate(() => inventory[2].enchantments)).toEqual(withoutInfinity);
+    expect(await page.evaluate(() => slotDetailController.hasPendingChanges())).toBe(false);
+    await expect(panel.locator('[data-enchantment-id="19"] .ench-remove')).toBeFocused();
     await panel.locator('[data-enchantment-id="19"] .ench-remove').click();
     expect(await page.evaluate(() => inventory[2].enchantments)).toEqual(enchantments.slice(0, 2));
+    await page.locator("#btnUndo").click();
+    expect(await page.evaluate(() => inventory[2])).toMatchObject({ damage: 0, enchantments: withoutInfinity });
+    await page.locator("#btnUndo").click();
+    expect(await page.evaluate(() => inventory[2])).toMatchObject({ damage: 0, enchantments });
+    await page.locator("#btnUndo").click();
+    expect(await page.evaluate(() => inventory[2])).toMatchObject({ damage: 12, enchantments });
+    await expect(page.locator("#btnUndo")).toBeDisabled();
+    expect(errors).toEqual([]);
+  });
+}
+
+test("compatible additions, levels and Max preserve incompatible crossbow entries", async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  const preserved = [{ id: 22, lvl: 1 }, { id: 19, lvl: 4 }];
+  const initial = [{ id: 35, lvl: 1 }, ...preserved];
+  const panel = await openEnchantedSlot(page, initial);
+  await panel.locator(".ench-add select").selectOption("17");
+  const added = [...initial, { id: 17, lvl: 1 }];
+  expect(await page.evaluate(() => inventory[2].enchantments)).toEqual(added);
+  await panel.locator('[data-enchantment-id="35"] .ench-level').selectOption("2");
+  const adjusted = [{ id: 35, lvl: 2 }, ...preserved, { id: 17, lvl: 1 }];
+  expect(await page.evaluate(() => inventory[2].enchantments)).toEqual(adjusted);
+  await page.locator("#btnMaxAllEnch").click();
+  expect(await page.evaluate(() => inventory[2].enchantments)).toEqual([{ id: 35, lvl: 3 }, ...preserved, { id: 17, lvl: 3 }]);
+  await expect(page.locator("#btnMaxAllEnch")).toBeDisabled();
+  expect(await page.evaluate(() => slotDetailController.hasPendingChanges())).toBe(false);
+  for (const expected of [adjusted, added, initial]) {
+    await page.locator("#btnUndo").click();
+    expect(await page.evaluate(() => inventory[2].enchantments)).toEqual(expected);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("the wear error stays visible on the enchantment tab until the draft is corrected", async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  const enchantments = [{ id: 35, lvl: 1 }];
+  const panel = await openEnchantedSlot(page, enchantments);
+  await page.locator('[data-tab="tabGeneral"]').click();
+  await page.locator("#detailDamage").fill("");
+  const alert = page.locator("#detailEditorPanel").getByRole("alert");
+  await expect(alert).toBeVisible();
+  const message = await alert.innerText();
+  expect(message.trim()).not.toBe("");
+  await page.locator('[data-tab="tabEnchants"]').click();
+  await expect(panel).toBeVisible();
+  await expect(alert).toHaveText(message);
+  await panel.locator(".ench-level").selectOption("2");
+  await expect(alert).toBeVisible();
+  await expect(alert).toHaveText(message);
+  expect(await page.evaluate(() => inventory[2])).toMatchObject({ damage: 12, enchantments });
+  expect(await page.evaluate(() => slotDetailController.hasPendingChanges())).toBe(true);
+  await expect(page.locator("#btnUndo")).toBeDisabled();
+  await page.locator('[data-tab="tabGeneral"]').click();
+  await page.locator("#detailDamage").fill("11");
+  await expect(alert).toBeHidden();
+  expect(await page.evaluate(() => inventory[2])).toMatchObject({ damage: 11, enchantments: [{ id: 35, lvl: 2 }] });
+  expect(await page.evaluate(() => slotDetailController.hasPendingChanges())).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("opaque levels reserve the enchantment ID without blocking other additions", async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await page.context().addCookies([{ name: "mcbe_locale", value: "en", url: NORMAL_BASE_URL }]);
+  const locked = { locked_enchantment_ids: [35], has_protected_nbt: true, has_preserved_nbt: true };
+  const panel = await openEnchantedSlot(page, [], locked);
+  const add = panel.locator(".ench-add select");
+  await expect(panel.locator(".ench-locked")).toBeVisible();
+  await expect(panel.locator(".ench-locked")).toContainText("Quick Charge");
+  await expect(panel.locator(".ench-empty")).toHaveCount(0);
+  await expect(panel.locator('[data-enchantment-id="35"]')).toHaveCount(0);
+  await expect(add.locator('option[value="35"]')).toHaveCount(0);
+  await expect(page.locator("#btnClearAllEnch")).toBeDisabled();
+  await add.selectOption("17");
+  expect(await page.evaluate(() => inventory[2])).toMatchObject({ ...locked, enchantments: [{ id: 17, lvl: 1 }] });
+  await expect(page.locator("#btnClearAllEnch")).toHaveText("Remove unlocked");
+  await expect(page.locator("#btnClearAllEnch")).toBeEnabled();
+  await expect(add.locator('option[value="35"]')).toHaveCount(0);
+  await page.locator("#btnUndo").click();
+  expect(await page.evaluate(() => inventory[2])).toMatchObject({ ...locked, enchantments: [] });
+  await page.locator('[data-tab="tabEnchants"]').click();
+  await expect(panel.locator(".ench-locked")).toBeVisible();
+  await expect(add.locator('option[value="35"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("Max and Clear skip duplicate enchantment IDs while unlocked entries remain editable", async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  const locked = { locked_enchantment_ids: [19, 35], has_protected_nbt: true, has_preserved_nbt: true };
+  const duplicates = [{ id: 35, lvl: 1 }, { id: 19, lvl: 4 }];
+  const initial = [...duplicates, { id: 17, lvl: 1 }, { id: 22, lvl: 1 }];
+  const panel = await openEnchantedSlot(page, initial, locked);
+  await expect(page.locator("#btnClearAllEnch")).toHaveText("Ungesperrte entfernen");
+  for (const id of locked.locked_enchantment_ids) {
+    const row = panel.locator(`.ench-row.readonly[data-enchantment-id="${id}"]`);
+    await expect(row).toBeVisible();
+    await expect(row.locator(".ench-compatibility")).toHaveText("Mehrdeutiger Eintrag · gesperrt");
+    await expect(row.locator(".ench-level, .ench-remove")).toHaveCount(0);
+  }
+  await page.locator("#btnMaxAllEnch").click();
+  const raised = [...duplicates, { id: 17, lvl: 3 }, { id: 22, lvl: 1 }];
+  expect(await page.evaluate(() => inventory[2])).toMatchObject({ ...locked, enchantments: raised });
+  await expect(page.locator("#btnMaxAllEnch")).toBeDisabled();
+  await page.locator("#btnClearAllEnch").click();
+  expect(await page.evaluate(() => inventory[2])).toMatchObject({ ...locked, enchantments: duplicates });
+  await expect(panel.locator(".ench-row")).toHaveCount(2);
+  await expect(panel.locator(".ench-remove, .ench-level")).toHaveCount(0);
+  await expect(page.locator("#btnClearAllEnch")).toBeDisabled();
+  expect(await page.evaluate(() => slotDetailController.hasPendingChanges())).toBe(false);
+  for (const enchantments of [raised, initial]) {
+    await page.locator("#btnUndo").click();
+    expect(await page.evaluate(() => inventory[2])).toMatchObject({ ...locked, enchantments });
+  }
+  expect(errors).toEqual([]);
+});
+
+for (const [locale, message] of [
+  ["de", "Der Editor erhält vorhandene Verzauberungen auf normalen Büchern. Für neue Verzauberungen wähle „Verzaubertes Buch“."],
+  ["en", "The editor preserves existing enchantments on regular books. To add enchantments, choose “Enchanted Book”."],
+]) {
+  test(`a plain book permits individual removal but no new enchantments (${locale})`, async ({ page }) => {
+    const errors = collectBrowserErrors(page);
+    await page.context().addCookies([{ name: "mcbe_locale", value: locale, url: NORMAL_BASE_URL }]);
+    const enchantments = [{ id: 19, lvl: 4 }, { id: 22, lvl: 1 }];
+    const panel = await openEnchantedSlot(page, enchantments, { name: "minecraft:book", damage: 0 });
+    await expect(panel.locator(".no-backups")).toHaveText(message);
+    await expect(panel.locator(".ench-level")).toHaveCount(0);
+    await expect(panel.locator(".ench-add")).toBeHidden();
+    await expect(page.locator("#btnMaxAllEnch")).toBeDisabled();
+    await expect(page.locator("#btnMaxAllEnch")).toHaveAttribute("title", locale === "de"
+      ? "Der Editor kann die Verzauberungen dieses Items nicht erhöhen." : "The editor cannot raise enchantment levels on this item.");
+    await panel.locator('[data-enchantment-id="19"] .ench-remove').click();
+    expect(await page.evaluate(() => inventory[2])).toMatchObject({ name: "minecraft:book", enchantments: [{ id: 22, lvl: 1 }] });
+    expect(await page.evaluate(() => slotDetailController.hasPendingChanges())).toBe(false);
     await page.locator("#btnUndo").click();
     expect(await page.evaluate(() => inventory[2].enchantments)).toEqual(enchantments);
     expect(errors).toEqual([]);
   });
 }
+
+test("a shulker child retains opaque and duplicate enchantment locks across an edit and undo", async ({ page }) => {
+  const errors = collectBrowserErrors(page);
+  await page.context().addCookies([{ name: "mcbe_locale", value: "en", url: NORMAL_BASE_URL }]);
+  const child = { slot: 4, source_index: 0, name: "minecraft:crossbow", count: 1, damage: 12,
+    locked_enchantment_ids: [19, 35], has_protected_nbt: true, has_preserved_nbt: true,
+    enchantments: [{ id: 19, lvl: 4 }, { id: 22, lvl: 1 }] };
+  await openSpecialFixture(page, { 0: { slot: 0, name: "minecraft:undyed_shulker_box", count: 1, damage: 0,
+    special_item: { kind: "shulker", editable: true, data: { items: [child] } } } }, enchantmentCatalog);
+  await page.locator('.inventory-slot[data-slot="0"]').click();
+  await page.locator("#btnSpecialItem").click();
+  const dialog = page.locator("#specialItemDialog");
+  await dialog.locator('[data-special-slot="4"]').click();
+  const locked = dialog.locator('.ench-row.readonly[data-enchantment-id="19"]');
+  await expect(locked).toBeVisible();
+  await expect(locked.locator(".ench-compatibility")).toHaveText("Ambiguous entry · locked");
+  await expect(locked.locator(".ench-level, .ench-remove")).toHaveCount(0);
+  await expect(dialog.locator(".ench-locked")).toBeVisible();
+  await expect(dialog.locator('.ench-add option[value="35"]')).toHaveCount(0);
+  await dialog.locator('[data-enchantment-id="22"] .ench-remove').click();
+  await dialog.locator(".ench-add select").selectOption("17");
+  await dialog.locator('[data-special="accept"]').click();
+  await dialog.locator('[data-special="accept"]').click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => inventory[0].special_edit.data.items[0])).toMatchObject({
+    ...child, enchantments: [{ id: 19, lvl: 4 }, { id: 17, lvl: 1 }],
+  });
+  await page.locator("#btnUndo").click();
+  expect(await page.evaluate(() => inventory[0].special_edit)).toBeUndefined();
+  expect(await page.evaluate(() => inventory[0].special_item.data.items[0])).toEqual(child);
+  expect(errors).toEqual([]);
+});
 
 test("equipment wear and enchantments apply directly and undo separately", async ({ page }) => {
   await openSpecialFixture(page, { 103: { slot: 103, name: "minecraft:diamond_helmet", count: 1, damage: 16 } }, {

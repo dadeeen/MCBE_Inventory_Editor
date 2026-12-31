@@ -4,21 +4,19 @@ pytest>=9,<10
 # Windows pytest and build need this in the shared, cross-platform lock.
 colorama==0.4.6
 coverage>=7,<8
-ruff>=0.15.22,<0.16
+ruff>=0.17.8,<0.18
 mypy>=1.20,<2
 pip-audit>=2.9,<3
 # Minimum safe CA bundle for pip-audit's requests.
-certifi>=2026.10.19
-# urllib3 comes through pip-audit's requests; 2.8.0 fixes CVE-2026-97687,
-# CVE-2026-97688 and CVE-2026-97689.
-urllib3>=2.8.0
+certifi>=2026.11.20
+# pip-audit uses requests. Require the urllib3 proxy and streaming fixes.
+urllib3>=2.8.1
 # Fix strict_map_key validation memory leaks in pip-audit's CacheControl cache
 # dependency (CVE-2026-114613); keep the update within the 1.2 patch line.
 msgpack>=1.2.3,<1.3
-# pip-tools 7.6.2 supports pip 26.2 and Click 8.5.
-pip==26.2.2
-pip-tools>=7.6.2,<8
+pip==26.3.1
+pip-tools>=7.7.0,<8
 # Fix Windows wheel path validation (GHSA-xmj3-9gf7-h52w).
 setuptools>=84.1.0,<85
-# Minimum patched filelock version.
-filelock>=4.3.0,<5
+# Keep the shared-directory and Windows lock permission fixes.
+filelock>=4.7.0,<5
